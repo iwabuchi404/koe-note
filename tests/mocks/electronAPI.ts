@@ -88,15 +88,23 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     speechGetServerStatus: vi.fn().mockResolvedValue({ isRunning: false }),
     speechStartServer: vi.fn().mockResolvedValue(true),
     speechStopServer: vi.fn().mockResolvedValue(undefined),
-    speechTranscribe: vi.fn().mockResolvedValue({
-      language: 'ja',
-      duration: 0,
-      segments: [],
-      created_at: 0,
-      segment_count: 0
-    }),
     speechChangeModel: vi.fn().mockResolvedValue(true),
     onSpeechServerStatus: vi.fn((callback) => subscribe('speech:serverStatus', callback)),
+
+    // ---- post 文字起こしキュー ----
+    transcriptionEnqueueJob: vi.fn().mockResolvedValue({
+      id: 'job-20261115_134200_x4f2',
+      target: { type: 'file', filePath: '/mock/recording.mp3' },
+      engine: 'faster-whisper',
+      model: 'small',
+      language: 'ja',
+      status: 'queued',
+      createdAt: '2026-11-15T13:42:00.000Z'
+    }),
+    transcriptionListJobs: vi.fn().mockResolvedValue([]),
+    transcriptionCancelJob: vi.fn().mockResolvedValue(true),
+    onTranscriptionJobUpdate: vi.fn((callback) =>
+      subscribe('transcription:jobUpdate', callback)),
 
     // ---- 文字起こしファイル ----
     loadTranscriptionFile: vi.fn().mockResolvedValue(DEFAULT_TRANSCRIPTION_FILE),

@@ -18,8 +18,11 @@ import type {
   ChunkTranscriptionProgress,
   ChunkTranscriptionResult,
   TranscriptionFile,
-  TranscriptionResult,
 } from './types'
+import type {
+  EnqueueTranscriptionJobRequest,
+  TranscriptionJob
+} from './transcriptionJob'
 import type {
   CreateSessionParams,
   Session,
@@ -74,7 +77,6 @@ export interface IpcContract {
   'speech:getServerStatus': { req: []; res: SpeechServerStatus }
   'speech:startServer': { req: []; res: void }
   'speech:stopServer': { req: []; res: void }
-  'speech:transcribe': { req: [filePath: string]; res: TranscriptionResult }
   'speech:changeModel': { req: [modelName: string]; res: boolean }
 
   // ---- 文字起こしファイル ----
@@ -103,6 +105,11 @@ export interface IpcContract {
   'transcription:connect': { req: [serverUrl: string, language?: string]; res: boolean }
   'transcription:sendChunk': { req: [chunk: LiveTranscriptionChunkRequest]; res: boolean }
   'transcription:disconnect': { req: []; res: void }
+
+  // ---- post 文字起こしキュー（Phase 2） ----
+  'transcription:enqueueJob': { req: [req: EnqueueTranscriptionJobRequest]; res: TranscriptionJob }
+  'transcription:listJobs': { req: []; res: TranscriptionJob[] }
+  'transcription:cancelJob': { req: [jobId: string]; res: boolean }
 
   // ---- ウィンドウ操作 ----
   'window:minimize': { req: []; res: void }
@@ -170,4 +177,5 @@ export interface IpcEvents {
   'transcription:result': ChunkTranscriptionResult
   'transcription:progress': ChunkTranscriptionProgress
   'transcription:error': { message: string }
+  'transcription:jobUpdate': TranscriptionJob
 }

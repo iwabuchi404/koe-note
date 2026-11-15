@@ -124,24 +124,28 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     console.log('Mock speechStopServer')
   },
   
-  speechTranscribe: async (filePath: string) => {
-    console.log('Mock speechTranscribe:', filePath)
-    return {
-      language: 'ja',
-      duration: 30,
-      segments: [
-        { start: 0, end: 5, text: 'こんにちは' },
-        { start: 5, end: 10, text: 'テストです' },
-        { start: 10, end: 15, text: 'モック文字起こし結果' }
-      ],
-      created_at: Date.now(),
-      segment_count: 3
-    }
-  },
-  
   speechChangeModel: async (modelName: string) => {
     console.log('Mock speechChangeModel:', modelName)
     return true
+  },
+
+  // post 文字起こしキュー
+  transcriptionEnqueueJob: async (req) => {
+    console.log('Mock transcriptionEnqueueJob:', req.target)
+    return {
+      id: 'job-mock-001',
+      target: req.target,
+      engine: req.engine ?? 'faster-whisper',
+      model: req.model ?? 'small',
+      language: req.language ?? 'ja',
+      status: 'queued' as const,
+      createdAt: new Date().toISOString()
+    }
+  },
+  transcriptionListJobs: async () => [],
+  transcriptionCancelJob: async () => true,
+  onTranscriptionJobUpdate: () => {
+    return () => undefined
   },
   
   // 音声認識イベントリスナー

@@ -25,6 +25,10 @@ import type {
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
 import type { TranscriptResult } from './transcript'
+import type {
+  EnqueueTranscriptionJobRequest,
+  TranscriptionJob
+} from './transcriptionJob'
 
 // =============================================================================
 // ファイル・録音
@@ -371,7 +375,6 @@ export interface ElectronAPI {
   /** サーバーを起動する。起動できなかった場合は SERVER_UNAVAILABLE */
   speechStartServer: () => Promise<void>
   speechStopServer: () => Promise<void>
-  speechTranscribe: (filePath: string) => Promise<TranscriptionResult>
   speechChangeModel: (modelName: string) => Promise<boolean>
 
   /**
@@ -416,6 +419,15 @@ export interface ElectronAPI {
   onTranscriptionResult: (callback: (result: ChunkTranscriptionResult) => void) => () => void
   onTranscriptionProgress: (callback: (progress: ChunkTranscriptionProgress) => void) => () => void
   onTranscriptionError: (callback: (event: { message: string }) => void) => () => void
+
+  // ---- post 文字起こしキュー（Phase 2） ----
+  /** ジョブをキューへ登録する。完了は onTranscriptionJobUpdate で通知される */
+  transcriptionEnqueueJob: (req: EnqueueTranscriptionJobRequest) => Promise<TranscriptionJob>
+  transcriptionListJobs: () => Promise<TranscriptionJob[]>
+  /** 実行前（queued）ジョブの取り消し。実行中は取り消せない */
+  transcriptionCancelJob: (jobId: string) => Promise<boolean>
+  /** ジョブの状態遷移通知。戻り値は購読解除関数 */
+  onTranscriptionJobUpdate: (callback: (job: TranscriptionJob) => void) => () => void
 
   // ---- ウィンドウ操作 ----
   windowMinimize: () => Promise<void>

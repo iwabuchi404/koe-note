@@ -3,8 +3,6 @@
  *
  * WS の足回り（接続→送信→応答待ち→timeout/切断）は services/whisperClient.ts に集約。
  */
-import fs from 'fs'
-import type { TranscriptionResult } from '@shared/types'
 import { AppError } from '../core/errors'
 import { writeLog } from '../services/appLog'
 import { whisperCall } from '../services/whisperClient'
@@ -56,54 +54,6 @@ export function registerSpeechIpc(ctx: MainContext): void {
   // Pythonサーバー停止
   handle('speech:stopServer', async (): Promise<void> => {
     await whisperServer.stop();
-  });
-
-  // 音声ファイル文字起こし
-  handle('speech:transcribe', async (event, filePath: string): Promise<TranscriptionResult> => {
-    writeLog(`音声認識開始: ${filePath}`);
-
-    // ファイル存在確認
-    if (!fs.existsSync(filePath)) {
-      throw new Error('音声ファイルが見つかりません');
-    }
-
-    return whisperCall<TranscriptionResult>({
-      request: {
-        type: 'transcribe_file',
-        file_path: filePath,
-        language: 'ja'
-      },
-      timeoutMs: 120000,
-      timeoutMessage: '音声認識がタイムアウトしました（120秒）',
-      sendFailureMessage: '音声認識リクエストの送信に失敗しました',
-      closeMessage: '音声認識サーバーとの接続が切断されました',
-      mapError: (error) =>
-        error.message.includes('ECONNREFUSED') || error.message.includes('connect')
-          ? new Error('音声認識サーバーが起動していません。「サーバー起動」ボタンを押してサーバーを起動してください。')
-          : new Error(`音声認識サーバーとの通信に失敗しました: ${error.message}`),
-      onResponse: (response) => {
-        if (response.type === 'transcription_result') {
-          if (response.status === 'completed') {
-            const result = response.result as { segment_count?: number } | undefined
-            writeLog(`音声認識完了: セグメント数 ${result?.segment_count}`);
-            return { type: 'resolve', value: response.result as TranscriptionResult };
-          }
-          if (response.status === 'failed') {
-            writeLog(`音声認識失敗: ${response.message}`);
-            return { type: 'reject', message: response.message || '音声認識に失敗しました' };
-          }
-        } else if (response.type === 'transcription_progress') {
-          writeLog(`音声認識進捗: ${response.status}`);
-        } else if (response.type === 'connection') {
-          writeLog(`サーバー接続確認: ${response.message}`);
-        } else if (response.type === 'error') {
-          writeLog(`サーバーエラー: ${response.message}`);
-          return { type: 'reject', message: response.message || 'サーバーエラーが発生しました' };
-        } else {
-          writeLog(`未知のメッセージタイプ: ${response.type}`);
-        }
-      }
-    });
   });
 
   // モデル変更

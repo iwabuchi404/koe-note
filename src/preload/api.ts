@@ -80,8 +80,6 @@ export const api: ElectronAPI = {
 
   speechStopServer: () => invoke('speech:stopServer'),
 
-  speechTranscribe: (filePath: string) => invoke('speech:transcribe', filePath),
-
   speechChangeModel: (modelName: string) => invoke('speech:changeModel', modelName),
 
   onSpeechServerStatus: (callback) => subscribe('speech:serverStatus', callback),
@@ -145,6 +143,15 @@ export const api: ElectronAPI = {
   onTranscriptionProgress: (callback) => subscribe('transcription:progress', callback),
 
   onTranscriptionError: (callback) => subscribe('transcription:error', callback),
+
+  // ---- post 文字起こしキュー ----
+  transcriptionEnqueueJob: (req) => invoke('transcription:enqueueJob', req),
+
+  transcriptionListJobs: () => invoke('transcription:listJobs'),
+
+  transcriptionCancelJob: (jobId) => invoke('transcription:cancelJob', jobId),
+
+  onTranscriptionJobUpdate: (callback) => subscribe('transcription:jobUpdate', callback),
 
   // ---- ウィンドウ操作 ----
   windowMinimize: () => invoke('window:minimize'),

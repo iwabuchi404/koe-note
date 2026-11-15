@@ -1,0 +1,198 @@
+/**
+ * postTranscription - post 文字起こし（録音後）の executor
+ *
+ * TranscriptionQueue から呼ばれる。対象は2種類:
+ *   - file:    既存の音声ファイルを丸ごと文字起こしし、結果を job.result で返す
+ *   - session: v2 セッションのチャンクを順に文字起こしし、音声上の実値
+ *              タイムスタンプ（audioOffsetSeconds + segment.start）を持つ
+ *              TranscriptResult を transcripts/post-NNN.json として保存する
+ *
+ * WS の足回りは whisperClient.whisperCall を再利用する。
+ */
+import fs from 'fs'
+import path from 'path'
+import type { TranscriptionResult } from '@shared/types'
+import type { TranscriptionJob } from '@shared/transcriptionJob'
+import {
+  appendTranscriptSegment,
+  createTranscript,
+  withTranscriptStatus
+} from '@shared/transcript'
+import type { TranscriptResult } from '@shared/transcript'
+import { AppError } from '../core/errors'
+import { whisperCall } from './whisperClient'
+import { loadSession, saveSessionTranscript } from './sessionStore'
+import { writeLog } from './appLog'
+import type { TranscriptionJobExecutor } from './transcriptionQueue'
+
+export type TranscribeFileFn = (
+  filePath: string,
+  language: string
+) => Promise<TranscriptionResult>
+
+/**
+ * 音声ファイルを丸ごと文字起こしする（transcribe_file リクエスト）
+ *
+ * 旧 speech:transcribe ハンドラと同じリクエスト・応答解釈。
+ * キュー経由の呼び出しで直列化される前提。
+ */
+export function transcribeAudioFile(
+  filePath: string,
+  language: string
+): Promise<TranscriptionResult> {
+  if (!fs.existsSync(filePath)) {
+    return Promise.reject(new AppError('NOT_FOUND', '音声ファイルが見つかりません'))
+  }
+
+  return whisperCall<TranscriptionResult>({
+    request: {
+      type: 'transcribe_file',
+      file_path: filePath,
+      language
+    },
+    timeoutMs: 120000,
+    timeoutMessage: '音声認識がタイムアウトしました（120秒）',
+    sendFailureMessage: '音声認識リクエストの送信に失敗しました',
+    closeMessage: '音声認識サーバーとの接続が切断されました',
+    mapError: (error) =>
+      error.message.includes('ECONNREFUSED') || error.message.includes('connect')
+        ? new AppError(
+            'SERVER_UNAVAILABLE',
+            '音声認識サーバーが起動していません。「サーバー起動」ボタンを押してサーバーを起動してください。'
+          )
+        : new AppError('UNKNOWN', `音声認識サーバーとの通信に失敗しました: ${error.message}`),
+    onResponse: (response) => {
+      if (response.type === 'transcription_result') {
+        if (response.status === 'completed') {
+          return { type: 'resolve', value: response.result as TranscriptionResult }
+        }
+        if (response.status === 'failed') {
+          return { type: 'reject', message: response.message || '音声認識に失敗しました' }
+        }
+      } else if (response.type === 'error') {
+        return { type: 'reject', message: response.message || 'サーバーエラーが発生しました' }
+      }
+      // connection / transcription_progress / 未知のタイプは無視して待ち続ける
+    }
+  })
+}
+
+export interface PostTranscriptionDeps {
+  /** sessions/ のルート（resolveWithinRoot 済みの絶対パス） */
+  sessionsRoot: () => string
+  /** テスト用に差し替え可能 */
+  transcribeFile?: TranscribeFileFn
+}
+
+/** TranscriptionQueue へ渡す executor を組み立てる */
+export function createPostTranscriptionExecutor(
+  deps: PostTranscriptionDeps
+): TranscriptionJobExecutor {
+  const transcribeFile = deps.transcribeFile ?? transcribeAudioFile
+
+  return async (job: TranscriptionJob) => {
+    if (job.target.type === 'file') {
+      writeLog(`post文字起こし: file ${job.target.filePath}`)
+      const result = await transcribeFile(job.target.filePath, job.language)
+      writeLog(`post文字起こし完了: file セグメント数 ${result.segments.length}`)
+      return { result }
+    }
+
+    const rootDir = deps.sessionsRoot()
+    const { sessionId, sourceId } = job.target
+    const session = loadSession(rootDir, sessionId)
+    const source = sourceId
+      ? session.sources.find((s) => s.id === sourceId)
+      : session.sources[0]
+    if (!source) {
+      throw new AppError('NOT_FOUND', `セッション ${sessionId} に音声ソースがありません`)
+    }
+    if (source.audio.chunks.length === 0) {
+      throw new AppError('NOT_FOUND', `セッション ${sessionId} のソース ${source.id} にチャンクがありません`)
+    }
+
+    const outcome = await transcribeSessionSource(
+      path.join(rootDir, sessionId),
+      session,
+      source.id,
+      source.audio.chunks,
+      job,
+      transcribeFile
+    )
+
+    saveSessionTranscript(rootDir, sessionId, outcome.transcript)
+    if (outcome.error) {
+      writeLog(
+        `post文字起こし失敗: session ${sessionId} → ${outcome.transcript.id} ${outcome.error}` +
+          `（部分結果 ${outcome.transcript.segments.length} セグメントは保存済み）`
+      )
+      throw new AppError('UNKNOWN', outcome.error)
+    }
+
+    writeLog(
+      `post文字起こし完了: session ${sessionId} → ${outcome.transcript.id}` +
+        ` セグメント数 ${outcome.transcript.segments.length}`
+    )
+    return { transcriptId: outcome.transcript.id }
+  }
+}
+
+/** post-NNN 形式の transcript ID を採番する（既存の post-* 参照数 + 1） */
+function nextPostTranscriptId(session: { transcripts: Array<{ id: string }> }): string {
+  const count = session.transcripts.filter((t) => t.id.startsWith('post-')).length
+  return `post-${String(count + 1).padStart(3, '0')}`
+}
+
+interface SessionSourceOutcome {
+  transcript: TranscriptResult
+  /** 失敗時の理由（transcript.status は 'failed'。部分結果は残す） */
+  error?: string
+}
+
+/**
+ * セッションの1ソースをチャンク順に文字起こしする
+ *
+ * 各セグメントのタイムスタンプはチャンクの audioOffsetSeconds に
+ * セグメント内相対値を足した実値（ライブと同じ座標系）。
+ * 途中のチャンクが失敗した場合は部分結果を failed として返す
+ * （呼び出し側が保存したうえでジョブを failed にする）。
+ */
+async function transcribeSessionSource(
+  sessionDirPath: string,
+  session: { id: string; transcripts: Array<{ id: string }> },
+  sourceId: string,
+  chunks: Array<{ file: string; audioOffsetSeconds: number }>,
+  job: TranscriptionJob,
+  transcribeFile: TranscribeFileFn
+): Promise<SessionSourceOutcome> {
+  let transcript = createTranscript({
+    id: nextPostTranscriptId(session),
+    sessionId: session.id,
+    mode: 'post',
+    engine: job.engine,
+    model: job.model,
+    sourceId,
+    language: job.language
+  })
+
+  try {
+    for (const chunk of chunks) {
+      const chunkPath = path.join(sessionDirPath, chunk.file)
+      const result = await transcribeFile(chunkPath, job.language)
+      for (const segment of result.segments) {
+        transcript = appendTranscriptSegment(transcript, {
+          start: chunk.audioOffsetSeconds + segment.start,
+          end: chunk.audioOffsetSeconds + segment.end,
+          text: segment.text
+        })
+      }
+    }
+    return { transcript: withTranscriptStatus(transcript, 'completed') }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      transcript: withTranscriptStatus(transcript, 'failed'),
+      error: `チャンクの文字起こしに失敗しました: ${message}`
+    }
+  }
+}

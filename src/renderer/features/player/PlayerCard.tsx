@@ -8,6 +8,7 @@ import { useTabContext } from '@renderer/features/tabs/TabContext'
 import { TabStatus, PlayerTabData } from '@renderer/features/tabs/TabTypes'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import { TextDisplayViewer, TranscriptionAdapter } from '@renderer/shared/components/TextDisplay'
+import { transcribeFileAndWait } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import RecordingChunksPanel from './RecordingChunksPanel'
 import './PlayerCard.css'
 
@@ -130,7 +131,7 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
       
       logger.info('文字起こし開始', { fileName, filePath })
 
-      if (window.electronAPI?.speechTranscribe) {
+      if (window.electronAPI) {
         try {
           // 音声認識サーバーの状態確認
           const serverStatus = await window.electronAPI.speechGetServerStatus()
@@ -140,8 +141,8 @@ if (!serverStatus.isRunning) {
             await window.electronAPI.speechStartServer()
           }
 
-          // 実際の文字起こし実行
-          const result = await window.electronAPI.speechTranscribe(filePath)
+          // 実際の文字起こし実行（post キュー経由）
+          const result = await transcribeFileAndWait(filePath)
           
           // 結果を保存（新しいTextDisplayViewer用）
           setTranscriptionResult(result)
@@ -170,7 +171,7 @@ if (!serverStatus.isRunning) {
         }
       } else {
         // フォールバック: モック処理
-        logger.warn('ElectronAPI.speechTranscribeが利用できません。モック処理を実行します。')
+        logger.warn('ElectronAPI.transcriptionEnqueueJobが利用できません。モック処理を実行します。')
         
         const progressInterval = setInterval(() => {
           setTranscriptionProgress(prev => {

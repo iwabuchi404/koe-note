@@ -334,6 +334,37 @@ renderer→WS 直結を廃止し、WS を main 側に移した。
   （renderer→IPC→main→WS）でライブ文字起こし動作を確認
   （3セグメント実テキスト取得、transcript completed）
 
+### Phase 2 Step 2: post 文字起こしパイプライン + キュー（実施）
+
+live（Step 1）と post（録音後）を分離し、post は直列キュー化した。
+Whisper サーバーは1リクエストずつしか裁けないため直列化が必須。
+
+- `src/shared/transcriptionJob.ts`（新規）: ジョブ共有型
+  （target = file | session、status = queued/running/completed/failed/cancelled、
+  session 完了は transcriptId、file 完了は result を保持）
+- `src/main/services/transcriptionQueue.ts`（新規）: Electron 非依存の
+  直列 FIFO。executor 注入・失敗分離・queued のみ cancel・onUpdate 通知
+- `src/main/services/postTranscription.ts`（新規）: executor。
+  - file 対象 → `transcribeAudioFile`（旧 speech:transcribe の
+    transcribe_file リクエストを抽出したもの）→ job.result で返す
+  - session 対象 → チャンク順に文字起こしし、
+    `audioOffsetSeconds + segment.start` の実値タイムスタンプを持つ
+    `transcripts/post-NNN.json` を saveSessionTranscript で保存。
+    途中失敗は部分結果を failed で残してジョブは failed にする
+- `src/main/ipc/transcriptionJobs.ts`（新規）:
+  `transcription:enqueueJob / listJobs / cancelJob` +
+  push `transcription:jobUpdate`（mainWindow へブロードキャスト）
+- `speech:transcribe` 廃止: 呼び出し元だった PlayerCard は
+  `PostTranscriptionClient.transcribeFileAndWait`（enqueue→jobUpdate待ち）
+  へ移行。post の入口がキューに一本化
+- `src/renderer/features/transcription/services/PostTranscriptionClient.ts`
+  （新規）: キュー待ちクライアント。`enqueueSessionTranscription` で
+  セッションの post 文字起こしも登録可能（UI は後続ステップ）
+- 検証: tsc clean / **353 tests** 全通過 / build OK
+- 実機検証: KamoX E2E **14 pass / 0 fail**
+- テスト: `transcriptionQueue.test.ts`（直列・失敗分離・cancel・通知、8件）、
+  `postTranscription.test.ts`（offset 実値・post-NNN 採番・部分失敗、5件）
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）
