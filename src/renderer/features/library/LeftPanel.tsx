@@ -51,10 +51,16 @@ const LeftPanel: React.FC = () => {
       const extendedFiles: ExtendedAudioFile[] = await Promise.all(
         files.map(async (file): Promise<ExtendedAudioFile> => {
           try {
-            const hasTranscriptionFile = await window.electronAPI.checkTranscriptionExists(file.filepath)
-            const transcriptionPath = hasTranscriptionFile 
-              ? await window.electronAPI.getTranscriptionPath(file.filepath)
-              : undefined
+            // セッションは listFiles 側が transcript 参照を解決済み
+            // （transcriptionPathFor は <base>.trans.txt を探すためセッションでは一致しない）
+            const hasTranscriptionFile = file.isSession
+              ? file.hasTranscriptionFile
+              : await window.electronAPI.checkTranscriptionExists(file.filepath)
+            const transcriptionPath = file.isSession
+              ? file.transcriptionPath
+              : hasTranscriptionFile
+                ? await window.electronAPI.getTranscriptionPath(file.filepath)
+                : undefined
             
             // グローバル録音状態をチェックして isRecording フラグを設定
             const isCurrentlyRecording = recordingFile && (
@@ -173,9 +179,10 @@ const LeftPanel: React.FC = () => {
         fileType: fileType,
         duration: file.duration,
         hasTranscriptionFile: file.hasTranscriptionFile,
-        transcriptionPath: file.transcriptionPath
+        transcriptionPath: file.transcriptionPath,
+        sessionId: file.isSession ? file.sessionId : undefined
       })
-      logger.info('ファイル選択', { filename: file.filename, fileId, fileType })
+      logger.info('ファイル選択', { filename: file.filename, fileId, fileType, isSession: file.isSession, sessionId: file.sessionId })
     }
   }, [fileList, createTab, logger])
 

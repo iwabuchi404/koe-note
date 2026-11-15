@@ -7,8 +7,9 @@ import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { useTabContext } from '@renderer/features/tabs/TabContext'
 import { TabStatus, PlayerTabData } from '@renderer/features/tabs/TabTypes'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
-import { TextDisplayViewer, TranscriptionAdapter } from '@renderer/shared/components/TextDisplay'
-import { transcribeFileAndWait } from '@renderer/features/transcription/services/PostTranscriptionClient'
+import { TextDisplayViewer, TranscriptionAdapter, MetadataParser } from '@renderer/shared/components/TextDisplay'
+import { transcribeFileAndWait, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
+import type { SessionTranscriptRef } from '@shared/session'
 import RecordingChunksPanel from './RecordingChunksPanel'
 import './PlayerCard.css'
 
@@ -46,6 +47,12 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
   const [transcriptionResult, setTranscriptionResult] = useState<any>(null)
   const [isTranscribing, setIsTranscribing] = useState(false)
   const [transcriptionProgress, setTranscriptionProgress] = useState(0)
+
+  // セッション用: 複数 transcript 管理・再文字起こし
+  const sessionId = data?.sessionId
+  const [sessionTranscripts, setSessionTranscripts] = useState<SessionTranscriptRef[]>([])
+  const [selectedTranscriptId, setSelectedTranscriptId] = useState('')
+  const [retranscribeJobStatus, setRetranscribeJobStatus] = useState<string | null>(null)
   
   // UI状態
   const [error, setError] = useState<string | null>(null)
@@ -337,6 +344,85 @@ if (!serverStatus.isRunning) {
     loadFile()
   }, [filePath, fileType]) // 依存配列を最小限に
 
+  // セッションの transcript 一覧を読み込み、現在表示中のものを初期選択
+  useEffect(() => {
+    if (!sessionId) return
+    window.electronAPI.sessionLoad(sessionId)
+      .then((session) => {
+        setSessionTranscripts(session.transcripts)
+        const current =
+          session.transcripts.find((t) => transcriptionPath.endsWith(`${t.id}.json`)) ??
+          session.transcripts.find((t) => t.status === 'completed') ??
+          session.transcripts[0]
+        if (current) setSelectedTranscriptId(current.id)
+      })
+      .catch((e) => {
+        logger.error('セッション読み込みエラー', e instanceof Error ? e : new Error(String(e)))
+      })
+  }, [sessionId]) // transcriptionPath は data から初期化され以後変わらない前提
+
+  // 選択した transcript を表示に読み込む（sessions/<id>/transcripts/<tid>.json）
+  const loadSessionTranscript = useCallback(async (transcriptId: string) => {
+    if (!sessionId) return
+    try {
+      const relPath = `sessions/${sessionId}/transcripts/${transcriptId}.json`
+      const fileContent = await window.electronAPI.readFile(relPath)
+      const contentText = new TextDecoder().decode(fileContent)
+      setTranscriptionText(contentText)
+      const parsed = MetadataParser.parseTranscriptionFile(contentText, relPath)
+      setTranscriptionResult(
+        parsed.segments.length > 0
+          ? TranscriptionAdapter.convertToLegacyResult(parsed)
+          : null
+      )
+      setHasTranscriptionFile(true)
+      logger.info('セッション transcript 読み込み完了', { sessionId, transcriptId })
+    } catch (e) {
+      logger.error('transcript 読み込みエラー', e instanceof Error ? e : new Error(String(e)))
+      setError('文字起こし結果の読み込みに失敗しました')
+    }
+  }, [sessionId])
+
+  // セッションの再文字起こし（post キュー経由。完了したら新 transcript を自動選択）
+  const handleRetranscribe = useCallback(async () => {
+    if (!sessionId) return
+    setError(null)
+    try {
+      setRetranscribeJobStatus('queued')
+      const session = await window.electronAPI.sessionLoad(sessionId)
+      const sourceId = session.sources.find((s) => s.enabled)?.id ?? session.sources[0]?.id
+      if (!sourceId) {
+        setRetranscribeJobStatus(null)
+        setError('文字起こし対象の音声ソースがありません')
+        return
+      }
+      const job = await enqueueSessionTranscription(sessionId, sourceId)
+      setRetranscribeJobStatus(job.status)
+      const unsubscribe = window.electronAPI.onTranscriptionJobUpdate(async (updated) => {
+        if (updated.id !== job.id) return
+        setRetranscribeJobStatus(updated.status)
+        if (updated.status === 'completed') {
+          unsubscribe()
+          const refreshed = await window.electronAPI.sessionLoad(sessionId)
+          setSessionTranscripts(refreshed.transcripts)
+          if (updated.transcriptId) {
+            setSelectedTranscriptId(updated.transcriptId)
+            await loadSessionTranscript(updated.transcriptId)
+          }
+          setRetranscribeJobStatus(null)
+        } else if (updated.status === 'failed' || updated.status === 'cancelled') {
+          unsubscribe()
+          setError(`再文字起こし${updated.status === 'cancelled' ? 'がキャンセル' : 'に失敗'}しました${updated.error ? `: ${updated.error}` : ''}`)
+          setRetranscribeJobStatus(null)
+        }
+      })
+    } catch (e) {
+      logger.error('再文字起こしエラー', e instanceof Error ? e : new Error(String(e)))
+      setError('再文字起こしの開始に失敗しました')
+      setRetranscribeJobStatus(null)
+    }
+  }, [sessionId, loadSessionTranscript])
+
   // 文字起こしテキストコンテンツ生成
   const generateTranscriptionContent = useCallback((): string => {
     if (!transcriptionResult) return transcriptionText
@@ -439,10 +525,11 @@ if (!serverStatus.isRunning) {
         isEdited,
         transcriptionText,
         hasTranscriptionFile,
-        transcriptionPath
+        transcriptionPath,
+        sessionId
       }
     })
-  }, [isPlaying, isTranscribing, isEditing, error, tabId, updateTab, fileName, filePath, fileType, duration, currentTime, volume, content, isEdited, transcriptionText, hasTranscriptionFile, transcriptionPath])
+  }, [isPlaying, isTranscribing, isEditing, error, tabId, updateTab, fileName, filePath, fileType, duration, currentTime, volume, content, isEdited, transcriptionText, hasTranscriptionFile, transcriptionPath, sessionId])
 
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60)
@@ -520,6 +607,37 @@ if (!serverStatus.isRunning) {
                 </button>
               )}
             </div>
+
+            {/* セッション: 複数 transcript 選択 + 再文字起こし */}
+            {sessionId && (
+              <div className="session-transcript-controls" data-testid="session-transcript-controls">
+                {sessionTranscripts.length > 0 && (
+                  <select
+                    className="transcript-select"
+                    data-testid="transcript-select"
+                    value={selectedTranscriptId}
+                    onChange={(e) => {
+                      setSelectedTranscriptId(e.target.value)
+                      if (e.target.value) void loadSessionTranscript(e.target.value)
+                    }}
+                  >
+                    {sessionTranscripts.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.id}（{t.mode} / {t.model}{t.status !== 'completed' ? ` / ${t.status}` : ''}）
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  className="retranscribe-button"
+                  data-testid="retranscribe-button"
+                  onClick={handleRetranscribe}
+                  disabled={retranscribeJobStatus !== null || isTranscribing}
+                >
+                  {retranscribeJobStatus ? `文字起こし中（${retranscribeJobStatus}）…` : '再文字起こし'}
+                </button>
+              </div>
+            )}
 
             {isTranscribing && (
               <div className="transcription-progress" data-testid="transcription-progress">

@@ -100,7 +100,9 @@ export interface PlayerTabData {
   waveformData?: number[]
   hasTranscriptionFile?: boolean
   transcriptionPath?: string
-  
+  /** v2 セッションの場合のセッションID（複数 transcript 選択・再文字起こしに使用） */
+  sessionId?: string
+
   // テキストファイル用のプロパティ
   content?: string
   isEdited?: boolean

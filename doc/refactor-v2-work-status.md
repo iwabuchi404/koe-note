@@ -365,6 +365,35 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - テスト: `transcriptionQueue.test.ts`（直列・失敗分離・cancel・通知、8件）、
   `postTranscription.test.ts`（offset 実値・post-NNN 採番・部分失敗、5件）
 
+### Phase 2 Step 3: 複数 transcript 選択 + 再文字起こし UI（実施）
+
+- `PlayerTabData.sessionId` を追加し `LeftPanel` → `createTab` → `PlayerCard`
+  へセッションIDを通す
+- PlayerCard の文字起こしセクションに「transcript セレクタ + 再文字起こし
+  ボタン」を追加（`session-transcript-controls` / `transcript-select` /
+  `retranscribe-button`）。選択は `sessions/<id>/transcripts/<tid>.json` を
+  `file:read` + `MetadataParser`（v2 JSON 対応済み）で表示。再文字起こしは
+  `enqueueSessionTranscription`（post キュー）で `post-NNN.json` を追加保存し、
+  完了した `transcriptId` を自動選択して一覧をリロード
+- **修正したバグ 2 件**（実機 E2E で発見）:
+  1. `LeftPanel` が `checkTranscriptionExists`（`<base>.trans.txt` 探索）で
+     セッションの `hasTranscriptionFile`/`transcriptionPath` を上書きし、
+     セッションの transcript がプレイヤーに届かなかった → セッションは
+     `listFiles` 側の解決済み値を使うよう修正
+  2. `PlayerCard` の `updateTab` が `data` を再構築する際に `sessionId` を
+     落としていた（マウント時の永続化で消失）→ `sessionId` を保持
+- テスト: `postTranscriptionClient.test.ts`（9件: enqueue 引数・jobUpdate
+  待機・他ジョブ無視・failed/cancelled reject・中間状態で未解決）
+- 検証: tsc clean / **362 tests** 全通過 / build OK
+- 実機検証: KamoX E2E **18 pass / 0 fail** — セッションを検索→開く→
+  コントロール表示→再文字起こし実行→`post-001.json` 生成→session.json に
+  live+post の 2 参照→セレクタに post-001 反映まで確認
+- E2E スクリプト改善:
+  `element()` が playwright click の成功時 `data` 無しを返すのを失敗扱い
+  していたバグを修正、`timeout` を payload に渡すよう修正、1000件超の一覧を
+  `has-text` で探さず検索バーで絞り込む方式に変更（検索フィルタは後処理で
+  クリア）、別タブ残留時に録音タブへ遷移するフォールバック追加
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

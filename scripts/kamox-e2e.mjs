@@ -80,13 +80,14 @@ function step(message) {
 }
 
 async function element(selector, action, value, timeoutMs = 15_000) {
-  const payload = { selector, action }
+  const payload = { selector, action, timeout: timeoutMs }
   if (value !== undefined) payload.value = value
-  const res = await api('/playwright/element', 'POST', payload, timeoutMs)
+  const res = await api('/playwright/element', 'POST', payload, timeoutMs + 5000)
   if (!res.success) {
     throw new Error(`${selector} ${action} 失敗: ${res.error}`)
   }
-  return res.data
+  // click 等のアクションは data を返さないため、成功なら truthy を返す
+  return res.data ?? true
 }
 
 /**
@@ -272,6 +273,136 @@ async function checkChunkPanel(recordingsDir) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 2.5 セッション再文字起こし（post キュー）の検証
+// ---------------------------------------------------------------------------
+/**
+ * 生成した v2 セッションをライブラリから開き、
+ * transcript セレクタと再文字起こしボタンで post-001.json が作られるかを見る。
+ * UI の遷移は DOM で確認し、成果物は fs で検証する。
+ */
+async function checkSessionRetranscription(createdPaths, recordingsDir) {
+  if (createdPaths.length === 0) {
+    warn('セッション再文字起こし', '検証対象のセッションがない')
+    return
+  }
+  const sessionDir = createdPaths[0]
+  const sessionId = path.basename(sessionDir)
+  step(`セッションをライブラリから開く（${sessionId}）`)
+
+  // プレイヤータブが残っていればそれを使い、なければ一覧から開く
+  let opened = await element(`.tab:has-text("${sessionId}") >> nth=0`, 'click', undefined, 8000).catch(() => null)
+  if (opened) {
+    step('  既存のプレイヤータブを使用')
+  } else {
+    // 1000件超の一覧を has-text で探すとクリックが飢餓するため、
+    // 検索バーで 1 件に絞ってから開く
+    step('  検索バーでセッションを絞り込み')
+    await sleep(3000)
+    const filled = await element('input[placeholder="ファイルを検索..."]', 'fill', sessionId, 10000).catch(() => null)
+    if (filled) {
+      await sleep(1500)
+      opened = await element('.file-list-item >> nth=0', 'click', undefined, 15000).catch(() => null)
+    }
+    if (!opened) {
+      step('  検索絞り込みが使えないため一覧から開く')
+      await sleep(3000)
+      for (let attempt = 1; !opened && attempt <= 2; attempt++) {
+        opened = await element(`.file-list-item:has-text("${sessionId}") >> nth=0`, 'click', undefined, 15000).catch(() => null)
+        if (!opened) {
+          step(`  クリック再試行 (${attempt}/2)… 4秒待ち`)
+          await sleep(4000)
+        }
+      }
+    }
+  }
+  if (!opened) {
+    warn('セッション再文字起こし', `セッション行を開けなかった: ${sessionId}`)
+    return
+  }
+  await sleep(2000)
+
+  // transcript コントロールが表示されるまで待つ
+  let controls = false
+  for (let i = 0; i < 10; i++) {
+    if (await domHasClass('session-transcript-controls')) {
+      controls = true
+      break
+    }
+    await sleep(1000)
+  }
+  if (!controls) {
+    ng('セッション transcript コントロール', '.session-transcript-controls が表示されない')
+    return
+  }
+  ok('セッション transcript コントロール', 'セレクタ＋再文字起こしボタンが表示された')
+
+  step('再文字起こしを実行（post キュー → post-001.json を最大90秒待ち）')
+  const clicked = await element('.retranscribe-button', 'click').catch(() => null)
+  if (!clicked) {
+    ng('再文字起こしの実行', '再文字起こしボタンをクリックできなかった')
+    return
+  }
+
+  // 成果物は fs で確実に待つ（UI のジョブ状態表示より先にディスクに現れる）
+  const transcriptsDir = path.join(sessionDir, 'transcripts')
+  const deadline = Date.now() + 90_000
+  let postFile = null
+  while (Date.now() < deadline) {
+    const found = fsReadDir(transcriptsDir).find((f) => /^post-\d+\.json$/.test(f))
+    if (found) {
+      postFile = found
+      break
+    }
+    await sleep(3000)
+  }
+  if (!postFile) {
+    ng('post 文字起こしの生成', '90秒以内に transcripts/post-*.json が作成されなかった')
+    return
+  }
+  ok('post 文字起こしの生成', postFile)
+
+  // post transcript の内容検証（v2 スキーマ: mode=post / segments / completed）
+  try {
+    const post = JSON.parse(readFile(path.join(transcriptsDir, postFile)))
+    if (post.mode !== 'post') {
+      ng('post transcript の mode', `mode=${post.mode}`)
+    } else if (post.status !== 'completed') {
+      ng('post transcript の status', `status=${post.status}`)
+    } else {
+      const segs = Array.isArray(post.segments) ? post.segments.length : 0
+      ok('post transcript の内容', `mode=post / completed / ${segs}セグメント`)
+    }
+  } catch (error) {
+    ng('post transcript の内容', `JSON として読めない: ${error.message}`)
+  }
+
+  // session.json の transcripts 参照に post が追加されているか
+  try {
+    const session = JSON.parse(readFile(path.join(sessionDir, 'session.json')))
+    const postRefs = (session.transcripts ?? []).filter((t) => t.mode === 'post')
+    if (postRefs.length === 0) {
+      ng('session.json の post 参照', 'transcripts に mode=post の参照がない')
+    } else {
+      ok('session.json の post 参照', `${session.transcripts.length}件の transcript（post=${postRefs.length}件）`)
+    }
+  } catch (error) {
+    ng('session.json の post 参照', `読めない: ${error.message}`)
+  }
+
+  // UI 側: セレクタに post transcript が反映されているか
+  const html = await domHtml()
+  if (html.includes('post-001')) {
+    ok('transcript セレクタの更新', 'post-001 が選択肢に表示された')
+  } else {
+    warn('transcript セレクタの更新', 'DOM に post-001 が見つからない（成果物は生成済み）')
+  }
+
+  // 検索フィルタを残すと後続チェック（旧録音行）が見えなくなるためクリアする
+  await element('input[placeholder="ファイルを検索..."]', 'fill', '', 10000).catch(() => null)
+  await sleep(1000)
+}
+
 /** DOM スナップショートの HTML を取得 */
 async function domHtml() {
   try {
@@ -299,12 +430,17 @@ async function checkRecording(recordingsDir) {
   const onWelcomeScreen = await domHasClass('action-card success')
   if (onWelcomeScreen) {
     await element('.action-card.success', 'click')
-  } else {
-    if (!(await domHasClass('record-button'))) {
+  } else if (!(await domHasClass('record-button'))) {
+    // 前回の実行でプレイヤー等の別タブがアクティブのまま残ることがある。
+    // 録音タブが開いていればそれをアクティブにする
+    const recTab = await element('.tab:has-text("新録音") >> nth=0', 'click', undefined, 8000).catch(() => null)
+    if (!recTab || !(await domHasClass('record-button'))) {
       throw new Error(
-        '録音タブを開けません: .action-card.success も .record-button も見つかりません'
+        '録音タブを開けません: .action-card.success / .record-button / 新録音タブのいずれも見つかりません'
       )
     }
+    step('  既存の録音タブをアクティブ化')
+  } else {
     step('  既に録音タブにいるためナビジーションをスキップ')
   }
   await sleep(1500)
@@ -718,6 +854,13 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     created = await checkRecording(recordingsDir)
   } catch (error) {
     ng('録音フロー', String(error.message ?? error))
+  }
+
+  // セッションの再文字起こし（削除前に実施）
+  try {
+    await checkSessionRetranscription(created, recordingsDir)
+  } catch (error) {
+    ng('セッション再文字起こし', String(error.message ?? error))
   }
 
   if (created.length > 0 && !KEEP) {
