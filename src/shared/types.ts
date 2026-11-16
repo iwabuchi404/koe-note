@@ -138,6 +138,8 @@ export interface ChunkTranscriptionResult {
   }>
   /** 結果を受信した時刻（epoch ms）。音声上の位置ではない */
   timestamp: number
+  /** 複数ライブ接続時の識別子（= 音声ソース ID。単一接続では 'default'） */
+  connectionId?: string
 }
 
 /** 逐次文字起こしの進捗通知 */
@@ -145,6 +147,8 @@ export interface ChunkTranscriptionProgress {
   chunkNumber: number
   status: 'processing' | 'completed' | 'failed'
   message?: string
+  /** 複数ライブ接続時の識別子（= 音声ソース ID） */
+  connectionId?: string
 }
 
 /**
@@ -410,15 +414,15 @@ export interface ElectronAPI {
 
   // ---- ライブ文字起こし（Phase 2: WS は main が保持） ----
   /** WS 接続を main 側に張る。同時に1接続のみ */
-  transcriptionConnect: (serverUrl: string, language?: string) => Promise<boolean>
+  transcriptionConnect: (serverUrl: string, language?: string, connectionId?: string) => Promise<boolean>
   /** チャンクを送信。未接続・サイズ超過は false（エラーは onTranscriptionError でも通知） */
-  transcriptionSendChunk: (chunk: LiveTranscriptionChunkInput) => Promise<boolean>
-  transcriptionDisconnect: () => Promise<void>
+  transcriptionSendChunk: (chunk: LiveTranscriptionChunkInput, connectionId?: string) => Promise<boolean>
+  transcriptionDisconnect: (connectionId?: string) => Promise<void>
   /** 以下、戻り値は購読解除関数 */
-  onTranscriptionConnection: (callback: (event: { connected: boolean }) => void) => () => void
+  onTranscriptionConnection: (callback: (event: { connected: boolean; connectionId: string }) => void) => () => void
   onTranscriptionResult: (callback: (result: ChunkTranscriptionResult) => void) => () => void
   onTranscriptionProgress: (callback: (progress: ChunkTranscriptionProgress) => void) => () => void
-  onTranscriptionError: (callback: (event: { message: string }) => void) => () => void
+  onTranscriptionError: (callback: (event: { message: string; connectionId: string }) => void) => () => void
 
   // ---- post 文字起こしキュー（Phase 2） ----
   /** ジョブをキューへ登録する。完了は onTranscriptionJobUpdate で通知される */

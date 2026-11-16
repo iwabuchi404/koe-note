@@ -169,7 +169,7 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
                       onChange={(e) => updateConfig({
                         recordingSettings: {
                           ...recordingData.recordingSettings,
-                          source: e.target.value as 'microphone' | 'desktop' | 'mix'
+                          source: e.target.value as 'microphone' | 'desktop' | 'mix' | 'separate'
                         }
                       })}
                       disabled={isRecording}
@@ -178,6 +178,7 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
                       <option value="microphone">🎤 マイクロフォン</option>
                       <option value="desktop">🖥️ デスクトップ音声</option>
                       <option value="mix">🎧 マイク + デスクトップ</option>
+                      <option value="separate">🎚️ マイク + デスクトップ（個別トラック）</option>
                     </select>
                   </div>
                   <div className="setting-item">
@@ -362,7 +363,11 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
               ) : (
                 <div className="transcription-timeline">
                   {visibleChunks.map((chunk) => (
-                    <TranscriptChunkRow key={chunk.id} chunk={chunk} />
+                    <TranscriptChunkRow
+                      key={`${chunk.sourceId ?? 'default'}-${chunk.id}`}
+                      chunk={chunk}
+                      showSource={recordingData.recordingSettings.source === 'separate'}
+                    />
                   ))}
                   <TruncationNotice total={recordingData.chunks.length} />
                 </div>

@@ -21,11 +21,13 @@ export interface LiveTranscriptionCallbacks {
 }
 
 const MAX_CHUNK_BYTES = 5 * 1024 * 1024
+const DEFAULT_CONNECTION_ID = 'default'
 
 export class IpcTranscriptionEngine {
   private readonly serverUrl: string
   private readonly language: string
   private readonly callbacks: LiveTranscriptionCallbacks
+  private readonly connectionId: string
   private readonly logger = LoggerFactory.getLogger(LogCategories.TRANSCRIPTION_WEBSOCKET)
 
   private isConnected = false
@@ -34,11 +36,13 @@ export class IpcTranscriptionEngine {
   constructor(
     serverUrl: string = 'ws://localhost:8770',
     callbacks: LiveTranscriptionCallbacks,
-    language: string = 'ja'
+    language: string = 'ja',
+    connectionId: string = DEFAULT_CONNECTION_ID
   ) {
     this.serverUrl = serverUrl
     this.callbacks = callbacks
     this.language = language
+    this.connectionId = connectionId
   }
 
   /**
@@ -51,7 +55,8 @@ export class IpcTranscriptionEngine {
 
       const connected = await window.electronAPI.transcriptionConnect(
         this.serverUrl,
-        this.language
+        this.language,
+        this.connectionId
       )
       this.isConnected = connected
       if (!connected) {
@@ -82,11 +87,14 @@ export class IpcTranscriptionEngine {
     }
 
     try {
-      return await window.electronAPI.transcriptionSendChunk({
-        chunkNumber: chunk.chunkNumber,
-        data: chunk.audioData,
-        timestamp: chunk.timestamp
-      })
+      return await window.electronAPI.transcriptionSendChunk(
+        {
+          chunkNumber: chunk.chunkNumber,
+          data: chunk.audioData,
+          timestamp: chunk.timestamp
+        },
+        this.connectionId
+      )
     } catch (error) {
       this.logger.error(`チャンク#${chunk.chunkNumber} 送信エラー:`, error)
       this.callbacks.onError('チャンクの送信に失敗しました')
@@ -100,7 +108,7 @@ export class IpcTranscriptionEngine {
   disconnect(): void {
     this.isConnected = false
     this.unsubscribeEvents()
-    void window.electronAPI.transcriptionDisconnect().catch(() => undefined)
+    void window.electronAPI.transcriptionDisconnect(this.connectionId).catch(() => undefined)
     this.callbacks.onConnectionChange(false)
     this.logger.info('文字起こし接続を切断しました')
   }
@@ -112,18 +120,26 @@ export class IpcTranscriptionEngine {
   private subscribeEvents(): void {
     if (this.unsubscribes.length > 0) return
     const api = window.electronAPI
+    // 自分の connectionId のイベントだけを受ける
+    // （separate トラック録音では複数エンジンが同一チャンネルを購読する）
+    const isMine = (connectionId?: string) =>
+      (connectionId ?? DEFAULT_CONNECTION_ID) === this.connectionId
     this.unsubscribes = [
-      api.onTranscriptionConnection(({ connected }) => {
+      api.onTranscriptionConnection(({ connected, connectionId }) => {
+        if (!isMine(connectionId)) return
         this.isConnected = connected
         this.callbacks.onConnectionChange(connected)
       }),
       api.onTranscriptionResult((result) => {
+        if (!isMine(result.connectionId)) return
         this.callbacks.onChunkTranscriptionResult(result)
       }),
       api.onTranscriptionProgress((progress) => {
+        if (!isMine(progress.connectionId)) return
         this.callbacks.onChunkTranscriptionProgress(progress)
       }),
-      api.onTranscriptionError(({ message }) => {
+      api.onTranscriptionError(({ message, connectionId }) => {
+        if (!isMine(connectionId)) return
         this.callbacks.onError(message)
       })
     ]

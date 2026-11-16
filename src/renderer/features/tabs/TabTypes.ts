@@ -43,7 +43,7 @@ export interface AdvancedRecordingTabData {
   
   // 録音設定
   recordingSettings: {
-    source: 'microphone' | 'desktop' | 'mix'
+    source: 'microphone' | 'desktop' | 'mix' | 'separate'
     deviceId?: string
     chunkSize: number  // KB単位
     chunkDuration: number // 秒数での設定
@@ -62,6 +62,8 @@ export interface AdvancedRecordingTabData {
   // リアルタイムデータ
   chunks: Array<{
     id: number
+    /** 生成元ソース（separate 録音で複数トラックを区別する。単一録音は undefined 可） */
+    sourceId?: string
     size: number
     timestamp: Date
     blob: Blob
@@ -129,7 +131,7 @@ export enum WorkflowAction {
 export interface WorkflowSettings {
   action: WorkflowAction
   recordingSettings?: {
-    source: 'microphone' | 'desktop' | 'mix'
+    source: 'microphone' | 'desktop' | 'mix' | 'separate'
     quality: 'low' | 'medium' | 'high'
     enableRealTimeTranscription: boolean
   }

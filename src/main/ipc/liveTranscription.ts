@@ -5,7 +5,10 @@
  * LiveTranscriptionEngine が保持する。renderer はこの IPC 経由で
  * チャンクを送り、結果は push イベント（transcription:result 等）で受ける。
  *
- * ライブ文字起こしは同時に1接続のみ（録音自体が1系統のため）。
+ * connectionId で複数接続を多重化できる（separate トラック録音で
+ * マイク・デスクトップを個別にライブ文字起こしするため）。
+ * 未指定時は 'default'（従来どおり単一接続として振る舞う）。
+ * 同一 connectionId で再 connect した場合は既存接続を破棄して張り替える。
  */
 import type { WebContents } from 'electron'
 import type { IpcEvents } from '@shared/ipcContract'
@@ -13,7 +16,9 @@ import { LiveTranscriptionEngine } from '../services/liveTranscription'
 import { writeLog } from '../services/appLog'
 import { handle } from './handle'
 
-let engine: LiveTranscriptionEngine | null = null
+const DEFAULT_CONNECTION_ID = 'default'
+
+const engines = new Map<string, LiveTranscriptionEngine>()
 
 /** window が生きている時だけ push する（終了後の送信を防ぐ） */
 const sendTo = <E extends keyof IpcEvents>(
@@ -25,42 +30,51 @@ const sendTo = <E extends keyof IpcEvents>(
 }
 
 export function registerLiveTranscriptionIpc(): void {
-  handle('transcription:connect', async (event, serverUrl, language) => {
-    // 既存接続が残っていれば破棄（録音停止漏れ等の後始末）
-    engine?.disconnect()
+  handle('transcription:connect', async (event, serverUrl, language, connectionId) => {
+    const connId = connectionId ?? DEFAULT_CONNECTION_ID
+    // 同一 connectionId の既存接続が残っていれば破棄（録音停止漏れ等の後始末）
+    engines.get(connId)?.disconnect()
 
     const sender = event.sender
-    engine = new LiveTranscriptionEngine({
+    const engine = new LiveTranscriptionEngine({
       serverUrl,
       language,
       callbacks: {
         onConnectionChange: (connected) =>
-          sendTo(sender, 'transcription:connection', { connected }),
-        onChunkResult: (result) => sendTo(sender, 'transcription:result', result),
-        onChunkProgress: (progress) => sendTo(sender, 'transcription:progress', progress),
-        onError: (message) => sendTo(sender, 'transcription:error', { message })
+          sendTo(sender, 'transcription:connection', { connected, connectionId: connId }),
+        onChunkResult: (result) =>
+          sendTo(sender, 'transcription:result', { ...result, connectionId: connId }),
+        onChunkProgress: (progress) =>
+          sendTo(sender, 'transcription:progress', { ...progress, connectionId: connId }),
+        onError: (message) =>
+          sendTo(sender, 'transcription:error', { message, connectionId: connId })
       }
     })
+    engines.set(connId, engine)
 
-    writeLog(`ライブ文字起こし 接続要求: ${serverUrl}`)
+    writeLog(`ライブ文字起こし 接続要求: ${serverUrl} (conn=${connId})`)
     return engine.connect()
   })
 
-  handle('transcription:sendChunk', (_event, chunk) => {
+  handle('transcription:sendChunk', (_event, chunk, connectionId) => {
     // 未接続はエラーではなく「送信できなかった」として false を返す
     // （旧 renderer 実装の sendChunkForTranscription と同じ契約）
+    const engine = engines.get(connectionId ?? DEFAULT_CONNECTION_ID)
     if (!engine) return false
     return engine.sendChunk(chunk)
   })
 
-  handle('transcription:disconnect', () => {
-    engine?.disconnect()
-    engine = null
+  handle('transcription:disconnect', (_event, connectionId) => {
+    const connId = connectionId ?? DEFAULT_CONNECTION_ID
+    engines.get(connId)?.disconnect()
+    engines.delete(connId)
   })
 }
 
 /** アプリ終了時の後始末用 */
 export function disposeLiveTranscription(): void {
-  engine?.disconnect()
-  engine = null
+  for (const engine of engines.values()) {
+    engine.disconnect()
+  }
+  engines.clear()
 }

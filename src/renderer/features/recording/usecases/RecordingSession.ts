@@ -7,10 +7,15 @@
  * 担保する不変条件:
  *   - チャンクの audioOffsetSeconds は前チャンクの累積長から連続的に採番する
  *     （旧 manifest のような推定値ではなく、録音側が逐次管理する実値）
+ *     offset はソースごとに独立して採番する（ソース=トラックであり、
+ *     それぞれ時間 0 から始まるため）
  *   - 文字起こし結果は chunk の実測位置（offset/duration）を持つセグメントに
  *     変換して保存する。チャンクのタイミングがまだ来ていない結果は
  *     ペンディングし、appendChunk 時に後追いで反映する
- *   - finalize 時に transcript を completed にして全体を保存し、
+ *   - 複数ソース（separate 録音）では各ソースに独立した transcript を持つ。
+ *     transcript ID は単一ソースなら 'live-001'、複数ソースなら
+ *     `live-<sourceId>` とする
+ *   - finalize 時に全 transcript を completed にして保存し、
  *     セッションを completed/endedAt/durationSeconds で締める
  *   - 失敗は呼び出し側に投げる（RecordingContext が記録して録音継続を
  *     判断する）。ここでは握り潰さない
@@ -26,10 +31,11 @@ import {
 } from '@shared/transcript'
 import type { CreateSessionParams, SessionSourceKind } from '@shared/session'
 
-export interface RecordingSessionConfig {
-  /** ソース ID（'microphone' | 'desktop' | 'mixed'） */
-  sourceId: string
-  sourceKind: SessionSourceKind
+/** 1トラック分の録音設定 */
+export interface RecordingSessionSourceConfig {
+  /** ソース ID（'microphone' | 'desktop' | 'mixed' 等） */
+  id: string
+  kind: SessionSourceKind
   /** 録音デバイス（mic deviceId 等。任意） */
   device?: string
   /** 出力フォーマット（'mp3' | 'wav'） */
@@ -42,6 +48,11 @@ export interface RecordingSessionConfig {
     model: string
     language: string
   }
+}
+
+export interface RecordingSessionConfig {
+  /** 録音ソース（1 件以上） */
+  sources: RecordingSessionSourceConfig[]
   /** session.json の meta に載せる補助情報 */
   meta?: Record<string, unknown>
 }
@@ -58,18 +69,26 @@ interface PendingTranscription {
   text: string
 }
 
-const TRANSCRIPT_ID = 'live-001'
+/** ソースごとの独立した進行状態 */
+interface SourceState {
+  config: RecordingSessionSourceConfig
+  /** 次に来るチャンクの開始位置（ソース先頭からの累積秒） */
+  nextOffsetSeconds: number
+  chunkTimings: Map<number, ChunkTiming>
+  transcript: TranscriptResult | null
+  pendingTranscriptions: PendingTranscription[]
+}
+
+/** transcript ID: 単一ソースは従来どおり live-001、複数ソースは live-<sourceId> */
+const transcriptIdFor = (sourceId: string, sourceCount: number): string =>
+  sourceCount === 1 ? 'live-001' : `live-${sourceId}`
 
 export class RecordingSession {
   private readonly store: SessionStore
 
   private sessionId: string | null = null
-  private config: RecordingSessionConfig | null = null
-  /** 次に来るチャンクの開始位置（source ごと。現在は単一ソース） */
-  private nextOffsetSeconds = 0
-  private readonly chunkTimings = new Map<number, ChunkTiming>()
-  private transcript: TranscriptResult | null = null
-  private pendingTranscriptions: PendingTranscription[] = []
+  private sourceCount = 0
+  private readonly sourceStates = new Map<string, SourceState>()
 
   constructor(store: SessionStore) {
     this.store = store
@@ -87,47 +106,66 @@ export class RecordingSession {
 
   /**
    * ライブ transcript のセッション内相対パス（transcription 無効なら undefined）
+   * 複数ソースでは最初に transcript を持ったソースのものを返す。
    * 録音中の表示用に使う（例: `transcripts/live-001.json`）
    */
   get transcriptFile(): string | undefined {
-    return this.transcript ? `transcripts/${this.transcript.id}.json` : undefined
+    for (const state of this.sourceStates.values()) {
+      if (state.transcript) {
+        return `transcripts/${state.transcript.id}.json`
+      }
+    }
+    return undefined
+  }
+
+  /** 指定ソースのライブ transcript 相対パス */
+  transcriptFileFor(sourceId: string): string | undefined {
+    const transcript = this.sourceStates.get(sourceId)?.transcript
+    return transcript ? `transcripts/${transcript.id}.json` : undefined
   }
 
   /**
    * セッションを開始する（sessions/<id>/ + session.json を作る）
    *
    * 以降の appendChunk / appendTranscription / finalize はこの id を
-   * 前提とする。transcription 有効時は空の TranscriptResult を
+   * 前提とする。transcription 有効なソースには空の TranscriptResult を
    * 'running' で用意する。
    */
   async start(config: RecordingSessionConfig): Promise<string> {
-    this.config = config
-
     const params: CreateSessionParams = {
-      sources: [
-        {
-          id: config.sourceId,
-          kind: config.sourceKind,
-          device: config.device,
-          format: config.format,
-          encoding: config.encoding
-        }
-      ],
+      sources: config.sources.map((source) => ({
+        id: source.id,
+        kind: source.kind,
+        device: source.device,
+        format: source.format,
+        encoding: source.encoding
+      })),
       meta: config.meta
     }
     const { id } = await this.store.createSession(params)
     this.sessionId = id
+    this.sourceCount = config.sources.length
 
-    if (config.transcription) {
-      this.transcript = createTranscript({
-        id: TRANSCRIPT_ID,
-        sessionId: id,
-        mode: 'live',
-        engine: config.transcription.engine,
-        model: config.transcription.model,
-        sourceId: config.sourceId,
-        language: config.transcription.language
-      })
+    for (const source of config.sources) {
+      const state: SourceState = {
+        config: source,
+        nextOffsetSeconds: 0,
+        chunkTimings: new Map(),
+        transcript: null,
+        pendingTranscriptions: []
+      }
+      if (source.transcription) {
+        state.transcript = createTranscript({
+          id: transcriptIdFor(source.id, this.sourceCount),
+          sessionId: id,
+          mode: 'live',
+          engine: source.transcription.engine,
+          model: source.transcription.model,
+          sourceId: source.id,
+          language: source.transcription.language
+        })
+      }
+      this.sourceStates.set(source.id, state)
     }
 
     return id
@@ -139,25 +177,27 @@ export class RecordingSession {
    * offset/duration はここで採番する（呼び出し側に推測させない）。
    * durationFromBytes は CBR 前提の実測換算で、旧 trans.txt の
    * セグメント位置と同じ計算規則を踏襲する。
+   * offset はソースごとに独立採番（各トラックが時間 0 起点のため）。
    */
   async appendChunk(
+    sourceId: string,
     chunkNumber: number,
     data: ArrayBuffer | Blob,
     recordedAt: string
   ): Promise<void> {
-    const config = this.requireConfig('appendChunk')
     const sessionId = this.requireSessionId('appendChunk')
+    const state = this.requireSourceState(sourceId, 'appendChunk')
 
     const bytes = data instanceof Blob ? data.size : data.byteLength
-    const durationSeconds = durationFromBytes(bytes, config.format, config.encoding)
-    const offsetSeconds = this.nextOffsetSeconds
-    this.nextOffsetSeconds = roundSeconds(offsetSeconds + durationSeconds)
-    this.chunkTimings.set(chunkNumber, { offsetSeconds, durationSeconds })
+    const durationSeconds = durationFromBytes(bytes, state.config.format, state.config.encoding)
+    const offsetSeconds = state.nextOffsetSeconds
+    state.nextOffsetSeconds = roundSeconds(offsetSeconds + durationSeconds)
+    state.chunkTimings.set(chunkNumber, { offsetSeconds, durationSeconds })
 
     // 先にタイミングを登録する。後で来た pending 結果に位置を付けられる
     await this.store.appendChunk({
       sessionId,
-      sourceId: config.sourceId,
+      sourceId,
       data,
       audioOffsetSeconds: offsetSeconds,
       durationSeconds,
@@ -165,41 +205,45 @@ export class RecordingSession {
     })
 
     // チャンクのタイミングが確定したので、溜まっていた結果を反映する
-    await this.flushPendingTranscriptions()
+    await this.flushPendingTranscriptions(state)
   }
 
   /**
    * 文字起こし結果をセグメントとして追記し、transcript を保存する
    *
-   * transcript が無効（transcription 未設定）なら no-op。
+   * そのソースの transcript が無効（transcription 未設定）なら no-op。
    * チャンクのタイミングがまだ来ていない場合はペンディングする
    * （WS 応答が appendChunk より先に届くレース対策）。
    */
-  async appendTranscription(chunkNumber: number, text: string): Promise<void> {
-    if (!this.transcript || !this.sessionId) {
+  async appendTranscription(
+    sourceId: string,
+    chunkNumber: number,
+    text: string
+  ): Promise<void> {
+    const state = this.sourceStates.get(sourceId)
+    if (!state?.transcript || !this.sessionId) {
       return
     }
 
-    const timing = this.chunkTimings.get(chunkNumber)
+    const timing = state.chunkTimings.get(chunkNumber)
     if (!timing) {
-      this.pendingTranscriptions.push({ chunkNumber, text })
+      state.pendingTranscriptions.push({ chunkNumber, text })
       return
     }
 
-    const transcript = appendTranscriptSegment(this.transcript, {
+    state.transcript = appendTranscriptSegment(state.transcript, {
       chunkNumber,
       start: timing.offsetSeconds,
       end: timing.offsetSeconds + timing.durationSeconds,
       text
     })
-    this.transcript = transcript
-    await this.store.saveTranscript(this.sessionId, transcript)
+    await this.store.saveTranscript(this.sessionId, state.transcript)
   }
 
   /**
    * 録音終了を確定する
    *
-   * transcript があれば completed にして保存し、セッションを
+   * 全 transcript を completed にして保存し、セッションを
    * completed / endedAt / durationSeconds で閉じる。
    * 未送信の pending 結果は残っていても finalize を妨げない
    * （その場合はセグメントが欠けるだけで session 自体は閉じる）。
@@ -210,10 +254,11 @@ export class RecordingSession {
       return
     }
 
-    if (this.transcript) {
-      const transcript = withTranscriptStatus(this.transcript, 'completed')
-      this.transcript = transcript
-      await this.store.saveTranscript(sessionId, transcript)
+    for (const state of this.sourceStates.values()) {
+      if (state.transcript) {
+        state.transcript = withTranscriptStatus(state.transcript, 'completed')
+        await this.store.saveTranscript(sessionId, state.transcript)
+      }
     }
     await this.store.updateSession(sessionId, {
       state: 'completed',
@@ -228,16 +273,16 @@ export class RecordingSession {
    * appendChunk の後に呼ぶ（その時点でタイミングが揃うため）。
    * 1件でも反映したら transcript 全体を保存する（冪等の全体書き換え）。
    */
-  private async flushPendingTranscriptions(): Promise<void> {
-    if (!this.transcript || !this.sessionId || this.pendingTranscriptions.length === 0) {
+  private async flushPendingTranscriptions(state: SourceState): Promise<void> {
+    if (!state.transcript || !this.sessionId || state.pendingTranscriptions.length === 0) {
       return
     }
 
     const remaining: PendingTranscription[] = []
-    let transcript = this.transcript
+    let transcript = state.transcript
     let touched = false
-    for (const pending of this.pendingTranscriptions) {
-      const timing = this.chunkTimings.get(pending.chunkNumber)
+    for (const pending of state.pendingTranscriptions) {
+      const timing = state.chunkTimings.get(pending.chunkNumber)
       if (!timing) {
         remaining.push(pending)
         continue
@@ -250,19 +295,20 @@ export class RecordingSession {
       })
       touched = true
     }
-    this.transcript = transcript
-    this.pendingTranscriptions = remaining
+    state.transcript = transcript
+    state.pendingTranscriptions = remaining
 
     if (touched) {
       await this.store.saveTranscript(this.sessionId, transcript)
     }
   }
 
-  private requireConfig(caller: string): RecordingSessionConfig {
-    if (!this.config) {
-      throw new Error(`${caller}: セッションが start されていません`)
+  private requireSourceState(sourceId: string, caller: string): SourceState {
+    const state = this.sourceStates.get(sourceId)
+    if (!state) {
+      throw new Error(`${caller}: 不明なソース '${sourceId}'`)
     }
-    return this.config
+    return state
   }
 
   private requireSessionId(caller: string): string {

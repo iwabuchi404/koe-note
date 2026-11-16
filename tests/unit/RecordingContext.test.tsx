@@ -241,7 +241,7 @@ describe('RecordingContext', () => {
       lastService().onError(new Error('mic lost'))
     })
 
-    expect(probe.ctx!.recordingData.errors.some((e) => e.type === 'recording' && e.message === 'mic lost')).toBe(true)
+    expect(probe.ctx!.recordingData.errors.some((e) => e.type === 'recording' && e.message === '[microphone] mic lost')).toBe(true)
   })
 
   it('停止: pending チャンクはキャンセル扱い、状態をクリアする', async () => {

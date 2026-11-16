@@ -12,13 +12,16 @@
  *   KAMOX_PORT      KamoX のポート（既定 3000）
  *   KAMOX_E2E_KEEP  1 にすると作成した録音ファイルを削除しない
  *   KAMOX_E2E_SOURCE 音声ソース（desktop / microphone。既定 desktop）
+ *   KAMOX_E2E_SEPARATE 0 にすると separate トラック録音の検証をスキップする（既定 1）
  */
 
 const PORT = process.env.KAMOX_PORT ?? '3000'
 const BASE = `http://localhost:${PORT}`
 const KEEP = process.env.KAMOX_E2E_KEEP === '1'
 const SOURCE = process.env.KAMOX_E2E_SOURCE ?? 'desktop'
+const RUN_SEPARATE = (process.env.KAMOX_E2E_SEPARATE ?? '1') !== '0'
 const RECORD_SECONDS = 15
+const SEPARATE_RECORD_SECONDS = 10
 
 let passed = 0
 let failed = 0
@@ -416,7 +419,7 @@ async function domHtml() {
 // ---------------------------------------------------------------------------
 // 2. 録音 → 文字起こし → メタデータの検証
 // ---------------------------------------------------------------------------
-async function checkRecording(recordingsDir) {
+async function checkRecording(recordingsDir, { source = SOURCE, seconds = RECORD_SECONDS, expectSourceIds = null } = {}) {
   // v2: 録音の成果物は <workspace>/sessions/<id>/ に集約される
   const sessionsDir = path.join(recordingsDir, 'sessions')
   const beforeSessions = new Set(fsReadDir(sessionsDir))
@@ -456,14 +459,14 @@ async function checkRecording(recordingsDir) {
   if (!(await domHasClass('setting-select'))) {
     throw new Error('.setting-select が表示されていない（設定アコーミハョンを開けなかった）')
   }
-  await element('.setting-select >> nth=0', 'select', SOURCE)
+  await element('.setting-select >> nth=0', 'select', source)
   await sleep(600)
 
-  step(`録音開始（${SOURCE}, ${RECORD_SECONDS}秒）`)
+  step(`録音開始（${source}, ${seconds}秒）`)
   const startAt = Date.now()
   await element('.record-button', 'click')
-  step(`録音中… ${RECORD_SECONDS}秒`)
-  await sleep(RECORD_SECONDS * 1000)
+  step(`録音中… ${seconds}秒`)
+  await sleep(seconds * 1000)
   step('録音停止')
   await element('.record-button', 'click')
 
@@ -496,11 +499,37 @@ async function checkRecording(recordingsDir) {
   for (const dir of createdPaths) {
     const session = verifySessionJson(dir)
     if (!session) continue
+    if (expectSourceIds) {
+      verifySessionSourceIds(session, expectSourceIds)
+    }
     verifySessionChunks(dir, session)
     verifyTranscriptJson(dir, session, t)
   }
 
   return createdPaths
+}
+
+/**
+ * セッションの sources[] が期待どおりのソース ID を持つか検証する
+ * （separate 録音で microphone + desktop の2トラックになったか）
+ */
+function verifySessionSourceIds(session, expectSourceIds) {
+  const ids = (session.sources ?? []).map((s) => s.id).sort()
+  const expected = [...expectSourceIds].sort()
+  if (JSON.stringify(ids) !== JSON.stringify(expected)) {
+    ng('セッションのソース構成', `sources=${ids.join(', ')}（期待: ${expected.join(', ')}）`)
+    return
+  }
+  ok('セッションのソース構成', ids.join(' + '))
+
+  // transcript 参照が各ソースに紐付いているか
+  const transcriptSources = new Set((session.transcripts ?? []).map((r) => r.sourceId))
+  const missing = expected.filter((id) => !transcriptSources.has(id))
+  if (missing.length > 0) {
+    ng('transcript のソース紐付け', `sourceId がない参照/欠落: ${missing.join(', ')}`)
+    return
+  }
+  ok('transcript のソース紐付け', `全 ${expected.length} ソースに transcript 参照あり`)
 }
 
 /**
@@ -556,15 +585,29 @@ function verifySessionJson(sessionDir) {
  * audioOffsetSeconds が単調増加していること。
  */
 function verifySessionChunks(sessionDir, session) {
-  const source = session.sources.find((s) => s.enabled !== false) ?? session.sources[0]
-  if (!source || !source.audio || !Array.isArray(source.audio.chunks)) {
-    ng('チャンク群', 'sources[].audio.chunks がない')
+  // 有効なソース全てを検証する（separate 録音では複数トラックある）
+  const enabledSources = (session.sources ?? []).filter((s) => s.enabled !== false)
+  if (enabledSources.length === 0) {
+    ng('チャンク群', 'sources[] が空')
+    return
+  }
+
+  for (const source of enabledSources) {
+    const label = enabledSources.length > 1 ? `チャンク群[${source.id}]` : 'チャンク群'
+    verifySourceChunks(sessionDir, source, label)
+  }
+}
+
+/** 1ソース分のチャンク検証 */
+function verifySourceChunks(sessionDir, source, label) {
+  if (!source.audio || !Array.isArray(source.audio.chunks)) {
+    ng(label, 'sources[].audio.chunks がない')
     return
   }
 
   const chunks = source.audio.chunks
   if (chunks.length === 0) {
-    ng('チャンク群', 'chunk が 1 件も記録されていない')
+    ng(label, 'chunk が 1 件も記録されていない')
     return
   }
 
@@ -580,33 +623,33 @@ function verifySessionChunks(sessionDir, session) {
     }
   }
   if (missing.length > 0) {
-    ng('チャンク群の実在', `存在しない: ${missing.join(', ')}`)
+    ng(`${label}の実在`, `存在しない: ${missing.join(', ')}`)
     return
   }
   if (mismatched.length > 0) {
-    ng('チャンク群のサイズ一致', `不一致: ${mismatched.join(', ')}`)
+    ng(`${label}のサイズ一致`, `不一致: ${mismatched.join(', ')}`)
     return
   }
-  ok('チャンク群の実在とサイズ', `${chunks.length} 件 / 宣言バイト数と実体が一致`)
+  ok(`${label}の実在とサイズ`, `${chunks.length} 件 / 宣言バイト数と実体が一致`)
 
   // offset/duration の単調性と正値
   let cursor = 0
   for (const [i, c] of chunks.entries()) {
     if (c.bytes <= 0) {
-      ng('チャンク群のサイズ', `chunks[${i}].bytes=${c.bytes}`)
+      ng(`${label}のサイズ`, `chunks[${i}].bytes=${c.bytes}`)
       return
     }
     if (c.durationSeconds <= 0) {
-      ng('チャンク群の長さ', `chunks[${i}].durationSeconds=${c.durationSeconds}`)
+      ng(`${label}の長さ`, `chunks[${i}].durationSeconds=${c.durationSeconds}`)
       return
     }
     if (c.audioOffsetSeconds < cursor - 0.001) {
-      ng('チャンク群の位置', `chunks[${i}].audioOffsetSeconds=${c.audioOffsetSeconds} < ${cursor}`)
+      ng(`${label}の位置`, `chunks[${i}].audioOffsetSeconds=${c.audioOffsetSeconds} < ${cursor}`)
       return
     }
     cursor = c.audioOffsetSeconds + c.durationSeconds
   }
-  ok('チャンク群の位置', `単調増加 / 総延べ ${cursor.toFixed(3)}秒 / format=${source.audio.format}`)
+  ok(`${label}の位置`, `単調増加 / 総延べ ${cursor.toFixed(3)}秒 / format=${source.audio.format}`)
 }
 
 /**
@@ -625,9 +668,19 @@ function verifyTranscriptJson(sessionDir, session, t) {
     return
   }
 
-  const file = path.join(sessionDir, refs[0].file)
+  // 全 transcript 参照を検証する（separate 録音ではトラックごとに1件ずつ）
+  const multi = refs.length > 1
+  for (const ref of refs) {
+    const label = multi ? `transcript[${ref.id}]` : 'transcript'
+    verifyTranscriptRef(sessionDir, ref, t, label, multi)
+  }
+}
+
+/** 1参照分の transcript 検証。multi=true の時の 0 セグメントは warn に留める（片方のマイクが無音等） */
+function verifyTranscriptRef(sessionDir, ref, t, label, multi) {
+  const file = path.join(sessionDir, ref.file)
   if (!fsExistsSync(file)) {
-    ng('transcript の作成', `存在しない: ${refs[0].file}`)
+    ng(`${label}の作成`, `存在しない: ${ref.file}`)
     return
   }
 
@@ -635,14 +688,14 @@ function verifyTranscriptJson(sessionDir, session, t) {
   try {
     transcript = JSON.parse(readFile(file))
   } catch (error) {
-    ng('transcript の作成', `JSON として読めない: ${error.message}`)
+    ng(`${label}の作成`, `JSON として読めない: ${error.message}`)
     return
   }
 
-  ok('transcript の作成', `${refs[0].file} / status=${transcript.status} / model=${transcript.model}`)
+  ok(`${label}の作成`, `${ref.file} / status=${transcript.status} / model=${transcript.model}`)
 
   if (transcript.status !== 'completed') {
-    ng('transcript の状態', `status=${transcript.status}`)
+    ng(`${label}の状態`, `status=${transcript.status}`)
     return
   }
 
@@ -651,11 +704,17 @@ function verifyTranscriptJson(sessionDir, session, t) {
     // 完全無音ではサーバーが空テキストを返しセグメントは増えない。
     // サーバー実行済み + 無音判定が出ていれば仕様どおり。
     if (t.ok && t.completed > 0 && t.silent > 0) {
-      ok('transcript のセグメント', '0 件（録音が無音のため仕様どおり）')
+      ok(`${label}のセグメント`, '0 件（録音が無音のため仕様どおり）')
+      return
+    }
+    if (multi) {
+      // 複数トラックでは片方が無音になり得る（マイク未発話等）。
+      // transcript 自体の存在と status=completed は上で確認済み。
+      warn(`${label}のセグメント`, `0 件（${ref.sourceId ?? 'unknown'} トラックが無音の可能性）`)
       return
     }
     ng(
-      'transcript のセグメント',
+      `${label}のセグメント`,
       `0 件（サーバー完了 ${t.completed} 件 / 保存 ${t.appended} 件 / 無音 ${t.silent} 件）`
     )
     return
@@ -665,22 +724,22 @@ function verifyTranscriptJson(sessionDir, session, t) {
   const starts = segments.map((s) => s.start)
   const increasing = starts.every((v, i) => i === 0 || v >= starts[i - 1])
   if (!increasing) {
-    ng('transcript タイムスタンプ', `単調増加でない: ${starts.slice(0, 6).join(', ')}`)
+    ng(`${label}タイムスタンプ`, `単調増加でない: ${starts.slice(0, 6).join(', ')}`)
     return
   }
   const first = starts[0]
   if (first > 60 * 60) {
-    ng('transcript タイムスタンプ', `先頭が ${first}秒（壁時計の可能性）`)
+    ng(`${label}タイムスタンプ`, `先頭が ${first}秒（壁時計の可能性）`)
     return
   }
-  ok('transcript タイムスタンプ', `単調増加 / ${segments.length} セグメント / 先頭=${first}秒`)
+  ok(`${label}タイムスタンプ`, `単調増加 / ${segments.length} セグメント / 先頭=${first}秒`)
 
   const hasText = segments.every((s) => typeof s.text === 'string' && s.text.trim().length > 0)
   if (!hasText) {
-    ng('transcript の本文', '空テキストのセグメントがある')
+    ng(`${label}の本文`, '空テキストのセグメントがある')
     return
   }
-  ok('transcript の本文', `先頭: "${segments[0].text.slice(0, 30)}"`)
+  ok(`${label}の本文`, `先頭: "${segments[0].text.slice(0, 30)}"`)
 }
 
 /**
@@ -861,6 +920,20 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     await checkSessionRetranscription(created, recordingsDir)
   } catch (error) {
     ng('セッション再文字起こし', String(error.message ?? error))
+  }
+
+  // separate トラック録音（マイク + デスクトップを個別に録音し両方をライブ文字起こし）
+  if (RUN_SEPARATE) {
+    try {
+      const separateCreated = await checkRecording(recordingsDir, {
+        source: 'separate',
+        seconds: SEPARATE_RECORD_SECONDS,
+        expectSourceIds: ['microphone', 'desktop']
+      })
+      created.push(...separateCreated)
+    } catch (error) {
+      ng('separate 録音フロー', String(error.message ?? error))
+    }
   }
 
   if (created.length > 0 && !KEEP) {

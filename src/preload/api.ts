@@ -128,13 +128,14 @@ export const api: ElectronAPI = {
     invoke('sessions:loadTranscript', sessionId, transcriptId),
 
   // ---- ライブ文字起こし（WS は main が保持） ----
-  transcriptionConnect: (serverUrl, language) =>
-    invoke('transcription:connect', serverUrl, language),
+  transcriptionConnect: (serverUrl, language, connectionId) =>
+    invoke('transcription:connect', serverUrl, language, connectionId),
 
-  transcriptionSendChunk: async (chunk) =>
-    invoke('transcription:sendChunk', { ...chunk, data: await toUint8Array(chunk.data) }),
+  transcriptionSendChunk: async (chunk, connectionId) =>
+    invoke('transcription:sendChunk', { ...chunk, data: await toUint8Array(chunk.data) }, connectionId),
 
-  transcriptionDisconnect: () => invoke('transcription:disconnect'),
+  transcriptionDisconnect: (connectionId) =>
+    invoke('transcription:disconnect', connectionId),
 
   onTranscriptionConnection: (callback) => subscribe('transcription:connection', callback),
 

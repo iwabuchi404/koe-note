@@ -45,6 +45,8 @@ export interface TranscriptionConfig {
   enabled: boolean;
   serverUrl?: string;
   language?: string;
+  /** 複数ライブ接続時の識別子（= 音声ソース ID。単一録音では未指定でよい） */
+  connectionId?: string;
 }
 
 export class AudioWorkletRecordingService {
@@ -417,7 +419,7 @@ export class AudioWorkletRecordingService {
           logger.error('🎵 文字起こしエラー:', error);
           this.onError(new Error(`文字起こしエラー: ${error}`));
         }
-      }, this.transcriptionConfig.language);
+      }, this.transcriptionConfig.language, this.transcriptionConfig.connectionId);
 
       // サーバーに接続
       const connected = await this.transcriptionService.connect();

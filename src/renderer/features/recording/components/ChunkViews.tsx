@@ -47,12 +47,28 @@ const STATUS_LABELS: Record<AudioChunk['transcriptionStatus'], string> = {
   failed: '❌ キャンセル'
 }
 
+const SOURCE_LABELS: Record<string, string> = {
+  microphone: '🎤 マイク',
+  desktop: '🖥️ デスクトップ',
+  mixed: '🎧 ミックス'
+}
+
 /** 文字起こし結果の1行。変化していないチャンクは再レンダリングされない */
-export const TranscriptChunkRow = React.memo(function TranscriptChunkRow({ chunk }: { chunk: AudioChunk }) {
+export const TranscriptChunkRow = React.memo(function TranscriptChunkRow({
+  chunk,
+  showSource = false
+}: {
+  chunk: AudioChunk
+  /** 複数トラック録音時にソースバッジを出すか */
+  showSource?: boolean
+}) {
   return (
     <div className={`transcription-chunk ${chunk.transcriptionStatus}`}>
       <div className="chunk-header">
         <span className="chunk-time">{chunk.timestamp.toLocaleTimeString()}</span>
+        {showSource && chunk.sourceId && (
+          <span className="chunk-source-badge">{SOURCE_LABELS[chunk.sourceId] ?? chunk.sourceId}</span>
+        )}
         <span className={`chunk-status-badge ${chunk.transcriptionStatus}`}>
           {STATUS_LABELS[chunk.transcriptionStatus]}
         </span>

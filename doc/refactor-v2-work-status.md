@@ -394,6 +394,36 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
   `has-text` で探さず検索バーで絞り込む方式に変更（検索フィルタは後処理で
   クリア）、別タブ残留時に録音タブへ遷移するフォールバック追加
 
+### Phase 2 Step 4: separate トラック録音（マイク+デスクトップ個別）（実施）
+
+- 録音ソースに `'separate'` を追加（設定のソース選択で mix と並んで選べる）
+  - `mix`: 従来どおり AudioMixingService で1トラックに混合
+  - `separate`: マイク・デスクトップを別パイプラインで録音し、
+    セッションの `sources[]` に2件記録。**両トラックを個別にライブ文字起こし**する
+- **ライブ文字起こし IPC の多重化**: `transcription:connect/sendChunk/disconnect`
+  に `connectionId` を追加（既定 `'default'` で後方互換）。main 側は
+  `Map<connId, LiveTranscriptionEngine>`、push イベントに `connectionId` を
+  付けて返し、`IpcTranscriptionEngine` は自分の接続のイベントだけ拾う
+- `RecordingSession`（usecase）をマルチソース化: config は `sources[]`、
+  `appendChunk/appendTranscription` が `sourceId` 第1引数を取り、
+  offset/timings/transcript/pending はソースごとに独立採番。
+  transcript ID は単一ソース `live-001`、複数は `live-<sourceId>`
+- `RecordingContext` をパイプライン Map 化: separate では
+  microphone/desktop の2サービスを作り connectionId=sourceId で開始。
+  1ソースの開始失敗は他ソースを止めない（全滅時のみ例外）。
+  統計は合算・音量は最大値、エラーに `[sourceId]` タグ
+- `TranscriptChunkRow` にソースバッジ（separate 時のみ表示）
+- テスト: recordingSession.test.ts を新 API に更新 + マルチソース
+  describe（独立 offset・ソース別 transcript・片側 transcription 無効、5件追加）
+- 検証: tsc clean / **368 tests** 全通過 / build OK
+- 実機検証: KamoX E2E **35 pass / 2 fail（いずれも既知の無関係項目）** —
+  separate 10秒録音で `sources=2(desktop+microphone)`、両ソースに実チャンク
+  3件ずつ、`live-desktop.json`（1セグメント実テキスト）と
+  `live-microphone.json`（completed・無音のため0セグメント=仕様どおり）を確認
+- E2E スクリプト拡張: `checkRecording` をパラメタ化して separate パスを追加
+  （`KAMOX_E2E_SEPARATE=0` で無効化可能）、`verifySessionChunks` は全有効
+  ソースを検証、`verifyTranscriptJson` は全 transcript 参照を検証
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

@@ -102,9 +102,9 @@ export interface IpcContract {
   'sessions:loadTranscript': { req: [sessionId: string, transcriptId: string]; res: TranscriptResult }
 
   // ---- ライブ文字起こし（Phase 2: renderer→main→WS） ----
-  'transcription:connect': { req: [serverUrl: string, language?: string]; res: boolean }
-  'transcription:sendChunk': { req: [chunk: LiveTranscriptionChunkRequest]; res: boolean }
-  'transcription:disconnect': { req: []; res: void }
+  'transcription:connect': { req: [serverUrl: string, language?: string, connectionId?: string]; res: boolean }
+  'transcription:sendChunk': { req: [chunk: LiveTranscriptionChunkRequest, connectionId?: string]; res: boolean }
+  'transcription:disconnect': { req: [connectionId?: string]; res: void }
 
   // ---- post 文字起こしキュー（Phase 2） ----
   'transcription:enqueueJob': { req: [req: EnqueueTranscriptionJobRequest]; res: TranscriptionJob }
@@ -173,9 +173,9 @@ export interface SessionUpdateRequest {
 export interface IpcEvents {
   'speech:serverStatus': SpeechServerStatusEvent
   'models:downloadProgress': ModelDownloadProgressEvent
-  'transcription:connection': { connected: boolean }
+  'transcription:connection': { connected: boolean; connectionId: string }
   'transcription:result': ChunkTranscriptionResult
   'transcription:progress': ChunkTranscriptionProgress
-  'transcription:error': { message: string }
+  'transcription:error': { message: string; connectionId: string }
   'transcription:jobUpdate': TranscriptionJob
 }
