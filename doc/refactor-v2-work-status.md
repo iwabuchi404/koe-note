@@ -484,6 +484,42 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - 実機検証: `SPEECH_CPP_PATH` + `KAMOX_E2E_SPEECHCPP=1` で WAV セッションに
   speech.cpp post を実行 — `engine=speech.cpp` / 3セグメント生成を確認
 
+### Phase 3 Step 2: speech.cpp モデル管理（Model Registry + DL/削除）
+
+- `src/shared/speechCpp.ts`: CLI カタログ由来の `SpeechCppModelInfo` /
+  `SpeechCppPullProgressEvent` 型を追加（静的フォールバックカタログは維持）
+- `src/main/services/speechCppModels.ts`: `SpeechCppModelService` —
+  - `listModels`: `speech models --json` を実行し `task=recognition` の
+    モデルのみ抽出（名前・ラベル・サイズ・型・言語・fetched 状態）
+  - `pull`: `speech pull <model>` を spawn。stderr の進捗行
+    （`X MB of Y MB, Z%, S MB/s`）をパースして
+    `speechCpp:pullProgress` イベントとして通知（`\r`/`\n` 両区切り対応）。
+    同一モデルの重複 pull は拒否、部分ファイルは残して再開可能
+  - `cancelPull`: Windows は `taskkill /pid /f /t`、他は `SIGTERM`。
+    キャンセルはエラーではなく `done.cancelled` として正常解決
+  - `remove`: `speech rm <model>` で削除
+  - バイナリ不在時は `SERVER_UNAVAILABLE` で reject（DI でテスタブル）
+- `src/main/ipc/speechCppModels.ts`: 4 チャネル登録
+  （`speechCpp:listModels` / `pullModel` / `cancelPull` / `removeModel`）+
+  `speechCpp:pullProgress` プッシュイベント
+- `src/preload/api.ts` + `src/shared/ipcContract.ts` + `types.ts`:
+  型付き IPC メソッドとイベント購読を追加
+- `src/renderer/features/models/SpeechCppModelManager.tsx`:
+  設定→モデル管理タブに speech.cpp セクションを追加
+  （既存 `.model-downloader` スタイル流用）。installed バッジ /
+  Download / 進捗バー+速度 / Cancel / Remove / エラーバナー
+- `PlayerCard`: speech.cpp 選択時は `speechCppListModels` の fetched
+  モデルのみを再文字起こし候補に（未取得モデルの暗黙 DL を防止。
+  一覧取得失敗時は静的カタログにフォールバック）
+- `.gitignore`: `models/` → `/models/`（無指定パターンが
+  `src/renderer/features/models/` 配下の新規ファイルも無視していたため修正）
+- テスト: `tests/unit/speechCppModels.test.ts` 12件
+  （list 解析/フィルタ・バイナリ不在・pull 進捗/失敗・重複拒否・
+  キャンセル正常解決・remove）→ **407 tests**
+- 実機検証: KamoX + `SPEECH_CPP_PATH` で設定 UI を操作 —
+  一覧 7 モデル表示・installed バッジ・Download→進捗バー表示・
+  Cancel→エラーなしで復帰（ログ: `pull` → `pull 中断` → `pull 中断済み`）
+
 ### チャンク詳細パネル loading 固着への防御 + E2E タブ遷移修正
 
 - `RecordingChunksPanel`: IPC 読み込みに 10秒タイムアウトを追加
@@ -492,6 +528,28 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - `kamox-e2e.mjs`: プレイヤータブがアクティブで録音タブが無い場合に
   Welcome タブへ戻って `.action-card.success` を開くフォールバックを追加
 - 検証: **KamoX E2E 50 pass / 0 fail**（チャンク詳細パネル含む全項目）
+
+### チャンク詳細パネルの manifest 読み込みループ修正（根本原因）
+
+- 症状: レガシー録音を開くと `file:read`（manifest/transcript）が
+  毎秒10回以上連打され（累計48,000回超確認）、パネルが loading 固着する
+  間欠不具合。2 経路（削除済みセッション・レガシーファイル）が交互に
+  読まれることから props が 2 状態間で振動していると特定
+- 原因: `PlayerCard` の tab 状態更新 effect が `updateTab` を無条件に
+  dispatch していた。`updateTab` → tabs 更新 → `createTab` 等の
+  `useCallback([tabs])` が新参照化 → contextValue 再生成で全消費者が
+  再描画し、`data` ↔ ローカル state の往復で永久ループになり得た
+- 修正:
+  1. `PlayerCard` の `updateTab` に **no-op ガード**を追加 —
+     書き込む `nextData` が `data` と全項目同値、かつタブ `status` も
+     同じなら dispatch しない（`transcriptionText` は `PlayerTabData`
+     未宣言の補助フィールドのため `unknown` 経由で比較）
+  2. `RecordingChunksPanel` の reload を **100ms デバウンス** —
+     props が短時間に振動しても直前の値だけで IPC を発行する
+- 効果: レガシーファイルを開いた際の manifest 読み込みが 1 回で停止、
+  パネルが `chunks-panel__notice`（「Phase E 導入前の録音です」）を
+  正常表示することを実機確認
+- 検証: tsc clean / 407 tests / **KamoX E2E 47 pass / 0 fail**
 
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
@@ -506,6 +564,10 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 2. ~~未コミット 2 ファイルのコミット~~ → `802c39c` で済
 3. Phase F の次: F2（未文字起こしチャンクの再文字起こし、`selectMissingChunkNumbers` は用意済み）、F3（mp3 の再構成）
 4. E2E の CI 組み込み（`npm run verify` とは別フローで固定する案あり）
+4b. speech.cpp 残り:
+   - バイナリの配布統合（electron-builder 同梱方針）と OS・GPU 互換性検証
+   - モデル切替の実機検証（fetch 済み Qwen3-ASR 等での serve 差替）
+   - mp3 録音の post は WAV 変換が前提（speech.cpp は WAV 限定）
 5. G 系の残り:
    - ~~G2: renderer の feature 再編 + AppContext（god context）解体~~ → Phase G2 で済
    - ~~G3: IPC 型付き契約（shared に req/res 型。preload/main を契約準拠に）~~ → Phase G3 で済

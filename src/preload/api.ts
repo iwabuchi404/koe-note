@@ -109,6 +109,17 @@ export const api: ElectronAPI = {
 
   onModelDownloadProgress: (callback) => subscribe('models:downloadProgress', callback),
 
+  // ---- speech.cpp モデル管理（Phase 3: `speech` CLI 経由） ----
+  speechCppListModels: () => invoke('speechCpp:listModels'),
+
+  speechCppPullModel: (model: string) => invoke('speechCpp:pullModel', model),
+
+  speechCppCancelPull: (model: string) => invoke('speechCpp:cancelPull', model),
+
+  speechCppRemoveModel: (model: string) => invoke('speechCpp:removeModel', model),
+
+  onSpeechCppPullProgress: (callback) => subscribe('speechCpp:pullProgress', callback),
+
   // ---- セッション（v2 録音保存形式） ----
   sessionCreate: (meta) => invoke('sessions:create', meta),
 

@@ -202,6 +202,15 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     console.log('Mock removeModel')
   },
 
+  // speech.cpp モデル管理
+  speechCppListModels: async () => [],
+  speechCppPullModel: async () => {},
+  speechCppCancelPull: async () => {},
+  speechCppRemoveModel: async () => {},
+  onSpeechCppPullProgress: () => {
+    return () => undefined
+  },
+
   // サーバー状態通知
   onSpeechServerStatus: () => {
     console.log('Mock onSpeechServerStatus')

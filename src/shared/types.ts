@@ -24,6 +24,7 @@ import type {
   SpeechServerStatusEvent,
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
+import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 import type { TranscriptResult } from './transcript'
 import type {
   EnqueueTranscriptionJobRequest,
@@ -445,6 +446,18 @@ export interface ElectronAPI {
    * 戻り値は購読解除関数
    */
   onModelDownloadProgress: (callback: (progress: ModelDownloadProgressEvent) => void) => () => void
+
+  // ---- speech.cpp モデル管理（Phase 3） ----
+  /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */
+  speechCppListModels: () => Promise<SpeechCppModelInfo[]>
+  /** `speech pull NAME`。進捗は onSpeechCppPullProgress で通知される */
+  speechCppPullModel: (model: string) => Promise<void>
+  /** 実行中の pull を中断する（部分ファイルは残り次回再開） */
+  speechCppCancelPull: (model: string) => Promise<void>
+  /** `speech rm NAME`（fetch 済みファイルの削除） */
+  speechCppRemoveModel: (model: string) => Promise<void>
+  /** pull 進捗の通知。戻り値は購読解除関数 */
+  onSpeechCppPullProgress: (callback: (progress: SpeechCppPullProgressEvent) => void) => () => void
 
   // ---- ログ ----
   /** main のアプリログへ1行追記する */

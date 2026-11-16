@@ -122,7 +122,10 @@ const RecordingChunksPanel: React.FC<RecordingChunksPanelProps> = ({
       setState({ kind: 'idle' })
       return
     }
-    void reload()
+    // props が短時間に何度も切り替わる場合（親側の data 往復など）に
+    // IPC を嵐のように発行しないよう、直前の変更だけを反映する
+    const timer = setTimeout(() => void reload(), 100)
+    return () => clearTimeout(timer)
   }, [audioFilePath, transcriptionPath, reload])
 
   if (!audioFilePath) {

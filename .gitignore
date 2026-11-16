@@ -102,7 +102,7 @@ whisper-server/*.exe
 whisper-server/*.log
 
 # Models (downloaded artifacts)
-models/
+/models/
 
 # Release builds
 release/

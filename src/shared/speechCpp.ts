@@ -41,3 +41,81 @@ export const SPEECH_CPP_MODELS: readonly SpeechCppModelDef[] = [
 
 /** 既定モデル（spike で検証済みの最速日本語モデル） */
 export const DEFAULT_SPEECH_CPP_MODEL = 'parakeet-tdt_ctc-0.6b-ja'
+
+// ---- `speech models --json` の応答（必要分のみ型化） ----
+
+/** カタログ内の1ファイル（量子化タイプごとに1つ） */
+export interface SpeechCppCatalogFile {
+  /** 量子化タイプ（q8_0 / q6_k / f16 / f32 …） */
+  type: string
+  /** リポジトリ内のファイル名 */
+  file: string
+  size: number
+  sha256: string
+  url: string
+  /** ローカルキャッシュ上のパス */
+  path: string
+  /** fetch 済みか */
+  fetched: boolean
+  /** 中断中の部分ダウンロードのバイト数（0=なし） */
+  partial: number
+}
+
+export interface SpeechCppCatalogModel {
+  /** `speech pull/rm/serve` に渡す名前（`:TYPE` で量子化指定可） */
+  name: string
+  repository: string
+  revision: string
+  /** 'recognition' が ASR。ほか synthesis/detection/diarization 等 */
+  task: string
+  languages: string[]
+  files: SpeechCppCatalogFile[]
+}
+
+export interface SpeechCppCatalogJson {
+  version: string
+  /** モデルキャッシュのルート */
+  directory: string
+  models: SpeechCppCatalogModel[]
+  /** 現行カタログが名指さない古いファイル */
+  old: string[]
+}
+
+// ---- UI 向け統合ビュー ----
+
+/**
+ * モデル管理画面に出す1行分。量子化は「既定タイプ」基準で集約する
+ * （`speech pull NAME` は CLI が既定タイプを選んで fetch する）
+ */
+export interface SpeechCppModelInfo {
+  name: string
+  /** 表示名。カタログ外モデルは name のまま */
+  label: string
+  task: string
+  languages: string[]
+  /** 既定タイプの量子化タグ（例 'q8_0'）。ファイル未定義なら null */
+  type: string | null
+  /** 既定タイプのファイルサイズ */
+  sizeBytes: number
+  /** 既定タイプが fetch 済みか */
+  fetched: boolean
+  /** 中断中の部分ダウンロード（バイト） */
+  partialBytes: number
+}
+
+/** pull 進捗の push イベント（main → renderer） */
+export interface SpeechCppPullProgressEvent {
+  model: string
+  /** 0-100。解析不能な進捗は -1（不定） */
+  percent: number
+  message?: string
+  bytesDownloaded?: number
+  totalBytes?: number
+  /** bytes/sec */
+  speed?: number
+  /** 完了・失敗の最終通知 */
+  done?: boolean
+  error?: string
+  /** ユーザー操作による中断（エラーではない） */
+  cancelled?: boolean
+}

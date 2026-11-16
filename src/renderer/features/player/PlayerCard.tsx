@@ -13,7 +13,8 @@ import type { SessionTranscriptRef } from '@shared/session'
 import {
   TRANSCRIPTION_ENGINES,
   SPEECH_CPP_MODELS,
-  DEFAULT_SPEECH_CPP_MODEL
+  DEFAULT_SPEECH_CPP_MODEL,
+  type SpeechCppModelInfo
 } from '@shared/speechCpp'
 import RecordingChunksPanel from './RecordingChunksPanel'
 import './PlayerCard.css'
@@ -26,7 +27,7 @@ interface PlayerCardProps {
 }
 
 const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
-  const { updateTab } = useTabContext()
+  const { updateTab, getTabById } = useTabContext()
   
   // ファイル情報
   const [fileName, setFileName] = useState(data?.fileName || '未選択ファイル')
@@ -61,6 +62,8 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
   // post 文字起こしのエンジン/モデル選択（speech.cpp は serve するモデルを選ぶ）
   const [postEngine, setPostEngine] = useState<string>(TRANSCRIPTION_ENGINES.FASTER_WHISPER)
   const [speechCppModel, setSpeechCppModel] = useState<string>(DEFAULT_SPEECH_CPP_MODEL)
+  // speech.cpp の fetch 済みモデル（未導入時は null → カタログ全件にフォールバック）
+  const [installedSpeechCpp, setInstalledSpeechCpp] = useState<SpeechCppModelInfo[] | null>(null)
   
   // UI状態
   const [error, setError] = useState<string | null>(null)
@@ -252,7 +255,7 @@ if (!serverStatus.isRunning) {
       setTranscriptionPath(data.transcriptionPath)
       hasChanges = true
     }
-    
+
     if (hasChanges) {
       logger.info('PlayerCardデータ更新', { 
         fileName: data.fileName, 
@@ -260,7 +263,7 @@ if (!serverStatus.isRunning) {
         fileType: data.fileType 
       })
     }
-  }, [data?.fileName, data?.filePath, data?.fileType, data?.duration, data?.hasTranscriptionFile, data?.transcriptionPath])
+  }, [data?.fileName, data?.filePath, data?.fileType, data?.duration, data?.hasTranscriptionFile, data?.transcriptionPath, data?.sessionId])
 
   // ファイル読み込み（ファイルパス変更時のみ実行）
   useEffect(() => {
@@ -391,6 +394,26 @@ if (!serverStatus.isRunning) {
     }
   }, [sessionId])
 
+  // speech.cpp 選択時は fetch 済みモデルだけを候補にする。
+  // 未取得モデルを選ぶと serve が自動 fetch して待機するため、選択肢から除く。
+  useEffect(() => {
+    if (postEngine !== TRANSCRIPTION_ENGINES.SPEECH_CPP) return
+    let cancelled = false
+    window.electronAPI.speechCppListModels()
+      .then((list) => {
+        if (cancelled) return
+        setInstalledSpeechCpp(list)
+        const fetched = list.filter((m) => m.fetched)
+        if (fetched.length > 0 && !fetched.some((m) => m.name === speechCppModel)) {
+          setSpeechCppModel(fetched[0].name)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInstalledSpeechCpp(null)
+      })
+    return () => { cancelled = true }
+  }, [postEngine, speechCppModel])
+
   // セッションの再文字起こし（post キュー経由。完了したら新 transcript を自動選択）
   const handleRetranscribe = useCallback(async () => {
     if (!sessionId) return
@@ -515,9 +538,9 @@ if (!serverStatus.isRunning) {
 
   // タブ状態更新（データ更新を制限して無限ループを防止）
   useEffect(() => {
-    const status = isTranscribing 
+    const status = isTranscribing
       ? TabStatus.TRANSCRIBING
-      : isPlaying 
+      : isPlaying
         ? TabStatus.PLAYING
         : isEditing
           ? TabStatus.EDITING
@@ -525,25 +548,47 @@ if (!serverStatus.isRunning) {
             ? TabStatus.ERROR
             : TabStatus.IDLE
 
-    updateTab(tabId, { 
+    const nextData = {
+      fileName,
+      filePath,
+      fileType,
+      duration,
+      isPlaying,
+      currentTime,
+      volume,
+      content,
+      isEdited,
+      transcriptionText,
+      hasTranscriptionFile,
+      transcriptionPath,
+      sessionId
+    }
+
+    // 書き込む値が既に data と同じなら dispatch しない。
+    // updateTab → tabs 更新 → contextValue 再生成 → 全消費者再描画、という
+    // churn を防ぎ、data↔state の往復ループを断ち切る。
+    const sameData =
+      data?.fileName === fileName &&
+      data?.filePath === filePath &&
+      data?.fileType === fileType &&
+      data?.duration === duration &&
+      data?.isPlaying === isPlaying &&
+      data?.currentTime === currentTime &&
+      data?.volume === volume &&
+      data?.content === content &&
+      data?.isEdited === isEdited &&
+      data?.hasTranscriptionFile === hasTranscriptionFile &&
+      data?.transcriptionPath === transcriptionPath &&
+      data?.sessionId === sessionId &&
+      // PlayerTabData に宣言は無いが updateTab が書き込む補助フィールド
+      (data as unknown as Record<string, unknown> | undefined)?.transcriptionText === transcriptionText
+    if (sameData && getTabById(tabId)?.status === status) return
+
+    updateTab(tabId, {
       status,
-      data: { 
-        fileName,
-        filePath,
-        fileType,
-        duration,
-        isPlaying, 
-        currentTime, 
-        volume, 
-        content, 
-        isEdited,
-        transcriptionText,
-        hasTranscriptionFile,
-        transcriptionPath,
-        sessionId
-      }
+      data: nextData
     })
-  }, [isPlaying, isTranscribing, isEditing, error, tabId, updateTab, fileName, filePath, fileType, duration, currentTime, volume, content, isEdited, transcriptionText, hasTranscriptionFile, transcriptionPath, sessionId])
+  }, [isPlaying, isTranscribing, isEditing, error, tabId, updateTab, getTabById, fileName, filePath, fileType, duration, currentTime, volume, content, isEdited, transcriptionText, hasTranscriptionFile, transcriptionPath, sessionId, data])
 
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60)
@@ -660,9 +705,16 @@ if (!serverStatus.isRunning) {
                     onChange={(e) => setSpeechCppModel(e.target.value)}
                     disabled={retranscribeJobStatus !== null || isTranscribing}
                   >
-                    {SPEECH_CPP_MODELS.map((m) => (
-                      <option key={m.id} value={m.id}>{m.label}</option>
-                    ))}
+                    {(() => {
+                      const fetched = (installedSpeechCpp ?? [])
+                        .filter((m) => m.fetched)
+                        .map((m) => ({ id: m.name, label: m.label }))
+                      // 一覧未取得 or fetch 済み0件の場合はカタログ全件にフォールバック
+                      const options = fetched.length > 0 ? fetched : SPEECH_CPP_MODELS
+                      return options.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label}</option>
+                      ))
+                    })()}
                   </select>
                 )}
                 <button

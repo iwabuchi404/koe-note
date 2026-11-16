@@ -146,6 +146,13 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     // ---- イベント ----
     onModelDownloadProgress: vi.fn((callback) => subscribe('models:downloadProgress', callback)),
 
+    // ---- speech.cpp モデル管理 ----
+    speechCppListModels: vi.fn().mockResolvedValue([]),
+    speechCppPullModel: vi.fn().mockResolvedValue(undefined),
+    speechCppCancelPull: vi.fn().mockResolvedValue(undefined),
+    speechCppRemoveModel: vi.fn().mockResolvedValue(undefined),
+    onSpeechCppPullProgress: vi.fn((callback) => subscribe('speechCpp:pullProgress', callback)),
+
     // ---- ログ ----
     logWrite: vi.fn().mockResolvedValue(undefined)
   }

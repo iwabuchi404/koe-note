@@ -30,6 +30,7 @@ import type {
   SessionTranscriptRef
 } from './session'
 import type { TranscriptResult } from './transcript'
+import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 
 /** ファイル選択ダイアログのフィルタ */
 export interface FileFilter {
@@ -91,6 +92,16 @@ export interface IpcContract {
   'models:removeModel': { req: [modelPath: string]; res: void }
   'models:downloadWhisperModel': { req: [modelId: string]; res: void }
   'models:cancelDownload': { req: [modelId: string]; res: void }
+
+  // ---- speech.cpp モデル管理（Phase 3: `speech` CLI 経由） ----
+  /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */
+  'speechCpp:listModels': { req: []; res: SpeechCppModelInfo[] }
+  /** `speech pull NAME`。進捗は speechCpp:pullProgress で push される */
+  'speechCpp:pullModel': { req: [model: string]; res: void }
+  /** 実行中の pull を中断する（部分ファイルは残り次回再開） */
+  'speechCpp:cancelPull': { req: [model: string]; res: void }
+  /** `speech rm NAME`（fetch 済みファイルの削除） */
+  'speechCpp:removeModel': { req: [model: string]; res: void }
 
   // ---- セッション（v2 録音保存形式） ----
   'sessions:create': { req: [meta: CreateSessionParams]; res: { id: string } }
@@ -178,4 +189,5 @@ export interface IpcEvents {
   'transcription:progress': ChunkTranscriptionProgress
   'transcription:error': { message: string; connectionId: string }
   'transcription:jobUpdate': TranscriptionJob
+  'speechCpp:pullProgress': SpeechCppPullProgressEvent
 }

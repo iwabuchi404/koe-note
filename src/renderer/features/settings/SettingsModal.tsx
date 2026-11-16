@@ -2,6 +2,7 @@ import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFacto
 import React, { useState, useEffect } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { ModelManager } from '@renderer/features/models/ModelManager'
+import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
 import './SettingsModal.css'
 
@@ -561,6 +562,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
                 currentModel={currentModel}
                 onModelChange={setCurrentModel}
               />
+              <SpeechCppModelManager />
             </div>
           )}
         </div>
