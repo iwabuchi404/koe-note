@@ -8,8 +8,12 @@ import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFacto
 import React, { useState, useCallback, useEffect, useMemo } from 'react'
 import { AdvancedRecordingTabData } from '@renderer/features/tabs/TabTypes'
 import { useRecordingContext, AdvancedRecordingConfig } from '@renderer/features/recording/RecordingContext'
-import { AudioChunkCalculator } from '@renderer/shared/utils/AudioChunkCalculator'
-import { WAV_SAMPLE_RATES } from '@shared/audioFormat'
+import {
+  WAV_SAMPLE_RATES,
+  DEFAULT_ENCODING,
+  DEFAULT_WAV_SAMPLE_RATE,
+  chunkBytesForDuration
+} from '@shared/audioFormat'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
 import type { ModelInfo } from '@renderer/features/models/ModelTypes'
 import {
@@ -63,6 +67,20 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
     getErrorsCount,
     hasTranscriptionData
   } = useRecordingContext()
+
+  // 設定中のフォーマットで duration 秒のチャンクが何KBになるか（表示ヒント用）。
+  // WAV では選択したサンプルレートの実バイト数を使う。
+  const chunkKb = useCallback(
+    (duration: number): number => {
+      const settings = recordingData.recordingSettings
+      const encoding =
+        settings.format === 'wav'
+          ? { ...DEFAULT_ENCODING, sampleRate: settings.wavSampleRate ?? DEFAULT_WAV_SAMPLE_RATE }
+          : DEFAULT_ENCODING
+      return Math.round(chunkBytesForDuration(duration, settings.format, encoding) / 1024)
+    },
+    [recordingData.recordingSettings]
+  )
 
   // チャンク一覧は上限付きで切り出す。
   // 全件を描画すると録音時間が長くなるほど O(N^2) になり、
@@ -188,7 +206,7 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
                       value={recordingData.recordingSettings.chunkDuration} 
                       onChange={(e) => {
                         const duration = parseFloat(e.target.value)
-                        const calculatedSize = AudioChunkCalculator.durationToBytes(duration)
+                        const calculatedSize = chunkKb(duration)
                         
                         updateConfig({
                           recordingSettings: {
@@ -209,7 +227,7 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
                       <option value={15.0}>15秒 (最高精度)</option>
                     </select>
                     <span className="setting-hint">
-                      ≈{AudioChunkCalculator.durationToBytes(recordingData.recordingSettings.chunkDuration)}KB
+                      ≈{chunkKb(recordingData.recordingSettings.chunkDuration)}KB
                     </span>
                   </div>
                   <div className="setting-item">

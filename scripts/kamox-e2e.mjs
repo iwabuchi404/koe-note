@@ -254,8 +254,10 @@ async function checkChunkPanel(recordingsDir) {
     return
   }
 
-  const html = await domHtml()
-  if (!html.includes('Phase E 引入前の録音です')) {
+  // manifest 無しの通知（chunks-panel__notice）が出ているか。
+  // 文言の文字列一致ではなく class 判定にする（日本語テキストの一致は
+  // スクリプト側の文字化けで誤判定した実績がある）
+  if (!(await domHasClass('chunks-panel__notice'))) {
     ng('チャンク詳細パンル', 'manifest 無い録音での表示が出ない')
     return
   }

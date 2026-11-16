@@ -59,6 +59,9 @@ export class AudioWorkletRecordingService {
   // MP3エンコーダー
   private mp3Encoder: any | null = null;
   private mp3Buffer: Int8Array[] = [];
+  // emit 済みチャンク Blob の参照（stop() で最終結合ファイルを返すために保持。
+  // Blob は遅延評価なので参照保持のメモリコストは実質ゼロ）
+  private emittedChunks: Blob[] = [];
   private chunkSizeThreshold: number = 64 * 1024; // 64KB（文字起こし送信を考慮してサイズを縮小）
   
   // 録音状態
@@ -323,6 +326,7 @@ export class AudioWorkletRecordingService {
       this.totalDataSize = 0;
       this.processedSamples = 0;
       this.mp3Buffer = [];
+      this.emittedChunks = [];
       
       // 統計更新開始
       this.startStatsUpdates();
@@ -589,61 +593,86 @@ export class AudioWorkletRecordingService {
   }
 
   /**
+   * WAV ヘッダ（44バイト）を生成する
+   *
+   * 明示 WAV 選択時はリサンプル後の設定レート、
+   * フォールバック時は AudioContext の実レートをヘッダに書く。
+   */
+  private buildWavHeader(totalPcmSize: number): Uint8Array {
+    const sampleRate = this.effectiveWavSampleRate();
+    const channels = 1;
+    const bitsPerSample = 16;
+    const headerSize = 44;
+    const fileSize = headerSize + totalPcmSize - 8;
+
+    const wavHeader = new ArrayBuffer(headerSize);
+    const view = new DataView(wavHeader);
+
+    const writeString = (offset: number, str: string) => {
+      for (let i = 0; i < str.length; i++) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    writeString(0, 'RIFF');
+    view.setUint32(4, fileSize, true);
+    writeString(8, 'WAVE');
+
+    // fmtチャンク
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true); // fmtチャンクサイズ
+    view.setUint16(20, 1, true);  // PCMフォーマット
+    view.setUint16(22, channels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * channels * bitsPerSample / 8, true); // バイトレート
+    view.setUint16(32, channels * bitsPerSample / 8, true); // ブロックアライン
+    view.setUint16(34, bitsPerSample, true);
+
+    // dataチャンク
+    writeString(36, 'data');
+    view.setUint32(40, totalPcmSize, true);
+
+    return new Uint8Array(wavHeader);
+  }
+
+  /**
    * PCMデータからWAVファイルを作成
    */
   private createWavBlob(pcmBuffers: Int8Array[]): Blob {
     try {
-      // PCMデータのサイズを計算
       const totalPcmSize = pcmBuffers.reduce((sum, buffer) => sum + buffer.length, 0);
-      // 明示 WAV 選択時はリサンプル後の設定レート、
-      // フォールバック時は AudioContext の実レートをヘッダに書く
-      const sampleRate = this.effectiveWavSampleRate();
-      const channels = 1;
-      const bitsPerSample = 16;
-      
-      // WAVヘッダーサイズ
-      const headerSize = 44;
-      const fileSize = headerSize + totalPcmSize - 8;
-      
-      // WAVヘッダーを作成
-      const wavHeader = new ArrayBuffer(headerSize);
-      const view = new DataView(wavHeader);
-      
-      // RIFFヘッダー
-      const writeString = (offset: number, str: string) => {
-        for (let i = 0; i < str.length; i++) {
-          view.setUint8(offset + i, str.charCodeAt(i));
-        }
-      };
-      
-      writeString(0, 'RIFF');
-      view.setUint32(4, fileSize, true);
-      writeString(8, 'WAVE');
-      
-      // fmtチャンク
-      writeString(12, 'fmt ');
-      view.setUint32(16, 16, true); // fmtチャンクサイズ
-      view.setUint16(20, 1, true);  // PCMフォーマット
-      view.setUint16(22, channels, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * channels * bitsPerSample / 8, true); // バイトレート
-      view.setUint16(32, channels * bitsPerSample / 8, true); // ブロックアライン
-      view.setUint16(34, bitsPerSample, true);
-      
-      // dataチャンク
-      writeString(36, 'data');
-      view.setUint32(40, totalPcmSize, true);
-      
-      // ヘッダーとPCMデータを結合
-      const wavData = [new Uint8Array(wavHeader), ...pcmBuffers];
-      
-      return new Blob(wavData, { type: 'audio/wav' });
-      
+      return new Blob([this.buildWavHeader(totalPcmSize), ...pcmBuffers], { type: 'audio/wav' });
     } catch (error) {
       logger.error('🎵 WAVファイル作成エラー:', error);
       // エラー時はPCMデータをそのまま返す
       return new Blob(pcmBuffers, { type: 'audio/pcm' });
     }
+  }
+
+  /**
+   * 出力済み WAV チャンク群を1つの WAV ファイルに結合する
+   *
+   * 各チャンクは 44 バイトの RIFF ヘッダを持つため、先頭ヘッダを剥がして
+   * PCM だけを連結し、総サイズを反映した新しいヘッダを付け直す。
+   * RIFF シグネチャを持たない Blob（audio/pcm フォールバック等）は
+   * ヘッダなしと見なして全体を PCM として扱う。
+   */
+  private async combineWavChunks(chunks: Blob[]): Promise<Blob> {
+    const HEADER_SIZE = 44;
+    const parts: ArrayBuffer[] = [];
+    for (const chunk of chunks) {
+      const buffer = await chunk.arrayBuffer();
+      const head = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));
+      const isRiff =
+        head.length === 4 &&
+        head[0] === 0x52 && // 'R'
+        head[1] === 0x49 && // 'I'
+        head[2] === 0x46 && // 'F'
+        head[3] === 0x46;   // 'F'
+      parts.push(buffer.slice(isRiff ? HEADER_SIZE : 0));
+    }
+    const totalPcmSize = parts.reduce((sum, part) => sum + part.byteLength, 0);
+    return new Blob([this.buildWavHeader(totalPcmSize), ...parts], { type: 'audio/wav' });
   }
 
   /**
@@ -694,7 +723,8 @@ export class AudioWorkletRecordingService {
         bufferChunks: this.mp3Buffer.length
       });
       
-      // コールバック呼び出し
+      // 最終結合用に参照を保持してからコールバック呼び出し
+      this.emittedChunks.push(chunkBlob);
       this.onChunkReady(chunkEvent);
       
       // 文字起こしサーバーにチャンクを送信（非同期で実行）
@@ -805,9 +835,12 @@ export class AudioWorkletRecordingService {
         this.statsTimer = null;
       }
       
-      // 全チャンクを統合した最終ファイルを生成（オプション）
-      const finalBlobType = this.isWavOutput() ? 'audio/wav' : 'audio/mp3';
-      const finalBlob = new Blob([], { type: finalBlobType });
+      // emit 済みチャンクを結合した最終ファイルを生成
+      // MP3 はフレーム連続ストリームなので Blob 連結でそのまま全体になる。
+      // WAV は各チャンクのヘッダを剥がして PCM を連結し直す。
+      const finalBlob = this.isWavOutput()
+        ? await this.combineWavChunks(this.emittedChunks)
+        : new Blob(this.emittedChunks, { type: 'audio/mp3' });
       
       // クリーンアップ
       await this.cleanup();

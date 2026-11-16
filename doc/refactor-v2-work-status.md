@@ -448,6 +448,23 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
   （**45 pass / 2 fail** — 失敗はスクリプト側バグ修正済みと既知の
   チャンク詳細パネル問題のみ）
 
+### 既知課題の修正（実施、E2E 47 pass / 0 fail）
+
+- **チャンク詳細パネル E2E FAIL の解消**: 実害ではなく E2E スクリプト側の
+  文字化けだった（`'Phase E 引入前の録音です'` を探していた。UI 実文言は
+  `'Phase E 導入前の録音です'`）。日本語文言の一致ではなく
+  `chunks-panel__notice` class 判定に変更 → 実機で PASS を確認
+- **KB ヒントの実フォーマット化**: `AdvancedRecordingCard` の
+  `≈N KB` 表示と `chunkSize` 設定値が MP3 固定だったのを、
+  `chunkBytesForDuration(duration, format, encoding)` で計算する
+  `chunkKb` ヘルパーに置換（WAV 選択時は選んだサンプルレートを反映）
+- **`stop()` の最終 Blob 空返しを修正**: emit 済みチャンクを
+  `emittedChunks` に参照保持し、MP3 は Blob 連結、WAV は各チャンクの
+  44B RIFF ヘッダを剥がして PCM 連結＋ヘッダ再構成
+  （`combineWavChunks`。ヘッダ生成は `buildWavHeader` に共通化）
+- 検証: tsc clean / 377 tests 全通過 / build OK /
+  **KamoX E2E 47 pass / 0 fail**（全検証項目クリア）
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）
@@ -456,9 +473,8 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 
 ## 6. 残作業
 
-1. **チャンク詳細パネルの E2E WARN 解消**（優先）: 旧録音を開けなかった
-   （`advanced_recording_2025-08-03T16-59-57.mp3`）。ファイル行クリックの
-   セレクタ（`:has-text`）を再ビルド後に再実行して確認する
+1. ~~チャンク詳細パネルの E2E FAIL~~ → 解消。原因はスクリプト側の
+   文字化け（`引入`/`導入`）で class 判定に修正。実機で PASS 確認
 2. ~~未コミット 2 ファイルのコミット~~ → `802c39c` で済
 3. Phase F の次: F2（未文字起こしチャンクの再文字起こし、`selectMissingChunkNumbers` は用意済み）、F3（mp3 の再構成）
 4. E2E の CI 組み込み（`npm run verify` とは別フローで固定する案あり）
