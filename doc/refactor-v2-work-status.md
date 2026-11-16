@@ -465,6 +465,34 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - 検証: tsc clean / 377 tests 全通過 / build OK /
   **KamoX E2E 47 pass / 0 fail**（全検証項目クリア）
 
+### Phase 3 Step 1: speech.cpp post 文字起こし（実施、E2E 実機検証済み）
+
+- `src/shared/speechCpp.ts`: エンジン/モデルカタログ・ポート定数・型
+- `src/main/services/speechCppServer.ts`: `SpeechCppServerService` —
+  `speech serve` 子プロセスの起動/停止/モデル切替。`SPEECH_CPP_PATH` または
+  PATH 上のバイナリを解決。Windows の `taskkill` を `killProcess` 注入可能にして
+  テスタブル化
+- `src/main/services/engines/speechCppPost.ts`: `SpeechCppPost` アダプタ —
+  OpenAI 互換 `/inference` の verbose JSON を共有 `TranscriptionResult` に写像
+- `postTranscription.ts`: executor が `job.engine` で faster-whisper /
+  speech.cpp を振り分け（post の最小単位 `transcribeFile` の面は共通）
+- `PlayerCard`: `.engine-select` でエンジン/モデルを選んで再文字起こし。
+  `enqueueSessionTranscription` に engine を通す
+- テスト: `speechCppPost.test.ts`（応答写像・エラーマッピング・WAV 限定）、
+  `speechCppServer.test.ts`（起動・モデル切替・バイナリ解決）、
+  `postTranscription.test.ts` にエンジン振り分けを追加 → **395 tests**
+- 実機検証: `SPEECH_CPP_PATH` + `KAMOX_E2E_SPEECHCPP=1` で WAV セッションに
+  speech.cpp post を実行 — `engine=speech.cpp` / 3セグメント生成を確認
+
+### チャンク詳細パネル loading 固着への防御 + E2E タブ遷移修正
+
+- `RecordingChunksPanel`: IPC 読み込みに 10秒タイムアウトを追加
+  （`Promise.race`）。IPC が解決しない場合に `--muted` のまま固まらず
+  エラー状態へ遷移する
+- `kamox-e2e.mjs`: プレイヤータブがアクティブで録音タブが無い場合に
+  Welcome タブへ戻って `.action-card.success` を開くフォールバックを追加
+- 検証: **KamoX E2E 50 pass / 0 fail**（チャンク詳細パネル含む全項目）
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

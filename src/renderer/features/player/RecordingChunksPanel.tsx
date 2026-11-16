@@ -98,9 +98,16 @@ const RecordingChunksPanel: React.FC<RecordingChunksPanelProps> = ({
   const reload = useCallback(async () => {
     setState({ kind: 'loading' })
     try {
-      const [manifest, segments] = await Promise.all([
-        loadManifest(audioFilePath),
-        loadTranscriptSegments(transcriptionPath)
+      // IPC が解決しないケースでもパネルが loading のまま固まらないよう時間制限を設ける
+      const timeout = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('チャンク情報の読み込みがタイムアウトしました')), 10000)
+      })
+      const [manifest, segments] = await Promise.race([
+        Promise.all([
+          loadManifest(audioFilePath),
+          loadTranscriptSegments(transcriptionPath)
+        ]),
+        timeout
       ])
       setState({ kind: 'ready', report: buildChunkReport(manifest, segments) })
     } catch (error) {

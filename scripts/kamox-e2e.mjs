@@ -20,6 +20,12 @@ const BASE = `http://localhost:${PORT}`
 const KEEP = process.env.KAMOX_E2E_KEEP === '1'
 const SOURCE = process.env.KAMOX_E2E_SOURCE ?? 'desktop'
 const RUN_SEPARATE = (process.env.KAMOX_E2E_SEPARATE ?? '1') !== '0'
+// speech.cpp post 検証: SPEECH_CPP_PATH があれば自動実行。
+// KAMOX_E2E_SPEECHCPP=1 で強制、=0 で無効化
+const RUN_SPEECHCPP =
+  process.env.KAMOX_E2E_SPEECHCPP === '1' ||
+  (process.env.KAMOX_E2E_SPEECHCPP !== '0' && !!process.env.SPEECH_CPP_PATH)
+const SPEECHCPP_MODEL = process.env.KAMOX_E2E_SPEECHCPP_MODEL ?? 'parakeet-tdt_ctc-0.6b-ja'
 const RECORD_SECONDS = 15
 const SEPARATE_RECORD_SECONDS = 10
 
@@ -256,8 +262,18 @@ async function checkChunkPanel(recordingsDir) {
 
   // manifest 無しの通知（chunks-panel__notice）が出ているか。
   // 文言の文字列一致ではなく class 判定にする（日本語テキストの一致は
-  // スクリプト側の文字化けで誤判定した実績がある）
-  if (!(await domHasClass('chunks-panel__notice'))) {
+  // スクリプト側の文字化けで誤判定した実績がある）。
+  // パネルは先に loading（--muted）が出てから manifest 読込後に notice が
+  // 出るため、notice 自体をポーリングで待つ
+  let noticeVisible = false
+  for (let i = 0; i < 10; i++) {
+    if (await domHasClass('chunks-panel__notice')) {
+      noticeVisible = true
+      break
+    }
+    await sleep(1000)
+  }
+  if (!noticeVisible) {
     ng('チャンク詳細パンル', 'manifest 無い録音での表示が出ない')
     return
   }
@@ -285,10 +301,19 @@ async function checkChunkPanel(recordingsDir) {
  * 生成した v2 セッションをライブラリから開き、
  * transcript セレクタと再文字起こしボタンで post-001.json が作られるかを見る。
  * UI の遷移は DOM で確認し、成果物は fs で検証する。
+ *
+ * opts.engine を指定するとエンジンセレクタで切り替えてから実行する
+ * （speech.cpp の場合はモデルセレクタも出るので opts.model で選ぶ）。
  */
-async function checkSessionRetranscription(createdPaths, recordingsDir) {
+async function checkSessionRetranscription(
+  createdPaths,
+  recordingsDir,
+  opts = {}
+) {
+  const { engine = null, model = null, expectEngine = null, timeoutMs = 90_000 } = opts
+  const label = engine ? `セッション再文字起こし(${engine})` : 'セッション再文字起こし'
   if (createdPaths.length === 0) {
-    warn('セッション再文字起こし', '検証対象のセッションがない')
+    warn(label, '検証対象のセッションがない')
     return
   }
   const sessionDir = createdPaths[0]
@@ -342,19 +367,40 @@ async function checkSessionRetranscription(createdPaths, recordingsDir) {
   }
   ok('セッション transcript コントロール', 'セレクタ＋再文字起こしボタンが表示された')
 
-  step('再文字起こしを実行（post キュー → post-001.json を最大90秒待ち）')
+  // エンジン/モデルの切り替え（指定時のみ）
+  if (engine) {
+    const selected = await element('.engine-select >> nth=0', 'select', engine).catch(() => null)
+    if (!selected) {
+      ng(`${label}の実行`, 'エンジンセレクタを操作できなかった')
+      return
+    }
+    await sleep(500)
+    if (model) {
+      const modelSelected = await element('.engine-select >> nth=1', 'select', model).catch(() => null)
+      if (!modelSelected) {
+        ng(`${label}の実行`, 'モデルセレクタを操作できなかった')
+        return
+      }
+      await sleep(300)
+    }
+  }
+
+  step(`${label}を実行（post キュー → post-*.json を最大${timeoutMs / 1000}秒待ち）`)
   const clicked = await element('.retranscribe-button', 'click').catch(() => null)
   if (!clicked) {
-    ng('再文字起こしの実行', '再文字起こしボタンをクリックできなかった')
+    ng(`${label}の実行`, '再文字起こしボタンをクリックできなかった')
     return
   }
 
   // 成果物は fs で確実に待つ（UI のジョブ状態表示より先にディスクに現れる）
   const transcriptsDir = path.join(sessionDir, 'transcripts')
-  const deadline = Date.now() + 90_000
+  const before = new Set(fsReadDir(transcriptsDir))
+  const deadline = Date.now() + timeoutMs
   let postFile = null
   while (Date.now() < deadline) {
-    const found = fsReadDir(transcriptsDir).find((f) => /^post-\d+\.json$/.test(f))
+    const found = fsReadDir(transcriptsDir).find(
+      (f) => /^post-\d+\.json$/.test(f) && !before.has(f)
+    )
     if (found) {
       postFile = found
       break
@@ -362,7 +408,7 @@ async function checkSessionRetranscription(createdPaths, recordingsDir) {
     await sleep(3000)
   }
   if (!postFile) {
-    ng('post 文字起こしの生成', '90秒以内に transcripts/post-*.json が作成されなかった')
+    ng('post 文字起こしの生成', `${timeoutMs / 1000}秒以内に transcripts/post-*.json が作成されなかった`)
     return
   }
   ok('post 文字起こしの生成', postFile)
@@ -374,9 +420,11 @@ async function checkSessionRetranscription(createdPaths, recordingsDir) {
       ng('post transcript の mode', `mode=${post.mode}`)
     } else if (post.status !== 'completed') {
       ng('post transcript の status', `status=${post.status}`)
+    } else if (expectEngine && post.engine !== expectEngine) {
+      ng('post transcript の engine', `engine=${post.engine}（期待: ${expectEngine}）`)
     } else {
       const segs = Array.isArray(post.segments) ? post.segments.length : 0
-      ok('post transcript の内容', `mode=post / completed / ${segs}セグメント`)
+      ok('post transcript の内容', `mode=post / completed / ${segs}セグメント / engine=${post.engine}`)
     }
   } catch (error) {
     ng('post transcript の内容', `JSON として読めない: ${error.message}`)
@@ -443,9 +491,20 @@ async function checkRecording(
     // 録音タブが開いていればそれをアクティブにする
     const recTab = await element('.tab:has-text("新録音") >> nth=0', 'click', undefined, 8000).catch(() => null)
     if (!recTab || !(await domHasClass('record-button'))) {
-      throw new Error(
-        '録音タブを開けません: .action-card.success / .record-button / 新録音タブのいずれも見つかりません'
-      )
+      // 録音タブ自体が無い場合は Welcome タブに戻って新規録音を開く
+      const welcomeTab = await element('.tab:has-text("Welcome") >> nth=0', 'click', undefined, 8000).catch(() => null)
+      if (welcomeTab) {
+        await sleep(1000)
+        if (await domHasClass('action-card success')) {
+          await element('.action-card.success', 'click')
+          await sleep(1000)
+        }
+      }
+      if (!(await domHasClass('record-button'))) {
+        throw new Error(
+          '録音タブを開けません: .action-card.success / .record-button / 新録音タブのいずれも見つかりません'
+        )
+      }
     }
     step('  既存の録音タブをアクティブ化')
   } else {
@@ -1000,8 +1059,9 @@ for (let attempt = 1; attempt <= 5; attempt++) {
   }
 
   // WAV 直接書き出し + サンプルレート可変（16kHz で録りヘッダを検証）
+  let wavCreated = []
   try {
-    const wavCreated = await checkRecording(recordingsDir, {
+    wavCreated = await checkRecording(recordingsDir, {
       source: SOURCE,
       seconds: 7,
       format: 'wav',
@@ -1010,6 +1070,24 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     created.push(...wavCreated)
   } catch (error) {
     ng('WAV 録音フロー', String(error.message ?? error))
+  }
+
+  // speech.cpp post 文字起こし（WAV セッションで実行。
+  // バイナリは SPEECH_CPP_PATH or speech-bin/ or PATH で解決）
+  if (RUN_SPEECHCPP && wavCreated.length > 0) {
+    try {
+      // 初回は serve 起動＋モデルロード（キャッシュ済みでも数秒）で長い
+      await checkSessionRetranscription(wavCreated, recordingsDir, {
+        engine: 'speech.cpp',
+        model: SPEECHCPP_MODEL,
+        expectEngine: 'speech.cpp',
+        timeoutMs: 300_000
+      })
+    } catch (error) {
+      ng('セッション再文字起こし(speech.cpp)', String(error.message ?? error))
+    }
+  } else if (!RUN_SPEECHCPP) {
+    step('speech.cpp post 検証はスキップ（SPEECH_CPP_PATH 未設定 / KAMOX_E2E_SPEECHCPP=0）')
   }
 
   if (created.length > 0 && !KEEP) {

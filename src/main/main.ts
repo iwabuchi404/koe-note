@@ -16,6 +16,7 @@ import { writeLog } from './services/appLog';
 import { setIpcContext } from './ipc/handle';
 import { registerAllIpc } from './ipc/register';
 import { disposeLiveTranscription } from './ipc/liveTranscription';
+import { disposeSpeechCppServer } from './ipc/transcriptionJobs';
 import type { MainContext } from './ipc/context';
 import type { SpeechServerStatusEvent } from '@shared/ipcContract';
 
@@ -233,6 +234,9 @@ app.on('before-quit', async (event) => {
   // isStoppingをリセットしてstopServer()が実際に実行されるようにする
   whisperServer.resetStopping();
   disposeLiveTranscription();
-  await whisperServer.stop().catch(e => writeLog(`before-quit stopServer error: ${e}`));
+  await Promise.all([
+    whisperServer.stop().catch(e => writeLog(`before-quit stopServer error: ${e}`)),
+    disposeSpeechCppServer()
+  ]);
   app.exit();
 });

@@ -10,6 +10,11 @@ import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFacto
 import { TextDisplayViewer, TranscriptionAdapter, MetadataParser } from '@renderer/shared/components/TextDisplay'
 import { transcribeFileAndWait, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import type { SessionTranscriptRef } from '@shared/session'
+import {
+  TRANSCRIPTION_ENGINES,
+  SPEECH_CPP_MODELS,
+  DEFAULT_SPEECH_CPP_MODEL
+} from '@shared/speechCpp'
 import RecordingChunksPanel from './RecordingChunksPanel'
 import './PlayerCard.css'
 
@@ -53,6 +58,9 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
   const [sessionTranscripts, setSessionTranscripts] = useState<SessionTranscriptRef[]>([])
   const [selectedTranscriptId, setSelectedTranscriptId] = useState('')
   const [retranscribeJobStatus, setRetranscribeJobStatus] = useState<string | null>(null)
+  // post 文字起こしのエンジン/モデル選択（speech.cpp は serve するモデルを選ぶ）
+  const [postEngine, setPostEngine] = useState<string>(TRANSCRIPTION_ENGINES.FASTER_WHISPER)
+  const [speechCppModel, setSpeechCppModel] = useState<string>(DEFAULT_SPEECH_CPP_MODEL)
   
   // UI状態
   const [error, setError] = useState<string | null>(null)
@@ -396,7 +404,13 @@ if (!serverStatus.isRunning) {
         setError('文字起こし対象の音声ソースがありません')
         return
       }
-      const job = await enqueueSessionTranscription(sessionId, sourceId)
+      const job = await enqueueSessionTranscription(
+        sessionId,
+        sourceId,
+        'ja',
+        postEngine === 'speech.cpp' ? speechCppModel : undefined,
+        postEngine
+      )
       setRetranscribeJobStatus(job.status)
       const unsubscribe = window.electronAPI.onTranscriptionJobUpdate(async (updated) => {
         if (updated.id !== job.id) return
@@ -421,7 +435,7 @@ if (!serverStatus.isRunning) {
       setError('再文字起こしの開始に失敗しました')
       setRetranscribeJobStatus(null)
     }
-  }, [sessionId, loadSessionTranscript])
+  }, [sessionId, loadSessionTranscript, postEngine, speechCppModel])
 
   // 文字起こしテキストコンテンツ生成
   const generateTranscriptionContent = useCallback((): string => {
@@ -625,6 +639,29 @@ if (!serverStatus.isRunning) {
                       <option key={t.id} value={t.id}>
                         {t.id}（{t.mode} / {t.model}{t.status !== 'completed' ? ` / ${t.status}` : ''}）
                       </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  className="engine-select"
+                  data-testid="post-engine-select"
+                  value={postEngine}
+                  onChange={(e) => setPostEngine(e.target.value)}
+                  disabled={retranscribeJobStatus !== null || isTranscribing}
+                >
+                  <option value={TRANSCRIPTION_ENGINES.FASTER_WHISPER}>Kotoba-Whisper</option>
+                  <option value={TRANSCRIPTION_ENGINES.SPEECH_CPP}>speech.cpp</option>
+                </select>
+                {postEngine === TRANSCRIPTION_ENGINES.SPEECH_CPP && (
+                  <select
+                    className="engine-select"
+                    data-testid="post-model-select"
+                    value={speechCppModel}
+                    onChange={(e) => setSpeechCppModel(e.target.value)}
+                    disabled={retranscribeJobStatus !== null || isTranscribing}
+                  >
+                    {SPEECH_CPP_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>{m.label}</option>
                     ))}
                   </select>
                 )}

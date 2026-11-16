@@ -80,19 +80,33 @@ export function transcribeAudioFile(
 export interface PostTranscriptionDeps {
   /** sessions/ のルート（resolveWithinRoot 済みの絶対パス） */
   sessionsRoot: () => string
-  /** テスト用に差し替え可能 */
+  /** テスト用に差し替え可能（engine 振り分けをバイパスする旧来の注入） */
   transcribeFile?: TranscribeFileFn
+  /**
+   * engine id + model → TranscribeFileFn の振り分け（Phase 3）。
+   * 未指定なら faster-whisper のみ受け付ける既定実装を使う。
+   */
+  transcribeFileFor?: (engine: string, model: string) => TranscribeFileFn
 }
 
 /** TranscriptionQueue へ渡す executor を組み立てる */
 export function createPostTranscriptionExecutor(
   deps: PostTranscriptionDeps
 ): TranscriptionJobExecutor {
-  const transcribeFile = deps.transcribeFile ?? transcribeAudioFile
+  const resolveTranscriber =
+    deps.transcribeFileFor ??
+    ((engine: string, _model: string) => {
+      if (engine !== 'faster-whisper') {
+        throw new AppError('INVALID_ARGUMENT', `未対応の文字起こしエンジンです: ${engine}`)
+      }
+      return deps.transcribeFile ?? transcribeAudioFile
+    })
 
   return async (job: TranscriptionJob) => {
+    const transcribeFile = resolveTranscriber(job.engine, job.model)
+
     if (job.target.type === 'file') {
-      writeLog(`post文字起こし: file ${job.target.filePath}`)
+      writeLog(`post文字起こし: file ${job.target.filePath}（engine=${job.engine}）`)
       const result = await transcribeFile(job.target.filePath, job.language)
       writeLog(`post文字起こし完了: file セグメント数 ${result.segments.length}`)
       return { result }

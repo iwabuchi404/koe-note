@@ -188,4 +188,35 @@ describe('createPostTranscriptionExecutor', () => {
       executor(makeJob({ target: { type: 'session', sessionId: 'empty-session' } }))
     ).rejects.toThrow('チャンクがありません')
   })
+
+  it('engine 振り分け: transcribeFileFor が engine/model を受け取る', async () => {
+    const calls: Array<{ engine: string; model: string }> = []
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFileFor: (engine, model) => {
+        calls.push({ engine, model })
+        return async () => whisperResult('via-speechcpp')
+      }
+    })
+
+    const output = await executor(
+      makeJob({ engine: 'speech.cpp', model: 'parakeet-tdt_ctc-0.6b-ja' })
+    )
+
+    expect(calls).toEqual([{ engine: 'speech.cpp', model: 'parakeet-tdt_ctc-0.6b-ja' }])
+    const transcript = loadSessionTranscript(rootDir, SESSION_ID, output.transcriptId as string)
+    expect(transcript.engine).toBe('speech.cpp')
+    expect(transcript.segments[0].text).toBe('via-speechcpp1')
+  })
+
+  it('engine 振り分けの既定実装: faster-whisper 以外はエラー', async () => {
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async () => whisperResult('x')
+    })
+
+    await expect(executor(makeJob({ engine: 'unknown-engine' }))).rejects.toThrow(
+      '未対応の文字起こしエンジン'
+    )
+  })
 })

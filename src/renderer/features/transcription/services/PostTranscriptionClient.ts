@@ -36,12 +36,14 @@ export async function enqueueSessionTranscription(
   sessionId: string,
   sourceId: string,
   language: string = 'ja',
-  model?: string
+  model?: string,
+  engine?: string
 ): Promise<TranscriptionJob> {
   return window.electronAPI.transcriptionEnqueueJob({
     target: { type: 'session', sessionId, sourceId },
     language,
-    model
+    model,
+    engine
   })
 }
 
