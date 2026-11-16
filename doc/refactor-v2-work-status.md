@@ -424,6 +424,30 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
   （`KAMOX_E2E_SEPARATE=0` で無効化可能）、`verifySessionChunks` は全有効
   ソースを検証、`verifyTranscriptJson` は全 transcript 参照を検証
 
+### Phase 2 Step 5: WAV 実フォーマット化 + サンプルレート可変（実施）
+
+- **発見**: 従来 `format: 'wav'` は見た目だけで実際は lamejs が mp3 を書き、
+  WAV ヘッダも 44100 固定だった。Phase 0 決定どおり WAV を実フォーマット化
+- `shared/audioFormat.ts`: `WAV_SAMPLE_RATES`（16000/22050/44100/48000）、
+  `DEFAULT_WAV_SAMPLE_RATE`、線形補間の `resampleFloat32` を追加
+- `AudioWorkletRecordingService.setOutputFormat(format, wavSampleRate)`:
+  WAV 時は lamejs を使わず PCM Int16 化→必要時リサンプル→RIFF ヘッダ
+  （選択レートを書き込む）で Blob 化。MP3 時は従来どおり
+- `RecordingContext`: `wavSampleRate` 設定を配線し、session の encoding に
+  実レートを記録。**duration モードのチャンク閾値を
+  `chunkBytesForDuration(chunkDuration, format, encoding)` に修正**
+  （従来は UI の KB 表示値 `chunkSize` をそのまま閾値にしていて、WAV だと
+  約1/5.5の短さになるバグがあった）
+- `AdvancedRecordingCard`: WAV 選択時のみサンプルレートのセレクトを表示
+- テスト: `audioFormat.test.ts` にリサンプル・レート別 bytesPerSecond を追加
+  （25件）、RecordingContext テストの閾値期待値を実フォーマット計算に更新
+- 検証: tsc clean / **377 tests** 全通過 / build OK
+- 実機検証: KamoX E2E に WAV パス追加 — 16kHz WAV 7秒録音で
+  RIFF/WAVE ヘッダ・`sampleRate=16000`・chunk が正確に 3.0秒分
+  （96,048B）・`format=wav` が session.json に記録されることを確認
+  （**45 pass / 2 fail** — 失敗はスクリプト側バグ修正済みと既知の
+  チャンク詳細パネル問題のみ）
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

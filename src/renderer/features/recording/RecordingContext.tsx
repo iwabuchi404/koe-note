@@ -12,7 +12,7 @@ import type {
 } from '@shared/types'
 import { RecordingSession } from './usecases/RecordingSession'
 import { IpcSessionStore } from './services/IpcSessionStore'
-import { DEFAULT_ENCODING } from '@shared/audioFormat'
+import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration } from '@shared/audioFormat'
 import type { SessionSourceKind } from '@shared/session'
 import { AdvancedRecordingTabData } from '@renderer/features/tabs/TabTypes'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
@@ -32,6 +32,8 @@ export interface AdvancedRecordingConfig {
     chunkDuration: number
     chunkSizeMode: 'bytes' | 'duration'
     format: 'mp3' | 'wav'
+    /** WAV 出力時のサンプルレート（未指定は 44100） */
+    wavSampleRate?: number
   }
   transcriptionSettings: {
     enabled: boolean
@@ -306,6 +308,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             }
           ]
 
+      // 実エンコーディング（WAV 直接書き出し時は設定レートが実レート。
+      // offset/duration 換算・チャンク閾値を実ファイルに合わせるため）
+      const recordingEncoding = {
+        ...DEFAULT_ENCODING,
+        sampleRate: config.recordingSettings.format === 'wav'
+          ? (config.recordingSettings.wavSampleRate ?? DEFAULT_WAV_SAMPLE_RATE)
+          : DEFAULT_ENCODING.sampleRate
+      }
+
       // v2 セッション開始（失敗しても録音は継続する）
       recordingSessionRef.current = null
       try {
@@ -316,7 +327,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             kind: pipeline.kind,
             device: pipeline.audioConfig.deviceId,
             format: config.recordingSettings.format,
-            encoding: { ...DEFAULT_ENCODING },
+            encoding: { ...recordingEncoding },
             transcription: config.transcriptionSettings.enabled
               ? {
                   engine: 'faster-whisper',
@@ -356,7 +367,20 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             connectionId: pipeline.connectionId
           })
         }
-        service.setChunkSizeThreshold(config.recordingSettings.chunkSize * 1024)
+        // duration モードは実フォーマットで閾値を再計算する
+        // （UI の chunkSize は MP3 前提の表示値なので WAV ではずれる）
+        const thresholdBytes = config.recordingSettings.chunkSizeMode === 'duration'
+          ? chunkBytesForDuration(
+              config.recordingSettings.chunkDuration,
+              config.recordingSettings.format,
+              recordingEncoding
+            )
+          : config.recordingSettings.chunkSize * 1024
+        service.setChunkSizeThreshold(thresholdBytes)
+        service.setOutputFormat(
+          config.recordingSettings.format,
+          config.recordingSettings.wavSampleRate ?? DEFAULT_WAV_SAMPLE_RATE
+        )
 
         try {
           await service.startWithConfig(pipeline.audioConfig)

@@ -12,6 +12,7 @@ import {
   bytesPerSecond,
   chunkBytesForDuration,
   durationFromBytes,
+  resampleFloat32,
   roundSeconds
 } from '../../src/shared/audioFormat'
 
@@ -106,5 +107,64 @@ describe('roundSeconds', () => {
     expect(roundSeconds(1.23456)).toBe(1.235)
     expect(roundSeconds(1.2)).toBe(1.2)
     expect(roundSeconds(0)).toBe(0)
+  })
+})
+
+describe('resampleFloat32（WAV サンプルレート可変の基礎）', () => {
+  it('同一レートは入力をそのまま返す', () => {
+    const input = new Float32Array([0, 0.5, -0.5, 1])
+    expect(resampleFloat32(input, 44100, 44100)).toBe(input)
+  })
+
+  it('44100→22050 はほぼ半分のサンプル数になる', () => {
+    const input = new Float32Array(44100).fill(0)
+    const out = resampleFloat32(input, 44100, 22050)
+    expect(out.length).toBe(22050)
+  })
+
+  it('44100→16000 は比率どおりに縮む', () => {
+    const input = new Float32Array(44100).fill(0)
+    const out = resampleFloat32(input, 44100, 16000)
+    expect(out.length).toBe(16000)
+  })
+
+  it('一定値の信号はリサンプル後も一定値を保つ', () => {
+    const input = new Float32Array(1000).fill(0.25)
+    const out = resampleFloat32(input, 44100, 16000)
+    for (const v of out) {
+      expect(v).toBeCloseTo(0.25, 5)
+    }
+  })
+
+  it('線形補間: 0→1 のランプを半分に落とすと中間値が残る', () => {
+    const input = new Float32Array([0, 0, 1, 1])
+    const out = resampleFloat32(input, 4, 2)
+    expect(out.length).toBe(2)
+    // pos=0→0, pos=2→1
+    expect(out[0]).toBe(0)
+    expect(out[1]).toBe(1)
+  })
+
+  it('空入力は空を返す', () => {
+    expect(resampleFloat32(new Float32Array(0), 44100, 16000).length).toBe(0)
+  })
+})
+
+describe('WAV サンプルレート可変時の換算', () => {
+  it('16kHz WAV は 32,000 B/s', () => {
+    const encoding = { ...DEFAULT_ENCODING, sampleRate: 16000 }
+    expect(bytesPerSecond('wav', encoding)).toBe(32_000)
+  })
+
+  it('16kHz WAV の 1 秒 = 32,000 バイトで往復する', () => {
+    const encoding = { ...DEFAULT_ENCODING, sampleRate: 16000 }
+    const bytes = bytesFromDuration(1, 'wav', encoding)
+    expect(bytes).toBe(32_000)
+    expect(durationFromBytes(bytes, 'wav', encoding)).toBe(1)
+  })
+
+  it('48kHz WAV モノラル は 96,000 B/s', () => {
+    const encoding = { ...DEFAULT_ENCODING, sampleRate: 48000 }
+    expect(bytesPerSecond('wav', encoding)).toBe(96_000)
   })
 })

@@ -31,6 +31,41 @@ export const DEFAULT_ENCODING: AudioEncoding = {
   mp3BitrateKbps: 128
 }
 
+/** WAV 出力で選択可能なサンプルレート（UI の選択肢） */
+export const WAV_SAMPLE_RATES = [16000, 22050, 44100, 48000] as const
+export type WavSampleRate = (typeof WAV_SAMPLE_RATES)[number]
+export const DEFAULT_WAV_SAMPLE_RATE: WavSampleRate = 44100
+
+/**
+ * Float32 PCM を線形補間でリサンプルする
+ *
+ * 音声処理ワークレットは AudioContext のレート（44100）で PCM を渡すため、
+ * WAV 出力で別レートが選ばれた場合はここで変換する。
+ * 線形補間はローパス特性が弱いが、録音用途のリサンプルとしては十分。
+ * 同一レートなら入力をそのまま返す（コピーしない）。
+ */
+export function resampleFloat32(
+  input: Float32Array,
+  fromRate: number,
+  toRate: number
+): Float32Array {
+  if (fromRate === toRate || input.length === 0) {
+    return input
+  }
+  const ratio = fromRate / toRate
+  const outLength = Math.max(1, Math.floor(input.length / ratio))
+  const out = new Float32Array(outLength)
+  for (let i = 0; i < outLength; i++) {
+    const pos = i * ratio
+    const idx = Math.floor(pos)
+    const frac = pos - idx
+    const a = input[Math.min(idx, input.length - 1)]
+    const b = input[Math.min(idx + 1, input.length - 1)]
+    out[i] = a + (b - a) * frac
+  }
+  return out
+}
+
 /** 1 秒あたりのバイト数 */
 export function bytesPerSecond(
   format: AudioFormat,

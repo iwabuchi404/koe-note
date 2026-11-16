@@ -15,6 +15,7 @@ import type {
   ChunkTranscriptionProgress
 } from '@shared/types';
 import { AudioMixingService, MixingConfig } from './AudioMixingService';
+import { resampleFloat32 } from '@shared/audioFormat';
 import { captureDesktopAudioStream, toUserFacingDesktopAudioError } from './desktopAudioSource';
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
@@ -89,6 +90,10 @@ export class AudioWorkletRecordingService {
   // ミックス録音サービス
   private audioMixingService: AudioMixingService | null = null;
 
+  // 出力フォーマット（'wav' 選択時は lamejs を介さず PCM を直接書き出す）
+  private outputFormat: 'mp3' | 'wav' = 'mp3';
+  private wavSampleRate: number = 44100;
+
   constructor(
     onChunkReadyCallback: (event: ChunkReadyEvent) => void,
     onErrorCallback?: (error: Error) => void,
@@ -101,6 +106,30 @@ export class AudioWorkletRecordingService {
     this.onStatsUpdate = onStatsUpdateCallback || (() => {});
     this.onChunkTranscriptionResult = onTranscriptionResultCallback;
     this.onChunkTranscriptionProgress = onTranscriptionProgressCallback;
+  }
+
+  /**
+   * 出力フォーマット設定（start 前に呼ぶこと）
+   *
+   * 'wav' を選ぶと lamejs を使わず PCM を直接 WAV に書き出す。
+   * wavSampleRate は worklet から来る PCM（audioContext レート）を
+   * このレートへリサンプルして WAV ヘッダに使う。
+   */
+  setOutputFormat(format: 'mp3' | 'wav', wavSampleRate: number = 44100): void {
+    this.outputFormat = format;
+    this.wavSampleRate = wavSampleRate;
+  }
+
+  /** WAV 出力かどうか（明示選択 + lamejs 失敗時フォールバックの両方） */
+  private isWavOutput(): boolean {
+    return this.outputFormat === 'wav' || this.mp3Encoder?.isWavFallback === true;
+  }
+
+  /** WAV ヘッダに書く実サンプルレート */
+  private effectiveWavSampleRate(): number {
+    return this.outputFormat === 'wav'
+      ? this.wavSampleRate
+      : (this.audioContext?.sampleRate ?? 44100);
   }
 
   /**
@@ -523,9 +552,18 @@ export class AudioWorkletRecordingService {
       }
 
       // MP3エンコーダーの種類に応じて処理を分岐
-      if (this.mp3Encoder.isWavFallback) {
-        // WAVフォールバック：PCMデータを直接保存
-        const pcmBuffer = new Int8Array(int16Data.buffer);
+      if (this.isWavOutput()) {
+        // WAV出力：PCMデータを直接保存
+        // 明示 WAV 選択時は設定レートへリサンプルしてから格納する
+        const wavData = this.outputFormat === 'wav'
+          ? resampleFloat32(pcmData, this.audioContext?.sampleRate ?? 44100, this.wavSampleRate)
+          : pcmData;
+        const wavInt16 = new Int16Array(wavData.length);
+        for (let i = 0; i < wavData.length; i++) {
+          const sample = Math.max(-1, Math.min(1, wavData[i]));
+          wavInt16[i] = sample * 32767;
+        }
+        const pcmBuffer = new Int8Array(wavInt16.buffer);
         this.mp3Buffer.push(pcmBuffer);
         this.totalDataSize += pcmBuffer.length;
       } else {
@@ -557,7 +595,9 @@ export class AudioWorkletRecordingService {
     try {
       // PCMデータのサイズを計算
       const totalPcmSize = pcmBuffers.reduce((sum, buffer) => sum + buffer.length, 0);
-      const sampleRate = 44100;
+      // 明示 WAV 選択時はリサンプル後の設定レート、
+      // フォールバック時は AudioContext の実レートをヘッダに書く
+      const sampleRate = this.effectiveWavSampleRate();
       const channels = 1;
       const bitsPerSample = 16;
       
@@ -630,8 +670,8 @@ export class AudioWorkletRecordingService {
       // MP3またはWAVチャンクをBlobとして生成
       let chunkBlob: Blob;
       
-      if (this.mp3Encoder.isWavFallback) {
-        // WAVフォールバック
+      if (this.isWavOutput()) {
+        // WAV出力（明示選択 or lamejs 失敗フォールバック）
         chunkBlob = this.createWavBlob(this.mp3Buffer);
       } else {
         // MP3エンコード
@@ -739,7 +779,7 @@ export class AudioWorkletRecordingService {
       // 最終チャンクをフラッシュ
       if (this.mp3Encoder) {
         // MP3エンコーダーの場合は残りデータをフラッシュ
-        if (!this.mp3Encoder.isWavFallback && this.mp3Encoder.flush) {
+        if (!this.isWavOutput() && this.mp3Encoder.flush) {
           try {
             const finalMp3buf = this.mp3Encoder.flush();
             if (finalMp3buf && finalMp3buf.length > 0) {
@@ -766,7 +806,7 @@ export class AudioWorkletRecordingService {
       }
       
       // 全チャンクを統合した最終ファイルを生成（オプション）
-      const finalBlobType = this.mp3Encoder?.isWavFallback ? 'audio/wav' : 'audio/mp3';
+      const finalBlobType = this.isWavOutput() ? 'audio/wav' : 'audio/mp3';
       const finalBlob = new Blob([], { type: finalBlobType });
       
       // クリーンアップ

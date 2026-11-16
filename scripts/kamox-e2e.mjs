@@ -419,7 +419,10 @@ async function domHtml() {
 // ---------------------------------------------------------------------------
 // 2. 録音 → 文字起こし → メタデータの検証
 // ---------------------------------------------------------------------------
-async function checkRecording(recordingsDir, { source = SOURCE, seconds = RECORD_SECONDS, expectSourceIds = null } = {}) {
+async function checkRecording(
+  recordingsDir,
+  { source = SOURCE, seconds = RECORD_SECONDS, expectSourceIds = null, format = null, wavSampleRate = null } = {}
+) {
   // v2: 録音の成果物は <workspace>/sessions/<id>/ に集約される
   const sessionsDir = path.join(recordingsDir, 'sessions')
   const beforeSessions = new Set(fsReadDir(sessionsDir))
@@ -461,6 +464,16 @@ async function checkRecording(recordingsDir, { source = SOURCE, seconds = RECORD
   }
   await element('.setting-select >> nth=0', 'select', source)
   await sleep(600)
+  if (format) {
+    // フォーマット選択（ソース・チャンク時間に続く3番目のセレクト）
+    await element('.setting-select >> nth=2', 'select', format)
+    await sleep(400)
+    if (wavSampleRate) {
+      // wav 選択時のみ4番目にサンプルレートのセレクトが出る
+      await element('.setting-select >> nth=3', 'select', String(wavSampleRate))
+      await sleep(300)
+    }
+  }
 
   step(`録音開始（${source}, ${seconds}秒）`)
   const startAt = Date.now()
@@ -503,10 +516,58 @@ async function checkRecording(recordingsDir, { source = SOURCE, seconds = RECORD
       verifySessionSourceIds(session, expectSourceIds)
     }
     verifySessionChunks(dir, session)
+    if (format) {
+      verifySessionFormat(session, format)
+    }
+    if (wavSampleRate) {
+      verifyWavHeader(dir, session, wavSampleRate)
+    }
     verifyTranscriptJson(dir, session, t)
   }
 
   return createdPaths
+}
+
+/** セッションの実フォーマットが設定どおりか */
+function verifySessionFormat(session, format) {
+  const actual = (session.sources ?? [])[0]?.audio?.format
+  if (actual === format) {
+    ok('セッションのフォーマット', `format=${actual}`)
+  } else {
+    ng('セッションのフォーマット', `format=${actual}（期待: ${format}）`)
+  }
+}
+
+/**
+ * WAV チャンクの RIFF ヘッダを検証する
+ *
+ * 先頭4バイト 'RIFF' と fmt チャンクのサンプルレート（オフセット24, LE）
+ * が設定値と一致するかを見る。lamejs 非経由の WAV 直接書き出し経路と
+ * リサンプルが実ファイルへ正しく反映されているかの実機確認。
+ */
+function verifyWavHeader(sessionDir, session, expectedSampleRate) {
+  const chunks = (session.sources ?? [])[0]?.audio?.chunks ?? []
+  if (chunks.length === 0) {
+    ng('WAV ヘッダ', '検証対象のチャンクがない')
+    return
+  }
+  const p = path.join(sessionDir, chunks[0].file)
+  if (!fsExistsSync(p)) {
+    ng('WAV ヘッダ', `チャンクが存在しない: ${chunks[0].file}`)
+    return
+  }
+  // バイナリとして先頭 44 バイトを読む（readFile ヘルパーは utf-8 文字列を返すため直接 readFileSync）
+  const head = fs.readFileSync(p).subarray(0, 44)
+  if (head.length < 44 || head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WAVE') {
+    ng('WAV ヘッダ', `RIFF/WAVE シグネチャなし（先頭: ${head.subarray(0, 12).toString('hex')}）`)
+    return
+  }
+  const rate = head.readUInt32LE(24)
+  if (rate !== expectedSampleRate) {
+    ng('WAV ヘッダ', `sampleRate=${rate}（期待: ${expectedSampleRate}）`)
+    return
+  }
+  ok('WAV ヘッダ', `RIFF/WAVE / sampleRate=${rate}Hz`)
 }
 
 /**
@@ -934,6 +995,19 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     } catch (error) {
       ng('separate 録音フロー', String(error.message ?? error))
     }
+  }
+
+  // WAV 直接書き出し + サンプルレート可変（16kHz で録りヘッダを検証）
+  try {
+    const wavCreated = await checkRecording(recordingsDir, {
+      source: SOURCE,
+      seconds: 7,
+      format: 'wav',
+      wavSampleRate: 16000
+    })
+    created.push(...wavCreated)
+  } catch (error) {
+    ng('WAV 録音フロー', String(error.message ?? error))
   }
 
   if (created.length > 0 && !KEEP) {

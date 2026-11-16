@@ -9,6 +9,7 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react'
 import { AdvancedRecordingTabData } from '@renderer/features/tabs/TabTypes'
 import { useRecordingContext, AdvancedRecordingConfig } from '@renderer/features/recording/RecordingContext'
 import { AudioChunkCalculator } from '@renderer/shared/utils/AudioChunkCalculator'
+import { WAV_SAMPLE_RATES } from '@shared/audioFormat'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
 import type { ModelInfo } from '@renderer/features/models/ModelTypes'
 import {
@@ -225,9 +226,29 @@ const AdvancedRecordingCard: React.FC<AdvancedRecordingCardProps> = ({ tabId, da
                       className="setting-select"
                     >
                       <option value="mp3">MP3 (lamejs)</option>
-                      <option value="wav">WAV (フォールバック)</option>
+                      <option value="wav">WAV (PCM)</option>
                     </select>
                   </div>
+                  {recordingData.recordingSettings.format === 'wav' && (
+                    <div className="setting-item">
+                      <label>サンプルレート:</label>
+                      <select
+                        value={recordingData.recordingSettings.wavSampleRate ?? 44100}
+                        onChange={(e) => updateConfig({
+                          recordingSettings: {
+                            ...recordingData.recordingSettings,
+                            wavSampleRate: parseInt(e.target.value, 10)
+                          }
+                        })}
+                        disabled={isRecording}
+                        className="setting-select"
+                      >
+                        {WAV_SAMPLE_RATES.map((rate) => (
+                          <option key={rate} value={rate}>{rate / 1000}kHz</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               </div>
 
