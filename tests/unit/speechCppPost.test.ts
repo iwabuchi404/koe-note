@@ -92,12 +92,48 @@ describe('createSpeechCppTranscriber', () => {
     expect(form.get('file')).toBeTruthy()
   })
 
-  it('WAV 以外のファイルは INVALID_ARGUMENT で即座に弾く（サーバーは起動しない）', async () => {
+  it('mp3 は WAV 変換してから送信する（アップロード名も .wav になる）', async () => {
+    const mp3 = path.join(dir, 'chunk_000.mp3')
+    fs.writeFileSync(mp3, Buffer.alloc(16, 2))
+    const wav = Buffer.alloc(44 + 32, 7)
+    const convertToWav = vi.fn(async () => wav)
+    const fetchFn = vi.fn(async () => okResponse(verboseJson)) as unknown as typeof fetch
+
+    const transcribe = createSpeechCppTranscriber({
+      server: { ensureRunning },
+      fetchFn,
+      convertToWav,
+      log: () => {}
+    })('parakeet-tdt_ctc-0.6b-ja')
+
+    const result = await transcribe(mp3, 'ja')
+    expect(result.segments).toHaveLength(2)
+    expect(convertToWav).toHaveBeenCalledWith(mp3)
+    expect(ensureRunning).toHaveBeenCalled()
+
+    const [, init] = (fetchFn as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit
+    ]
+    const file = (init.body as FormData).get('file') as File
+    expect(file.name).toBe('chunk_000.wav')
+  })
+
+  it('WAV 変換に失敗したら INVALID_ARGUMENT（サーバーは起動しない）', async () => {
     const mp3 = path.join(dir, 'chunk_000.mp3')
     fs.writeFileSync(mp3, Buffer.alloc(16))
     const fetchFn = vi.fn(async () => okResponse({})) as unknown as typeof fetch
 
-    await expect(makeTranscriber(fetchFn)(mp3, 'ja')).rejects.toMatchObject({
+    const transcribe = createSpeechCppTranscriber({
+      server: { ensureRunning },
+      fetchFn,
+      convertToWav: async () => {
+        throw new Error('decode failed')
+      },
+      log: () => {}
+    })('parakeet-tdt_ctc-0.6b-ja')
+
+    await expect(transcribe(mp3, 'ja')).rejects.toMatchObject({
       name: 'AppError',
       code: 'INVALID_ARGUMENT'
     })

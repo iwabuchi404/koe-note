@@ -8,7 +8,7 @@
  * 意識せず差し替えられる。
  *
  * 制約（spike 実測）:
- *   - WAV のみ（mp3 は 400 で拒否 → ここで弾く）
+ *   - WAV のみ（mp3 は 400 で拒否 → main 側で 16kHz WAV に変換してから送る）
  *   - 25MB/リクエスト（v2 のチャンクは 3s 単位なので実害なし）
  *   - タイムスタンプは入力ファイル相対 → 呼び出し側が offset を足す
  */
@@ -18,6 +18,7 @@ import type { TranscriptionResult, TranscriptionSegment } from '@shared/types'
 import { SPEECH_CPP_PORT } from '@shared/speechCpp'
 import { AppError } from '../../core/errors'
 import { writeLog } from '../appLog'
+import { mp3FileToWav16k } from '../audioConvert'
 import type { SpeechCppServerService } from '../speechCppServer'
 
 /** verbose_json 応答（OpenAI 互換） */
@@ -47,6 +48,8 @@ export interface SpeechCppTranscriberDeps {
   baseUrl?: string
   /** テスト注入用 */
   fetchFn?: typeof fetch
+  /** mp3 → 16kHz WAV 変換（テスト注入用。既定は mpg123-decoder） */
+  convertToWav?: (filePath: string) => Promise<Buffer>
   log?: (message: string) => void
 }
 
@@ -67,23 +70,32 @@ export function createSpeechCppTranscriber(
   const log = deps.log ?? writeLog
 
   return (model: string) => async (filePath: string, language: string) => {
-    // speech.cpp は WAV のみ受け付ける（mp3 は 400 invalid_request_error）
-    if (!/\.wav$/i.test(filePath)) {
-      throw new AppError(
-        'INVALID_ARGUMENT',
-        `speech.cpp は WAV 入力のみ対応しています（${path.basename(filePath)}）。` +
-          'mp3 セッションへの適用はデコード対応後に有効になります'
-      )
-    }
     if (!fs.existsSync(filePath)) {
       throw new AppError('NOT_FOUND', `音声ファイルが見つかりません: ${filePath}`)
     }
 
+    // speech.cpp は WAV のみ受け付ける。mp3 は 16kHz WAV に変換してから送る
+    let audio: Buffer
+    let uploadName = path.basename(filePath)
+    if (/\.wav$/i.test(filePath)) {
+      audio = fs.readFileSync(filePath)
+    } else {
+      try {
+        audio = await (deps.convertToWav ?? mp3FileToWav16k)(filePath)
+        uploadName = path.basename(filePath).replace(/\.[^.]+$/, '') + '.wav'
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        throw new AppError(
+          'INVALID_ARGUMENT',
+          `音声の WAV 変換に失敗しました（${path.basename(filePath)}: ${message}）`
+        )
+      }
+    }
+
     await deps.server.ensureRunning(model)
 
-    const audio = fs.readFileSync(filePath)
     const form = new FormData()
-    form.append('file', new Blob([audio], { type: 'audio/wav' }), path.basename(filePath))
+    form.append('file', new Blob([audio], { type: 'audio/wav' }), uploadName)
     form.append('model', model)
     form.append('response_format', 'verbose_json')
     if (language && language !== 'auto') {

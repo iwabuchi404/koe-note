@@ -612,6 +612,28 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
   finalize 前に読んで `state=recording`/`status=running` で落ちる
   ことがあったため、最大15秒ポーリングに変更
 
+### speech.cpp: mp3 録音の post 対応（実施）
+
+- 目的: speech.cpp は WAV 入力のみのため、これまで mp3 セッション
+  （=ほぼ全録音）では post 文字起こしが使えなかった
+- `main/services/audioConvert.ts`（新規）: `mp3FileToWav16k` —
+  `mpg123-decoder`（wasm 内蔵、外部バイナリ不要）でデコード →
+  ステレオ平均でモノラル化 → `resampleFloat32` で 16kHz →
+  `float32ToWav16`（shared に追加）で PCM16 WAV 化。
+  デコーダは遅延シングルトン
+- `speechCppPost.ts`: 入力が .wav 以外なら変換してから送信
+  （アップロード名も `.wav` に付け替え）。変換失敗は
+  `INVALID_ARGUMENT`（サーバーは起動しない）。
+  `deps.convertToWav` で変換関数を注入可能
+- `speechCppServer.ts`: `SPEECH_CPP_PATH` がディレクトリなら中の
+  `speech.exe` を補完。spawn 失敗時は「タイムアウト」ではなく
+  spawn エラー内容をそのまま報告するよう修正
+- テスト: audioConvert.test.ts +4件（lamejs→mpg123 実物往復・
+  ヘッダ/クリップ・非 mp3 拒否）、speechCppPost.test.ts +2件
+- 検証: tsc clean / **430 tests** 全通過 / build OK
+- 実機検証: **KamoX E2E 62 pass / 0 fail** — mp3 セッションで
+  speech.cpp post が post-002.json（4セグメント）を生成
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

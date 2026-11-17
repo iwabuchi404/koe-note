@@ -75,6 +75,7 @@
     "buffer": "^6.0.3",
     "events": "^3.3.0",
     "lamejs": "^1.2.1",
+    "mpg123-decoder": "^1.0.3",
     "process": "^0.11.10",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

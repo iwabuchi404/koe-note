@@ -1340,12 +1340,12 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     ng('WAV 録音フロー', String(error.message ?? error))
   }
 
-  // speech.cpp post 文字起こし（WAV セッションで実行。
+  // speech.cpp post 文字起こし（mp3→16kHz WAV 変換パスの実機検証。
   // バイナリは SPEECH_CPP_PATH or speech-bin/ or PATH で解決）
-  if (RUN_SPEECHCPP && wavCreated.length > 0) {
+  if (RUN_SPEECHCPP && created.length > 0) {
     try {
       // 初回は serve 起動＋モデルロード（キャッシュ済みでも数秒）で長い
-      await checkSessionRetranscription(wavCreated, recordingsDir, {
+      await checkSessionRetranscription(created, recordingsDir, {
         engine: 'speech.cpp',
         model: SPEECHCPP_MODEL,
         expectEngine: 'speech.cpp',
