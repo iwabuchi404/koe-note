@@ -60,6 +60,7 @@ export interface IpcContract {
   // ---- ダイアログ ----
   'dialog:selectFolder': { req: []; res: string | null }
   'dialog:selectFile': { req: [filters?: FileFilter[]]; res: SelectedFileResult | null }
+  'dialog:saveFile': { req: [defaultName?: string, filters?: FileFilter[]]; res: { path: string } | null }
 
   // ---- ファイル操作 ----
   'file:save': { req: [buffer: Uint8Array, filename: string, subfolder?: string]; res: string }
@@ -111,6 +112,8 @@ export interface IpcContract {
   'sessions:list': { req: []; res: Session[] }
   'sessions:load': { req: [sessionId: string]; res: Session }
   'sessions:loadTranscript': { req: [sessionId: string, transcriptId: string]; res: TranscriptResult }
+  /** F3: セッション音声をチャンクから単一ファイルへ書き出す。戻り値は書き込みバイト数 */
+  'sessions:exportAudio': { req: [sessionId: string, sourceId: string | undefined, destPath: string]; res: number }
 
   // ---- ライブ文字起こし（Phase 2: renderer→main→WS） ----
   'transcription:connect': { req: [serverUrl: string, language?: string, connectionId?: string]; res: boolean }

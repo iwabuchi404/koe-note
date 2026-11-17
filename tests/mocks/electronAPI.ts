@@ -70,6 +70,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     // ---- ダイアログ ----
     selectFolder: vi.fn().mockResolvedValue('/mock/folder'),
     selectFile: vi.fn().mockResolvedValue({ path: '/mock/file.mp3', name: 'file.mp3' }),
+    saveFileDialog: vi.fn().mockResolvedValue({ path: '/mock/export.mp3' }),
 
     // ---- ファイル操作 ----
     saveFile: vi.fn().mockResolvedValue('/mock/path/file.mp3'),
@@ -126,6 +127,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     sessionList: vi.fn().mockResolvedValue([]),
     sessionLoad: vi.fn().mockRejectedValue(new Error('セッションが見つかりません')),
     sessionLoadTranscript: vi.fn().mockRejectedValue(new Error('transcript が見つかりません')),
+    sessionExportAudio: vi.fn().mockResolvedValue(0),
 
     // ---- ライブ文字起こし ----
     transcriptionConnect: vi.fn().mockResolvedValue(true),

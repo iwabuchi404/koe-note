@@ -47,12 +47,18 @@ export interface SpeechCppServerDeps {
  * @param projectRoot リポジトリ/アプリのルート（speech-bin/ の親）
  */
 export function defaultResolveSpeechCppBinary(projectRoot: string): string | null {
+  const exeName = process.platform === 'win32' ? 'speech.exe' : 'speech'
   const envPath = process.env.SPEECH_CPP_PATH
   if (envPath && fs.existsSync(envPath)) {
-    return envPath
+    // ディレクトリ指定なら中の実行ファイルを指す
+    if (fs.statSync(envPath).isDirectory()) {
+      const inner = path.join(envPath, exeName)
+      if (fs.existsSync(inner)) return inner
+    } else {
+      return envPath
+    }
   }
 
-  const exeName = process.platform === 'win32' ? 'speech.exe' : 'speech'
   const bundled = path.join(projectRoot, 'speech-bin', exeName)
   if (fs.existsSync(bundled)) {
     return bundled
@@ -175,7 +181,9 @@ export class SpeechCppServerService {
         this.process = null
         this.currentModel = null
       })
+      let spawnError: string | null = null
       this.process.on('error', (error) => {
+        spawnError = error.message
         this.log(`speech.cpp: spawn エラー ${error.message}`)
         this.process = null
         this.currentModel = null
@@ -185,7 +193,12 @@ export class SpeechCppServerService {
       if (!ready) {
         this.process = null
         this.currentModel = null
-        throw new Error('speech.cpp サーバーの起動がタイムアウトしました')
+        // spawn 失敗・即死はタイムアウトと区別して診断しやすくする
+        throw new Error(
+          spawnError
+            ? `speech.cpp サーバーの起動に失敗しました: ${spawnError}`
+            : 'speech.cpp サーバーの起動がタイムアウトしました'
+        )
       }
       this.log(`speech.cpp: 準備完了（model=${model}）`)
     } finally {

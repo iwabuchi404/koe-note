@@ -65,6 +65,9 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
   const [missingChunkCount, setMissingChunkCount] = useState(0)
   const [retranscribeJobStatus, setRetranscribeJobStatus] = useState<string | null>(null)
   const [fillJobStatus, setFillJobStatus] = useState<string | null>(null)
+  // F3: セッション音声の書き出し
+  const [exportSourceId, setExportSourceId] = useState('')
+  const [exportStatus, setExportStatus] = useState<string | null>(null)
   // post 文字起こしのエンジン/モデル選択（speech.cpp は serve するモデルを選ぶ）
   const [postEngine, setPostEngine] = useState<string>(TRANSCRIPTION_ENGINES.FASTER_WHISPER)
   const [speechCppModel, setSpeechCppModel] = useState<string>(DEFAULT_SPEECH_CPP_MODEL)
@@ -368,6 +371,8 @@ if (!serverStatus.isRunning) {
       .then((session) => {
         setSessionTranscripts(session.transcripts)
         setSessionSources(session.sources)
+        const enabledSource = session.sources.find((s) => s.enabled) ?? session.sources[0]
+        if (enabledSource) setExportSourceId((prev) => prev || enabledSource.id)
         const current =
           session.transcripts.find((t) => transcriptionPath.endsWith(`${t.id}.json`)) ??
           session.transcripts.find((t) => t.status === 'completed') ??
@@ -475,6 +480,31 @@ if (!serverStatus.isRunning) {
       setFillJobStatus(null)
     }
   }, [sessionId, selectedTranscript, loadSessionTranscript, postEngine, speechCppModel])
+
+  // F3: セッション音声をチャンクから単一ファイルへ書き出す
+  const handleExportAudio = useCallback(async () => {
+    if (!sessionId || !exportSourceId) return
+    const source = sessionSources.find((s) => s.id === exportSourceId)
+    const format = source?.audio.format ?? 'mp3'
+    const enabledCount = sessionSources.filter((s) => s.enabled).length
+    // 複数ソース時はファイル名にソースを添える
+    const suffix = enabledCount > 1 ? `-${exportSourceId}` : ''
+    setExportStatus(null)
+    setError(null)
+    try {
+      const picked = await window.electronAPI.saveFileDialog(`${sessionId}${suffix}.${format}`, [
+        { name: '音声ファイル', extensions: [format] },
+        { name: 'すべてのファイル', extensions: ['*'] }
+      ])
+      if (!picked) return // キャンセル
+      const bytes = await window.electronAPI.sessionExportAudio(sessionId, exportSourceId, picked.path)
+      setExportStatus(`${(bytes / 1024).toFixed(0)}KB を書き出しました`)
+      logger.info('セッション音声書き出し完了', { sessionId, sourceId: exportSourceId, destPath: picked.path, bytes })
+    } catch (e) {
+      logger.error('セッション音声書き出しエラー', e instanceof Error ? e : new Error(String(e)))
+      setError('音声の書き出しに失敗しました')
+    }
+  }, [sessionId, exportSourceId, sessionSources])
 
   // セッションの再文字起こし（post キュー経由。完了したら新 transcript を自動選択）
   const handleRetranscribe = useCallback(async () => {
@@ -797,6 +827,30 @@ if (!serverStatus.isRunning) {
                   >
                     {fillJobStatus ? `補完中（${fillJobStatus}）…` : `欠け ${missingChunkCount} チャンクを補完`}
                   </button>
+                )}
+                {sessionSources.filter((s) => s.enabled).length > 1 && (
+                  <select
+                    className="engine-select"
+                    data-testid="export-source-select"
+                    value={exportSourceId}
+                    onChange={(e) => setExportSourceId(e.target.value)}
+                  >
+                    {sessionSources.filter((s) => s.enabled).map((s) => (
+                      <option key={s.id} value={s.id}>{s.id}</option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  className="export-audio-button"
+                  data-testid="export-audio-button"
+                  onClick={handleExportAudio}
+                  disabled={!exportSourceId}
+                  title="チャンクを結合して1つの音声ファイルとして書き出します"
+                >
+                  音声を書き出し
+                </button>
+                {exportStatus && (
+                  <span className="export-status" data-testid="export-status">{exportStatus}</span>
                 )}
               </div>
             )}

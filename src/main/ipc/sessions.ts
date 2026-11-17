@@ -4,7 +4,6 @@
  * すべて sessions/ ルート（workspaceRoot()/sessions）配下に限定。
  * fs 操作は services/sessionStore.ts に集約（テスト可能）。
  */
-import path from 'path'
 import type { CreateSessionParams, Session } from '@shared/session'
 import { SESSIONS_DIR } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
@@ -16,6 +15,7 @@ import { writeLog } from '../services/appLog'
 import {
   appendSessionChunk,
   createSessionOnDisk,
+  exportSessionAudio,
   listSessions,
   loadSession,
   loadSessionTranscript,
@@ -108,6 +108,28 @@ export function registerSessionsIpc(): void {
         return loadSessionTranscript(sessionsRoot(), sessionId, transcriptId)
       } catch (error) {
         throw toAppError(error, 'transcript の読み込みに失敗しました')
+      }
+    }
+  )
+
+  // セッション音声の書き出し（F3: チャンク → 単一ファイル再構成）
+  // destPath はユーザーが保存ダイアログで選んだ絶対パス（workspace 外を許可）
+  handle(
+    'sessions:exportAudio',
+    async (event, sessionId: string, sourceId: string | undefined, destPath: string): Promise<number> => {
+      try {
+        if (typeof destPath !== 'string' || destPath.trim().length === 0) {
+          throw new Error('保存先パスが指定されていません')
+        }
+        const bytes = exportSessionAudio(
+          resolveWithinRoot(sessionsRoot(), sessionId),
+          destPath,
+          sourceId
+        )
+        writeLog(`セッション音声書き出し: ${sessionId}${sourceId ? `/${sourceId}` : ''} -> ${destPath} (${bytes} bytes)`)
+        return bytes
+      } catch (error) {
+        throw toAppError(error, 'セッション音声の書き出しに失敗しました')
       }
     }
   )

@@ -260,16 +260,21 @@ export function loadSessionTranscript(
  *
  * sessionDirPath は sessions/<session-id>/ の絶対パス。
  */
-export function readSessionAudio(sessionDirPath: string): { data: Buffer; mimeType: string } {
+export function readSessionAudio(
+  sessionDirPath: string,
+  sourceId?: string
+): { data: Buffer; mimeType: string } {
   const sessionFile = path.join(sessionDirPath, 'session.json')
   if (!fs.existsSync(sessionFile)) {
     throw new Error(`セッションが見つかりません: ${sessionDirPath}`)
   }
   const session = parseSession(fs.readFileSync(sessionFile, 'utf8'))
 
-  const source = session.sources.find((s) => s.enabled) ?? session.sources[0]
+  const source = sourceId
+    ? session.sources.find((s) => s.id === sourceId)
+    : session.sources.find((s) => s.enabled) ?? session.sources[0]
   if (!source) {
-    throw new Error(`セッション ${session.id} に音声ソースがありません`)
+    throw new Error(`セッション ${session.id} に音声ソース${sourceId ? ` ${sourceId}` : ''}がありません`)
   }
   if (source.audio.chunks.length === 0) {
     throw new Error(`セッション ${session.id} に音声チャンクがありません`)
@@ -283,6 +288,28 @@ export function readSessionAudio(sessionDirPath: string): { data: Buffer; mimeTy
     return { data: mergeWavChunks(chunks), mimeType: 'audio/wav' }
   }
   return { data: Buffer.concat(chunks), mimeType: 'audio/mpeg' }
+}
+
+/**
+ * セッション音声を結合してファイルに書き出す（F3: MP3/WAV 再構成）
+ *
+ * destPath はユーザーの保存ダイアログが選んだ任意の場所を想定する
+ * （workspace ルート外を許可するのは「書き出し」の目的そのもの）。
+ * tmp→rename の原子書き込みで中途半端なファイルを残さない。
+ *
+ * 戻り値は書き込んだバイト数。
+ */
+export function exportSessionAudio(
+  sessionDirPath: string,
+  destPath: string,
+  sourceId?: string
+): number {
+  const { data } = readSessionAudio(sessionDirPath, sourceId)
+  fs.mkdirSync(path.dirname(destPath), { recursive: true })
+  const tmp = `${destPath}.tmp`
+  fs.writeFileSync(tmp, data)
+  fs.renameSync(tmp, destPath)
+  return data.length
 }
 
 /** WAV チャンクの PCM 部分を連結し、先頭ヘッダを書き換えて返す */

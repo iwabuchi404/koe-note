@@ -10,7 +10,7 @@
  */
 import { ipcRenderer } from 'electron'
 import type { ElectronAPI } from '@shared/types'
-import type { IpcContract, IpcEvents } from '@shared/ipcContract'
+import type { FileFilter, IpcContract, IpcEvents } from '@shared/ipcContract'
 
 const invoke = <C extends keyof IpcContract>(
   channel: C,
@@ -46,6 +46,9 @@ export const api: ElectronAPI = {
   selectFolder: () => invoke('dialog:selectFolder'),
 
   selectFile: (filters) => invoke('dialog:selectFile', filters),
+
+  saveFileDialog: (defaultName?: string, filters?: FileFilter[]) =>
+    invoke('dialog:saveFile', defaultName, filters),
 
   // ---- ファイル操作 ----
   saveFile: (buffer: ArrayBuffer, filename: string, subfolder?: string) =>
@@ -137,6 +140,9 @@ export const api: ElectronAPI = {
 
   sessionLoadTranscript: (sessionId, transcriptId) =>
     invoke('sessions:loadTranscript', sessionId, transcriptId),
+
+  sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) =>
+    invoke('sessions:exportAudio', sessionId, sourceId, destPath),
 
   // ---- ライブ文字起こし（WS は main が保持） ----
   transcriptionConnect: (serverUrl, language, connectionId) =>

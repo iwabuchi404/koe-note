@@ -579,6 +579,39 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
   ボタン表示 → session-fill 完了 → live transcript が completed・
   採番正常のまま維持されることを確認
 
+### Phase F3: セッション音声の単一ファイル書き出し（実施）
+
+- 目的: v2 セッションの不変チャンク群から、再生・配布可能な
+  単一の MP3/WAV ファイルを再構成して任意パスへ書き出す
+- main（`sessionStore.ts`）: `exportSessionAudio(sessionDirPath, destPath, sourceId?)`
+  - `readSessionAudio` に `sourceId` を追加（separate 録音の個別トラック選択）
+  - MP3 はフレーム連結、WAV は先頭 44B RIFF ヘッダを保持して PCM 結合＋
+    RIFF/data サイズ再計算（F2 以前からの既存アルゴリズムを再利用）
+  - `${destPath}.tmp` へ書いてから rename（atomic write）
+  - 書き出し先はワークスペース外も許可（export は意図的な外向き操作。
+    セッション側は `resolveWithinRoot(sessionsRoot(), sessionId)` で保護）
+- main（`ipc/dialog.ts`）: `dialog:saveFile`（保存先選択ダイアログ）
+  - `KOENOTE_E2E_SAVE_DIR` 指定時は `<dir>/<既定名>` を返す E2E ハッチ
+    （ネイティブダイアログは自動化できないため）
+- main（`ipc/sessions.ts`）: `sessions:exportAudio(sessionId, sourceId, destPath)`
+  → 書き込みバイト数を返す
+- renderer（PlayerCard）: `音声を書き出し` ボタン
+  - separate セッション（有効ソース >1）ではトラック選択セレクトを表示
+  - 既定ファイル名: `<sessionId>[-<sourceId>].<format>`
+  - 完了時に `NN KB を書き出しました` を表示
+- テスト: sessionStore.test.ts +7件（MP3連結・WAVヘッダ補正・
+  sourceId 選択・未知ソース/セッションのエラー・親dir自動作成・tmp残存なし）
+- 検証: tsc clean / **425 tests** 全通過 / build OK
+- 実機検証: **KamoX E2E 61 pass / 0 fail** — 単一ソース mp3
+  （235,729B）と separate セッションの desktop トラック
+  （144,195B）の書き出しを実機確認。speech.cpp post も同時 PASS
+- ついでに修正: `SPEECH_CPP_PATH` がディレクトリなら `speech.exe` を
+  補完（誤指定で spawn ENOENT になるのを防止）。spawn 失敗時は
+  「起動がタイムアウト」ではなく spawn エラー内容をそのまま報告
+- E2E 側の競合修正: `verifySessionJson`/`verifyTranscriptRef` が
+  finalize 前に読んで `state=recording`/`status=running` で落ちる
+  ことがあったため、最大15秒ポーリングに変更
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）
@@ -590,7 +623,7 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 1. ~~チャンク詳細パネルの E2E FAIL~~ → 解消。原因はスクリプト側の
    文字化け（`引入`/`導入`）で class 判定に修正。実機で PASS 確認
 2. ~~未コミット 2 ファイルのコミット~~ → `802c39c` で済
-3. Phase F の次: ~~F2（未文字起こしチャンクの再文字起こし）~~ → 済（session-fill）。F3（mp3 の再構成）
+3. Phase F の次: ~~F2（未文字起こしチャンクの再文字起こし）~~ → 済（session-fill）。~~F3（mp3 の再構成）~~ → 済（sessionExportAudio + 書き出し UI）
 4. E2E の CI 組み込み（`npm run verify` とは別フローで固定する案あり）
 4b. speech.cpp 残り:
    - バイナリの配布統合（electron-builder 同梱方針）と OS・GPU 互換性検証

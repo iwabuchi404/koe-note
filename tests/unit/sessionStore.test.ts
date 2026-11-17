@@ -17,6 +17,7 @@ import path from 'path'
 import {
   appendSessionChunk,
   createSessionOnDisk,
+  exportSessionAudio,
   listSessions,
   loadSession,
   loadSessionTranscript,
@@ -449,5 +450,155 @@ describe('readSessionAudio', () => {
   it('チャンクのないセッションはエラーになる', () => {
     const session = createSessionOnDisk(sessionsDir, BASE_META)
     expect(() => readSessionAudio(path.join(sessionsDir, session.id))).toThrow()
+  })
+
+  it('sourceId で対象ソースを選べる', () => {
+    const meta = {
+      ...BASE_META,
+      sources: [
+        { ...BASE_META.sources[0], format: 'mp3' as const },
+        {
+          id: 'desktop',
+          kind: 'desktop' as const,
+          format: 'mp3' as const,
+          encoding: { ...DEFAULT_ENCODING }
+        }
+      ]
+    }
+    const session = createSessionOnDisk(sessionsDir, meta)
+    for (const [sourceId, data] of [['microphone', [1, 2]], ['desktop', [9, 8, 7]]] as const) {
+      appendSessionChunk(sessionsDir, {
+        sessionId: session.id,
+        sourceId,
+        data: new Uint8Array(data),
+        audioOffsetSeconds: 0,
+        durationSeconds: 1,
+        recordedAt: '2026-11-15T13:42:00.000Z'
+      })
+    }
+
+    const mic = readSessionAudio(path.join(sessionsDir, session.id), 'microphone')
+    expect(Array.from(mic.data)).toEqual([1, 2])
+    const desk = readSessionAudio(path.join(sessionsDir, session.id), 'desktop')
+    expect(Array.from(desk.data)).toEqual([9, 8, 7])
+  })
+
+  it('存在しない sourceId はエラーになる', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    expect(() =>
+      readSessionAudio(path.join(sessionsDir, session.id), 'speaker')
+    ).toThrow()
+  })
+})
+
+// =============================================================================
+// exportSessionAudio（チャンク → 単一ファイル書き出し）
+// =============================================================================
+
+describe('exportSessionAudio', () => {
+  const appendMp3 = (sessionId: string, sourceId: string, data: number[]) =>
+    appendSessionChunk(sessionsDir, {
+      sessionId,
+      sourceId,
+      data: new Uint8Array(data),
+      audioOffsetSeconds: 0,
+      durationSeconds: 1,
+      recordedAt: '2026-11-15T13:42:00.000Z'
+    })
+
+  it('mp3 チャンクを連結して書き出し、バイト数を返す', () => {
+    const meta = {
+      ...BASE_META,
+      sources: [{ ...BASE_META.sources[0], format: 'mp3' as const }]
+    }
+    const session = createSessionOnDisk(sessionsDir, meta)
+    appendMp3(session.id, 'microphone', [1, 2, 3])
+    appendMp3(session.id, 'microphone', [4, 5])
+
+    const dest = path.join(rootDir, 'export.mp3')
+    const bytes = exportSessionAudio(path.join(sessionsDir, session.id), dest)
+    expect(bytes).toBe(5)
+    expect(Array.from(fs.readFileSync(dest))).toEqual([1, 2, 3, 4, 5])
+    // 一時ファイルは残らない
+    expect(fs.existsSync(`${dest}.tmp`)).toBe(false)
+  })
+
+  it('wav は RIFF ヘッダのサイズが正しく補正されて書き出される', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META) // wav
+    const wavBytes = (pcm: number[]) => {
+      const header = Buffer.alloc(44)
+      header.write('RIFF', 0, 'ascii')
+      header.writeUInt32LE(36 + pcm.length, 4)
+      header.write('WAVE', 8, 'ascii')
+      header.write('data', 36, 'ascii')
+      header.writeUInt32LE(pcm.length, 40)
+      return Buffer.concat([header, Buffer.from(pcm)])
+    }
+    appendSessionChunk(sessionsDir, {
+      sessionId: session.id,
+      sourceId: 'microphone',
+      data: new Uint8Array(wavBytes([1, 2])),
+      audioOffsetSeconds: 0,
+      durationSeconds: 1,
+      recordedAt: '2026-11-15T13:42:00.000Z'
+    })
+    appendSessionChunk(sessionsDir, {
+      sessionId: session.id,
+      sourceId: 'microphone',
+      data: new Uint8Array(wavBytes([3, 4, 5])),
+      audioOffsetSeconds: 1,
+      durationSeconds: 1,
+      recordedAt: '2026-11-15T13:42:01.000Z'
+    })
+
+    const dest = path.join(rootDir, 'export.wav')
+    exportSessionAudio(path.join(sessionsDir, session.id), dest)
+    const out = fs.readFileSync(dest)
+    expect(out.toString('ascii', 0, 4)).toBe('RIFF')
+    expect(out.toString('ascii', 8, 12)).toBe('WAVE')
+    expect(out.readUInt32LE(4)).toBe(out.length - 8) // RIFF サイズ
+    expect(out.readUInt32LE(40)).toBe(5) // data サイズ
+    expect(Array.from(out.subarray(44))).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('sourceId で指定したトラックのみ書き出す', () => {
+    const meta = {
+      ...BASE_META,
+      sources: [
+        { ...BASE_META.sources[0], format: 'mp3' as const },
+        {
+          id: 'desktop',
+          kind: 'desktop' as const,
+          format: 'mp3' as const,
+          encoding: { ...DEFAULT_ENCODING }
+        }
+      ]
+    }
+    const session = createSessionOnDisk(sessionsDir, meta)
+    appendMp3(session.id, 'microphone', [1, 2])
+    appendMp3(session.id, 'desktop', [9, 8, 7])
+
+    const dest = path.join(rootDir, 'export-desktop.mp3')
+    exportSessionAudio(path.join(sessionsDir, session.id), dest, 'desktop')
+    expect(Array.from(fs.readFileSync(dest))).toEqual([9, 8, 7])
+  })
+
+  it('書き出し先の親ディレクトリが無くても作成される', () => {
+    const meta = {
+      ...BASE_META,
+      sources: [{ ...BASE_META.sources[0], format: 'mp3' as const }]
+    }
+    const session = createSessionOnDisk(sessionsDir, meta)
+    appendMp3(session.id, 'microphone', [1])
+
+    const dest = path.join(rootDir, 'new', 'nested', 'export.mp3')
+    exportSessionAudio(path.join(sessionsDir, session.id), dest)
+    expect(fs.existsSync(dest)).toBe(true)
+  })
+
+  it('存在しないセッションはエラーになる', () => {
+    expect(() =>
+      exportSessionAudio(path.join(sessionsDir, 'no-such'), path.join(rootDir, 'x.mp3'))
+    ).toThrow()
   })
 })

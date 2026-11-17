@@ -354,6 +354,8 @@ export interface ElectronAPI {
   // ---- ダイアログ ----
   selectFolder: () => Promise<string | null>
   selectFile: (filters?: FileFilter[]) => Promise<SelectedFileResult | null>
+  /** 保存先選択ダイアログ。キャンセルは null */
+  saveFileDialog: (defaultName?: string, filters?: FileFilter[]) => Promise<{ path: string } | null>
 
   // ---- ファイル操作 ----
   saveFile: (buffer: ArrayBuffer, filename: string, subfolder?: string) => Promise<string>
@@ -412,6 +414,8 @@ export interface ElectronAPI {
   sessionList: () => Promise<Session[]>
   sessionLoad: (sessionId: string) => Promise<Session>
   sessionLoadTranscript: (sessionId: string, transcriptId: string) => Promise<TranscriptResult>
+  /** セッション音声をチャンクから単一ファイルへ書き出す（戻り値はバイト数） */
+  sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) => Promise<number>
 
   // ---- ライブ文字起こし（Phase 2: WS は main が保持） ----
   /** WS 接続を main 側に張る。同時に1接続のみ */

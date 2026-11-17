@@ -223,6 +223,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
 
   // 追加のファイル操作
   selectFile: async () => null,
+  saveFileDialog: async () => null,
   saveFileToPath: async (filePath: string, data: Blob | ArrayBuffer) => {
     console.log('Mock saveFileToPath:', filePath, data)
     return true
@@ -254,6 +255,10 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   },
   sessionLoadTranscript: async (sessionId, transcriptId) => {
     throw new Error(`transcript が見つかりません: ${sessionId}/${transcriptId}`)
+  },
+  sessionExportAudio: async (sessionId, sourceId, destPath) => {
+    console.log('Mock sessionExportAudio:', sessionId, sourceId, destPath)
+    return 0
   },
 
   // ライブ文字起こし

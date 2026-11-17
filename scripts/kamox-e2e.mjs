@@ -26,6 +26,8 @@ const RUN_SPEECHCPP =
   process.env.KAMOX_E2E_SPEECHCPP === '1' ||
   (process.env.KAMOX_E2E_SPEECHCPP !== '0' && !!process.env.SPEECH_CPP_PATH)
 const SPEECHCPP_MODEL = process.env.KAMOX_E2E_SPEECHCPP_MODEL ?? 'parakeet-tdt_ctc-0.6b-ja'
+// F3 書き出し検証: Electron 側にも同じ値を環境変数で渡しておく
+const EXPORT_DIR = process.env.KOENOTE_E2E_SAVE_DIR ?? null
 const RECORD_SECONDS = 15
 const SEPARATE_RECORD_SECONDS = 10
 
@@ -305,6 +307,40 @@ async function checkChunkPanel(recordingsDir) {
  * opts.engine を指定するとエンジンセレクタで切り替えてから実行する
  * （speech.cpp の場合はモデルセレクタも出るので opts.model で選ぶ）。
  */
+/**
+ * セッションのプレイヤータブを開く（既存タブがあれば再利用）
+ */
+async function openSessionTab(sessionId) {
+  step(`セッションをライブラリから開く（${sessionId}）`)
+
+  let opened = await element(`.tab:has-text("${sessionId}") >> nth=0`, 'click', undefined, 8000).catch(() => null)
+  if (opened) {
+    step('  既存のプレイヤータブを使用')
+    return true
+  }
+  // 1000件超の一覧を has-text で探すとクリックが飢餓するため、
+  // 検索バーで 1 件に絞ってから開く
+  step('  検索バーでセッションを絞り込み')
+  await sleep(3000)
+  const filled = await element('input[placeholder="ファイルを検索..."]', 'fill', sessionId, 10000).catch(() => null)
+  if (filled) {
+    await sleep(1500)
+    opened = await element('.file-list-item >> nth=0', 'click', undefined, 15000).catch(() => null)
+  }
+  if (!opened) {
+    step('  検索絞り込みが使えないため一覧から開く')
+    await sleep(3000)
+    for (let attempt = 1; !opened && attempt <= 2; attempt++) {
+      opened = await element(`.file-list-item:has-text("${sessionId}") >> nth=0`, 'click', undefined, 15000).catch(() => null)
+      if (!opened) {
+        step(`  クリック再試行 (${attempt}/2)… 4秒待ち`)
+        await sleep(4000)
+      }
+    }
+  }
+  return !!opened
+}
+
 async function checkSessionRetranscription(
   createdPaths,
   recordingsDir,
@@ -318,34 +354,7 @@ async function checkSessionRetranscription(
   }
   const sessionDir = createdPaths[0]
   const sessionId = path.basename(sessionDir)
-  step(`セッションをライブラリから開く（${sessionId}）`)
-
-  // プレイヤータブが残っていればそれを使い、なければ一覧から開く
-  let opened = await element(`.tab:has-text("${sessionId}") >> nth=0`, 'click', undefined, 8000).catch(() => null)
-  if (opened) {
-    step('  既存のプレイヤータブを使用')
-  } else {
-    // 1000件超の一覧を has-text で探すとクリックが飢餓するため、
-    // 検索バーで 1 件に絞ってから開く
-    step('  検索バーでセッションを絞り込み')
-    await sleep(3000)
-    const filled = await element('input[placeholder="ファイルを検索..."]', 'fill', sessionId, 10000).catch(() => null)
-    if (filled) {
-      await sleep(1500)
-      opened = await element('.file-list-item >> nth=0', 'click', undefined, 15000).catch(() => null)
-    }
-    if (!opened) {
-      step('  検索絞り込みが使えないため一覧から開く')
-      await sleep(3000)
-      for (let attempt = 1; !opened && attempt <= 2; attempt++) {
-        opened = await element(`.file-list-item:has-text("${sessionId}") >> nth=0`, 'click', undefined, 15000).catch(() => null)
-        if (!opened) {
-          step(`  クリック再試行 (${attempt}/2)… 4秒待ち`)
-          await sleep(4000)
-        }
-      }
-    }
-  }
+  const opened = await openSessionTab(sessionId)
   if (!opened) {
     warn('セッション再文字起こし', `セッション行を開けなかった: ${sessionId}`)
     return
@@ -560,6 +569,130 @@ async function checkSessionFill(sessionDir) {
   }
 }
 
+/**
+ * F3: セッション音声の書き出しを検証する
+ *
+ * 前提: Electron 起動時に KOENOTE_E2E_SAVE_DIR を環境変数で渡しておく
+ * （ネイティブ保存ダイアログの代わりに <dir>/<既定名> を返すハッチ）。
+ * セッションのプレイヤータブから「音声を書き出し」を実行し、
+ * ファイルの存在・非空・フォーマット別の妥当性を確認する。
+ */
+async function checkSessionExport(sessionDir, { sourceId = null } = {}) {
+  const label = `セッション音声書き出し${sourceId ? `(${sourceId})` : ''}`
+  const sessionId = path.basename(sessionDir)
+
+  if (!EXPORT_DIR) {
+    warn(label, 'KOENOTE_E2E_SAVE_DIR 未設定のためスキップ')
+    return
+  }
+
+  // 期待されるファイル名・内容を session.json から計算
+  let expectedPath
+  let expectedBytes
+  let expectedFormat
+  try {
+    const session = JSON.parse(readFile(path.join(sessionDir, 'session.json')))
+    const enabled = (session.sources ?? []).filter((s) => s.enabled)
+    const source = sourceId ? enabled.find((s) => s.id === sourceId) : enabled[0]
+    if (!source) {
+      ng(label, `対象ソースが見つからない（sourceId=${sourceId}）`)
+      return
+    }
+    expectedFormat = source.audio?.format
+    const chunks = source.audio?.chunks ?? []
+    // mp3 は素の連結 / wav は各チャンクの44byteヘッダを1本分に集約
+    expectedBytes = expectedFormat === 'wav'
+      ? 44 + chunks.reduce((sum, c) => sum + Math.max(0, (c.bytes ?? 0) - 44), 0)
+      : chunks.reduce((sum, c) => sum + (c.bytes ?? 0), 0)
+    const name = enabled.length > 1 ? `${sessionId}-${source.id}.${expectedFormat}` : `${sessionId}.${expectedFormat}`
+    expectedPath = path.join(EXPORT_DIR, name)
+    if (fsExistsSync(expectedPath)) fs.unlinkSync(expectedPath)
+  } catch (error) {
+    ng(label, `事前計算に失敗: ${error.message}`)
+    return
+  }
+
+  // プレイヤータブを開き、transcript コントロールが出るまで待つ
+  if (!(await openSessionTab(sessionId))) {
+    ng(label, 'セッションのプレイヤータブを開けなかった')
+    return
+  }
+  let controls = false
+  for (let i = 0; i < 10; i++) {
+    if (await domHasClass('session-transcript-controls')) {
+      controls = true
+      break
+    }
+    await sleep(1000)
+  }
+  if (!controls) {
+    ng(label, '.session-transcript-controls が表示されない')
+    return
+  }
+
+  // 複数ソースのときは対象トラックを選ぶ
+  if (sourceId) {
+    const sel = await element('[data-testid="export-source-select"]', 'select', sourceId, 8000).catch(() => null)
+    if (!sel) {
+      ng(label, 'ソースセレクタを操作できなかった')
+      return
+    }
+    await sleep(500)
+  }
+
+  const clicked = await element('.export-audio-button', 'click').catch(() => null)
+  if (!clicked) {
+    ng(label, '書き出しボタンをクリックできなかった')
+    return
+  }
+
+  // ファイル生成を待つ（UI ステータスより先にディスクに現れる）
+  const deadline = Date.now() + 30_000
+  let exported = false
+  while (Date.now() < deadline) {
+    if (fsExistsSync(expectedPath)) {
+      exported = true
+      break
+    }
+    await sleep(1000)
+  }
+  if (!exported) {
+    ng(label, `${path.basename(expectedPath)} が30秒以内に作成されなかった`)
+    return
+  }
+
+  // フォーマット別の妥当性 + 期待バイト数との一致
+  const buf = fs.readFileSync(expectedPath)
+  if (buf.length === 0) {
+    ng(label, '書き出しファイルが空')
+    return
+  }
+  if (expectedFormat === 'wav') {
+    const okHeader =
+      buf.toString('ascii', 0, 4) === 'RIFF' &&
+      buf.toString('ascii', 8, 12) === 'WAVE' &&
+      buf.readUInt32LE(4) === buf.length - 8 &&
+      buf.readUInt32LE(40) === buf.length - 44
+    if (!okHeader) {
+      ng(label, `WAV ヘッダ不正（size=${buf.length}）`)
+      return
+    }
+  }
+  if (buf.length !== expectedBytes) {
+    ng(label, `サイズ不一致: ${buf.length}B（期待 ${expectedBytes}B）`)
+    return
+  }
+  ok(label, `${path.basename(expectedPath)} / ${buf.length}B / ${expectedFormat}`)
+
+  // UI の完了表示が出ているか
+  const html = await domHtml()
+  if (html.includes('export-status')) {
+    ok(`${label}のUI`, '書き出し完了メッセージが表示された')
+  } else {
+    warn(`${label}のUI`, 'export-status が DOM にない（ファイルは生成済み）')
+  }
+}
+
 /** DOM スナップショートの HTML を取得 */
 async function domHtml() {
   try {
@@ -675,7 +808,7 @@ async function checkRecording(
   ok('セッションの作成', newSessions.join(', '))
 
   for (const dir of createdPaths) {
-    const session = verifySessionJson(dir)
+    const session = await verifySessionJson(dir)
     if (!session) continue
     if (expectSourceIds) {
       verifySessionSourceIds(session, expectSourceIds)
@@ -687,7 +820,7 @@ async function checkRecording(
     if (wavSampleRate) {
       verifyWavHeader(dir, session, wavSampleRate)
     }
-    verifyTranscriptJson(dir, session, t)
+    await verifyTranscriptJson(dir, session, t)
   }
 
   return createdPaths
@@ -766,7 +899,7 @@ function verifySessionSourceIds(session, expectSourceIds) {
  *   - sources[] にチャンクが記録されている
  *   - recording.durationSeconds / endedAt が確定している
  */
-function verifySessionJson(sessionDir) {
+async function verifySessionJson(sessionDir) {
   const sessionPath = path.join(sessionDir, 'session.json')
   if (!fsExistsSync(sessionPath)) {
     ng('session.json の作成', `ファイルが存在しない: ${sessionPath}`)
@@ -787,6 +920,15 @@ function verifySessionJson(sessionDir) {
   }
   ok('session.json の作成', `id=${session.id} / sources=${session.sources.length}`)
 
+  // 停止→completed の finalize は非同期なので最大15秒待ってから判定する
+  for (let i = 0; session.state !== 'completed' && i < 15; i++) {
+    await sleep(1000)
+    try {
+      session = JSON.parse(readFile(sessionPath))
+    } catch {
+      break
+    }
+  }
   if (session.state !== 'completed') {
     ng('session.json の状態', `state=${session.state}（completed ではない）`)
   } else {
@@ -886,7 +1028,7 @@ function verifySourceChunks(sessionDir, source, label) {
  * （旧形式で trans.txt が作られないのと同じ意味）。その場合は
  * サーバー完了ログ + 無音ログで仕様どおりとみなす。
  */
-function verifyTranscriptJson(sessionDir, session, t) {
+async function verifyTranscriptJson(sessionDir, session, t) {
   const refs = session.transcripts ?? []
   if (refs.length === 0) {
     // 文字起こし無効設定なら transcript は作られない
@@ -898,12 +1040,12 @@ function verifyTranscriptJson(sessionDir, session, t) {
   const multi = refs.length > 1
   for (const ref of refs) {
     const label = multi ? `transcript[${ref.id}]` : 'transcript'
-    verifyTranscriptRef(sessionDir, ref, t, label, multi)
+    await verifyTranscriptRef(sessionDir, ref, t, label, multi)
   }
 }
 
 /** 1参照分の transcript 検証。multi=true の時の 0 セグメントは warn に留める（片方のマイクが無音等） */
-function verifyTranscriptRef(sessionDir, ref, t, label, multi) {
+async function verifyTranscriptRef(sessionDir, ref, t, label, multi) {
   const file = path.join(sessionDir, ref.file)
   if (!fsExistsSync(file)) {
     ng(`${label}の作成`, `存在しない: ${ref.file}`)
@@ -920,6 +1062,15 @@ function verifyTranscriptRef(sessionDir, ref, t, label, multi) {
 
   ok(`${label}の作成`, `${ref.file} / status=${transcript.status} / model=${transcript.model}`)
 
+  // running → completed への finalize は非同期なので最大15秒待つ
+  for (let i = 0; transcript.status === 'running' && i < 15; i++) {
+    await sleep(1000)
+    try {
+      transcript = JSON.parse(readFile(file))
+    } catch {
+      break
+    }
+  }
   if (transcript.status !== 'completed') {
     ng(`${label}の状態`, `status=${transcript.status}`)
     return
@@ -1146,6 +1297,7 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     await checkSessionRetranscription(created, recordingsDir)
     if (created.length > 0) {
       await checkSessionFill(created[0])
+      await checkSessionExport(created[0])
     }
   } catch (error) {
     ng('セッション再文字起こし', String(error.message ?? error))
@@ -1153,8 +1305,9 @@ for (let attempt = 1; attempt <= 5; attempt++) {
 
   // separate トラック録音（マイク + デスクトップを個別に録音し両方をライブ文字起こし）
   if (RUN_SEPARATE) {
+    let separateCreated = []
     try {
-      const separateCreated = await checkRecording(recordingsDir, {
+      separateCreated = await checkRecording(recordingsDir, {
         source: 'separate',
         seconds: SEPARATE_RECORD_SECONDS,
         expectSourceIds: ['microphone', 'desktop']
@@ -1162,6 +1315,14 @@ for (let attempt = 1; attempt <= 5; attempt++) {
       created.push(...separateCreated)
     } catch (error) {
       ng('separate 録音フロー', String(error.message ?? error))
+    }
+    // F3: separate セッションで desktop トラックだけを書き出す
+    if (separateCreated.length > 0) {
+      try {
+        await checkSessionExport(separateCreated[0], { sourceId: 'desktop' })
+      } catch (error) {
+        ng('セッション音声書き出し(desktop)', String(error.message ?? error))
+      }
     }
   }
 
