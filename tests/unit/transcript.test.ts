@@ -11,6 +11,8 @@ import {
   createTranscript,
   formatTranscript,
   markTranscriptEdited,
+  mergeTranscriptSegments,
+  missingLiveChunkNumbers,
   parseTranscript,
   transcriptSegmentId,
   validateTranscript,
@@ -155,5 +157,58 @@ describe('validateTranscript', () => {
     t = appendTranscriptSegment(t, { start: 0, end: 2.87, text: 'a' })
     t = appendTranscriptSegment(t, { start: 2.9, end: 5.0, text: 'b', chunkNumber: 1 })
     expect(validateTranscript(t)).toEqual([])
+  })
+})
+
+describe('missingLiveChunkNumbers', () => {
+  it('セグメントに無いチャンク番号を昇順で返す（1始まり）', () => {
+    const segments = [{ chunkNumber: 1 }, { chunkNumber: 3 }]
+    expect(missingLiveChunkNumbers(4, segments)).toEqual([2, 4])
+  })
+
+  it('全チャンクが埋まっていれば空配列', () => {
+    expect(missingLiveChunkNumbers(2, [{ chunkNumber: 1 }, { chunkNumber: 2 }])).toEqual([])
+  })
+
+  it('chunkNumber を持たないセグメントは対象外（全欠け）', () => {
+    expect(missingLiveChunkNumbers(2, [{ text: 'x' } as { chunkNumber?: number }])).toEqual([1, 2])
+  })
+
+  it('chunkCount=0 なら空配列', () => {
+    expect(missingLiveChunkNumbers(0, [])).toEqual([])
+  })
+})
+
+describe('mergeTranscriptSegments', () => {
+  const base = () => {
+    let t = createTranscript(PARAMS)
+    t = appendTranscriptSegment(t, { chunkNumber: 1, start: 0, end: 2, text: 'a' })
+    t = appendTranscriptSegment(t, { chunkNumber: 3, start: 20, end: 22, text: 'c' })
+    return t
+  }
+
+  it('中挿しして開始位置順に並べ id を採番し直す', () => {
+    const merged = mergeTranscriptSegments(base(), [
+      { chunkNumber: 2, start: 10, end: 12, text: 'b' }
+    ])
+    expect(merged.segments.map((s) => s.text)).toEqual(['a', 'b', 'c'])
+    expect(merged.segments.map((s) => s.id)).toEqual(['seg-0000', 'seg-0001', 'seg-0002'])
+    expect(merged.segments[1].chunkNumber).toBe(2)
+  })
+
+  it('追加が無ければ id 採番は維持される', () => {
+    const merged = mergeTranscriptSegments(base(), [])
+    expect(merged.segments.map((s) => s.id)).toEqual(['seg-0000', 'seg-0001'])
+    expect(validateTranscript(merged)).toEqual([])
+  })
+
+  it('複数チャンク分の追加も時系列でマージされる', () => {
+    const merged = mergeTranscriptSegments(base(), [
+      { chunkNumber: 2, start: 10, end: 11, text: 'b1' },
+      { chunkNumber: 2, start: 11, end: 12, text: 'b2' },
+      { chunkNumber: 4, start: 30, end: 31, text: 'd' }
+    ])
+    expect(merged.segments.map((s) => s.text)).toEqual(['a', 'b1', 'b2', 'c', 'd'])
+    expect(validateTranscript(merged)).toEqual([])
   })
 })

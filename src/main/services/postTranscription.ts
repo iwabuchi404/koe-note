@@ -12,16 +12,18 @@
 import fs from 'fs'
 import path from 'path'
 import type { TranscriptionResult } from '@shared/types'
-import type { TranscriptionJob } from '@shared/transcriptionJob'
+import type { SessionFillJobTarget, TranscriptionJob } from '@shared/transcriptionJob'
 import {
   appendTranscriptSegment,
   createTranscript,
+  mergeTranscriptSegments,
+  missingLiveChunkNumbers,
   withTranscriptStatus
 } from '@shared/transcript'
-import type { TranscriptResult } from '@shared/transcript'
+import type { TranscriptResult, TranscriptSegment } from '@shared/transcript'
 import { AppError } from '../core/errors'
 import { whisperCall } from './whisperClient'
-import { loadSession, saveSessionTranscript } from './sessionStore'
+import { loadSession, loadSessionTranscript, saveSessionTranscript } from './sessionStore'
 import { writeLog } from './appLog'
 import type { TranscriptionJobExecutor } from './transcriptionQueue'
 
@@ -113,6 +115,11 @@ export function createPostTranscriptionExecutor(
     }
 
     const rootDir = deps.sessionsRoot()
+
+    if (job.target.type === 'session-fill') {
+      return await fillMissingChunks(rootDir, job.target, job, transcribeFile)
+    }
+
     const { sessionId, sourceId } = job.target
     const session = loadSession(rootDir, sessionId)
     const source = sourceId
@@ -209,4 +216,72 @@ async function transcribeSessionSource(
       error: `チャンクの文字起こしに失敗しました: ${message}`
     }
   }
+}
+
+/**
+ * session-fill: live transcript の欠けチャンクだけを文字起こししてマージする
+ *
+ * 新しい post-*.json は作らず、対象 transcript（通常 live-*）を
+ * その場で更新する。チャンクは1始まりの chunkNumber と
+ * source.audio.chunks の配列（0始まり）で対応する。
+ * 途中で失敗した場合は、それまでに埋まった分を保存してから投げる
+ * （部分補完を残し、残りはリトライできる）。
+ */
+async function fillMissingChunks(
+  rootDir: string,
+  target: SessionFillJobTarget,
+  job: TranscriptionJob,
+  transcribeFile: TranscribeFileFn
+): Promise<{ transcriptId: string }> {
+  const { sessionId, transcriptId } = target
+  const session = loadSession(rootDir, sessionId)
+  const transcript = loadSessionTranscript(rootDir, sessionId, transcriptId)
+
+  const sourceId = target.sourceId ?? transcript.sourceId
+  const source = session.sources.find((s) => s.id === sourceId)
+  if (!source) {
+    throw new AppError('NOT_FOUND', `セッション ${sessionId} にソース ${sourceId} がありません`)
+  }
+
+  const missing = missingLiveChunkNumbers(source.audio.chunks.length, transcript.segments)
+  if (missing.length === 0) {
+    writeLog(`session-fill: ${sessionId}/${transcriptId} に欠けチャンクはありません`)
+    return { transcriptId }
+  }
+  writeLog(`session-fill: ${sessionId}/${transcriptId} の欠けチャンク ${missing.length} 件を補完`)
+
+  const sessionDirPath = path.join(rootDir, sessionId)
+  const additions: Array<Omit<TranscriptSegment, 'id'>> = []
+  try {
+    for (const chunkNumber of missing) {
+      const chunk = source.audio.chunks[chunkNumber - 1]
+      if (!chunk) continue
+      const chunkPath = path.join(sessionDirPath, chunk.file)
+      const result = await transcribeFile(chunkPath, job.language)
+      for (const segment of result.segments) {
+        additions.push({
+          chunkNumber,
+          start: chunk.audioOffsetSeconds + segment.start,
+          end: chunk.audioOffsetSeconds + segment.end,
+          text: segment.text
+        })
+      }
+    }
+  } catch (error) {
+    // ここまでに埋まった分は保存して残してから失敗として返す
+    if (additions.length > 0) {
+      saveSessionTranscript(rootDir, sessionId, mergeTranscriptSegments(transcript, additions))
+      writeLog(`session-fill: ${sessionId}/${transcriptId} を途中まで補完（${additions.length} セグメント）`)
+    }
+    const message = error instanceof Error ? error.message : String(error)
+    throw new AppError('UNKNOWN', `欠けチャンクの文字起こしに失敗しました: ${message}`)
+  }
+
+  const merged = mergeTranscriptSegments(transcript, additions)
+  saveSessionTranscript(rootDir, sessionId, merged)
+  writeLog(
+    `session-fill完了: ${sessionId}/${transcriptId} ` +
+      `追加 ${additions.length} セグメント（合計 ${merged.segments.length}）`
+  )
+  return { transcriptId }
 }

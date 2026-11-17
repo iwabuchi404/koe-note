@@ -551,6 +551,34 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
   正常表示することを実機確認
 - 検証: tsc clean / 407 tests / **KamoX E2E 47 pass / 0 fail**
 
+### Phase F2: 欠けチャンクの再文字起こし（session-fill）（実施）
+
+- 目的: live 文字起こしで欠けたチャンク（送信失敗・サーバー未応答等）
+  だけを後から文字起こしし、live transcript にマージして穴を埋める。
+  全ファイル再文字起こし（post-NNN）と違い既存 transcript を更新する
+- shared（`transcript.ts`）:
+  - `missingLiveChunkNumbers(chunkCount, segments)` — チャンク番号は
+    1始まり（`source.audio.chunks` の配列 index+1）
+  - `mergeTranscriptSegments(transcript, additions)` — 開始位置順に
+    ソートして `seg-NNNN` を採番し直す（中挿し対応）
+- `transcriptionJob.ts`: 対象に `session-fill` を追加
+  （`{ sessionId, sourceId?, transcriptId }`）
+- main（`postTranscription.ts`）: executor に `fillMissingChunks` を追加
+  - `transcribeFile` を欠けチャンクだけに適用し、
+    `chunk.audioOffsetSeconds + segment.start` で座標合わせ
+  - 途中失敗は埋まった分だけ保存してからジョブ失敗（リトライで続き）
+  - post-NNN は作らず対象 transcript をその場更新
+- renderer（PlayerCard）: 選択中 transcript が mode=live で欠けがあれば
+  `欠け N チャンクを補完` ボタンを表示（選択中のエンジンで補完。
+  jobUpdate 完了後に transcript を再読み込み）
+- IPC 追加なし — `transcription:enqueueJob` の target union がそのまま通る
+- テスト: transcript.test.ts +7件、postTranscription.test.ts +4件
+  （マージ順/採番・欠けなしno-op・途中失敗の部分保存・transcript 不在）
+- 検証: tsc clean / **418 tests** 全通過 / build OK
+- 実機検証: **KamoX E2E 55 pass / 0 fail** — 無音録音で欠け4件を
+  ボタン表示 → session-fill 完了 → live transcript が completed・
+  採番正常のまま維持されることを確認
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）
@@ -562,7 +590,7 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 1. ~~チャンク詳細パネルの E2E FAIL~~ → 解消。原因はスクリプト側の
    文字化け（`引入`/`導入`）で class 判定に修正。実機で PASS 確認
 2. ~~未コミット 2 ファイルのコミット~~ → `802c39c` で済
-3. Phase F の次: F2（未文字起こしチャンクの再文字起こし、`selectMissingChunkNumbers` は用意済み）、F3（mp3 の再構成）
+3. Phase F の次: ~~F2（未文字起こしチャンクの再文字起こし）~~ → 済（session-fill）。F3（mp3 の再構成）
 4. E2E の CI 組み込み（`npm run verify` とは別フローで固定する案あり）
 4b. speech.cpp 残り:
    - バイナリの配布統合（electron-builder 同梱方針）と OS・GPU 互換性検証

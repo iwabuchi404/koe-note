@@ -456,6 +456,110 @@ async function checkSessionRetranscription(
   await sleep(1000)
 }
 
+/**
+ * F2: live transcript の欠けチャンク補完を検証する
+ *
+ * checkSessionRetranscription の直後（セッションタブが開いた状態）に呼ぶ。
+ * live transcript を選択すると欠落チャンク数がボタンに出るはずで、
+ * クリックすると session-fill ジョブが同じ transcript にマージする。
+ * 無音録音では追加セグメントは 0 になるため、成果物検証は
+ * 「完了ログ + JSON が壊れず採番が保たれる」までに留める
+ * （マージ内容は postTranscription.test.ts の単体テストが担保）。
+ */
+async function checkSessionFill(sessionDir) {
+  const label = '欠けチャンク補完(session-fill)'
+  const sessionId = path.basename(sessionDir)
+
+  // live transcript とチャンク総数から欠落数を算出（表示の期待値）
+  let liveId = null
+  let missingExpected = 0
+  try {
+    const session = JSON.parse(readFile(path.join(sessionDir, 'session.json')))
+    const source = session.sources?.[0]
+    const chunkCount = source?.audio?.chunks?.length ?? 0
+    const liveRef = (session.transcripts ?? []).find((t) => t.mode === 'live')
+    if (!liveRef || chunkCount === 0) {
+      warn(label, `live transcript かチャンクが無い（chunks=${chunkCount}）`)
+      return
+    }
+    liveId = liveRef.id
+    const live = JSON.parse(readFile(path.join(sessionDir, 'transcripts', `${liveId}.json`)))
+    const covered = new Set(
+      (live.segments ?? []).map((s) => s.chunkNumber).filter((n) => typeof n === 'number')
+    )
+    for (let n = 1; n <= chunkCount; n++) if (!covered.has(n)) missingExpected++
+  } catch (error) {
+    warn(label, `事前計算に失敗: ${error.message}`)
+    return
+  }
+
+  // live transcript をセレクタで選ぶ（再文字起こし後は post-001 が選ばれている）
+  const selected = await element('.transcript-select', 'select', liveId, 8000).catch(() => null)
+  if (!selected) {
+    ng(`${label}の準備`, 'live transcript をセレクタで選べなかった')
+    return
+  }
+  await sleep(1500)
+
+  if (missingExpected === 0) {
+    ok(`${label}ボタン`, '欠けなしのため非表示（正しい）')
+    return
+  }
+
+  // 補完ボタンが欠落数つきで出るまで待つ
+  let button = false
+  for (let i = 0; i < 10; i++) {
+    const html = await domHtml()
+    if (html.includes('fill-chunks-button')) {
+      button = html.includes(`欠け ${missingExpected} チャンクを補完`)
+        ? 'count-ok'
+        : 'shown'
+      break
+    }
+    await sleep(1000)
+  }
+  if (!button) {
+    ng(`${label}ボタン`, `欠け ${missingExpected} 件あるのにボタンが表示されない`)
+    return
+  }
+  ok(`${label}ボタン`, button === 'count-ok' ? `欠け ${missingExpected} 件を表示` : '表示（件数不一致の可能性）')
+
+  const clicked = await element('.fill-chunks-button', 'click').catch(() => null)
+  if (!clicked) {
+    ng(`${label}の実行`, '補完ボタンをクリックできなかった')
+    return
+  }
+
+  // session-fill 完了をログで待つ（無音でも追加0で完了する）
+  const deadline = Date.now() + 180_000
+  let done = false
+  while (Date.now() < deadline) {
+    if ((await logs()).some((l) => l.includes('session-fill'))) {
+      done = true
+      break
+    }
+    await sleep(3000)
+  }
+  if (!done) {
+    ng(`${label}の実行`, 'session-fill が180秒以内に完了しなかった')
+    return
+  }
+  ok(`${label}の実行`, 'session-fill ジョブが完了した')
+
+  // transcript が壊れず seg-NNNN 採番が保たれているか
+  try {
+    const live = JSON.parse(readFile(path.join(sessionDir, 'transcripts', `${liveId}.json`)))
+    const idsOk = (live.segments ?? []).every((s, i) => s.id === `seg-${String(i).padStart(4, '0')}`)
+    if (live.status === 'completed' && idsOk) {
+      ok(`${label}成果物`, `live transcript は completed / ${live.segments.length}セグメント / 採番正常`)
+    } else {
+      ng(`${label}成果物`, `status=${live.status} / 採番正常=${idsOk}`)
+    }
+  } catch (error) {
+    ng(`${label}成果物`, `JSON として読めない: ${error.message}`)
+  }
+}
+
 /** DOM スナップショートの HTML を取得 */
 async function domHtml() {
   try {
@@ -1040,6 +1144,9 @@ for (let attempt = 1; attempt <= 5; attempt++) {
   // セッションの再文字起こし（削除前に実施）
   try {
     await checkSessionRetranscription(created, recordingsDir)
+    if (created.length > 0) {
+      await checkSessionFill(created[0])
+    }
   } catch (error) {
     ng('セッション再文字起こし', String(error.message ?? error))
   }

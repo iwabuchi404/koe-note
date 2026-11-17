@@ -16,10 +16,23 @@ export type TranscriptionJobStatus =
   | 'failed'
   | 'cancelled'
 
-/** 文字起こし対象。ファイルパス or v2 セッション（の音声ソース） */
+/** 文字起こし対象。ファイルパス or v2 セッション（の音声ソース / live transcript の欠けチャンク） */
 export type TranscriptionJobTarget =
   | { type: 'file'; filePath: string }
   | { type: 'session'; sessionId: string; sourceId?: string }
+  /**
+   * live transcript の欠けチャンクだけを文字起こしして既存 transcript に
+   * マージする（F2）。新しい post-*.json は作らず transcriptId を更新する。
+   */
+  | SessionFillJobTarget
+
+/** session-fill ジョブの対象（live transcript の欠けチャンク補完） */
+export interface SessionFillJobTarget {
+  type: 'session-fill'
+  sessionId: string
+  sourceId?: string
+  transcriptId: string
+}
 
 export interface TranscriptionJob {
   id: string

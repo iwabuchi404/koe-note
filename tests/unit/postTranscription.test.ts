@@ -18,8 +18,14 @@ import {
   appendSessionChunk,
   createSessionOnDisk,
   loadSession,
-  loadSessionTranscript
+  loadSessionTranscript,
+  saveSessionTranscript
 } from '@main/services/sessionStore'
+import {
+  appendTranscriptSegment,
+  createTranscript,
+  withTranscriptStatus
+} from '@shared/transcript'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
 import type { TranscriptionResult } from '@shared/types'
 
@@ -218,5 +224,154 @@ describe('createPostTranscriptionExecutor', () => {
     await expect(executor(makeJob({ engine: 'unknown-engine' }))).rejects.toThrow(
       '未対応の文字起こしエンジン'
     )
+  })
+})
+
+describe('session-fill: 欠けチャンクの補完', () => {
+  let rootDir: string
+
+  const seedLiveTranscript = (chunkNumbers: number[]) => {
+    let t = createTranscript({
+      id: 'live-001',
+      sessionId: SESSION_ID,
+      mode: 'live',
+      engine: 'faster-whisper',
+      model: 'small',
+      sourceId: 'microphone',
+      language: 'ja',
+      createdAt: '2026-11-15T13:42:00.000Z'
+    })
+    chunkNumbers.forEach((n) => {
+      t = appendTranscriptSegment(t, {
+        chunkNumber: n,
+        start: (n - 1) * 10,
+        end: (n - 1) * 10 + 5,
+        text: `live-${n}`
+      })
+    })
+    saveSessionTranscript(rootDir, SESSION_ID, withTranscriptStatus(t, 'completed'))
+  }
+
+  const fillJob = (overrides: Partial<TranscriptionJob> = {}): TranscriptionJob =>
+    makeJob({
+      target: { type: 'session-fill', sessionId: SESSION_ID, transcriptId: 'live-001' },
+      ...overrides
+    })
+
+  beforeEach(() => {
+    rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koenote-fill-'))
+    createSessionOnDisk(rootDir, {
+      id: SESSION_ID,
+      sources: [
+        {
+          id: 'microphone',
+          kind: 'microphone',
+          format: 'mp3',
+          encoding: { sampleRate: 48000, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 }
+        }
+      ]
+    })
+    // 3 チャンク: offset 0s / 10s / 20s
+    for (const [i, offset] of [0, 10, 20].entries()) {
+      appendSessionChunk(rootDir, {
+        sessionId: SESSION_ID,
+        sourceId: 'microphone',
+        data: new Uint8Array([i + 1, i + 2, i + 3]),
+        audioOffsetSeconds: offset,
+        durationSeconds: 10,
+        recordedAt: `2026-11-15T13:42:${String(offset).padStart(2, '0')}.000Z`
+      })
+    }
+    seedLiveTranscript([1, 3]) // チャンク2 が欠け
+  })
+
+  afterEach(() => {
+    fs.rmSync(rootDir, { recursive: true, force: true })
+  })
+
+  it('欠けたチャンクだけを文字起こしして既存 transcript にマージする', async () => {
+    const calls: string[] = []
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async (filePath) => {
+        calls.push(filePath)
+        return whisperResult('fill')
+      }
+    })
+
+    const output = await executor(fillJob())
+
+    expect(output.transcriptId).toBe('live-001')
+    // chunk_001（= 欠けの2番目チャンク）のみが対象
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('chunk_001')
+
+    const transcript = loadSessionTranscript(rootDir, SESSION_ID, 'live-001')
+    expect(transcript.status).toBe('completed')
+    expect(transcript.mode).toBe('live')
+    // live seg(0-5) + fill seg(10-11,11-12) + live seg(20-25) の計4件、時系列順
+    expect(transcript.segments.map((s) => s.text)).toEqual(['live-1', 'fill1', 'fill2', 'live-3'])
+    // 補完セグメントはチャンク offset=10 が足され chunkNumber=2 を持つ
+    expect(transcript.segments[1]).toMatchObject({ chunkNumber: 2, start: 10, end: 11 })
+    // seg-NNNN が採番し直されている
+    expect(transcript.segments.map((s) => s.id)).toEqual([
+      'seg-0000', 'seg-0001', 'seg-0002', 'seg-0003'
+    ])
+
+    // session.json の参照は新規に増えない（post-001 は作らない）
+    const session = loadSession(rootDir, SESSION_ID)
+    expect(session.transcripts.map((t) => t.id)).not.toContain('post-001')
+  })
+
+  it('欠けが無ければ何もしない', async () => {
+    // 全チャンク埋め直し
+    seedLiveTranscript([1, 2, 3])
+    const calls: string[] = []
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async (filePath) => {
+        calls.push(filePath)
+        return whisperResult('x')
+      }
+    })
+
+    const output = await executor(fillJob())
+    expect(output.transcriptId).toBe('live-001')
+    expect(calls).toHaveLength(0)
+    expect(loadSessionTranscript(rootDir, SESSION_ID, 'live-001').segments).toHaveLength(3)
+  })
+
+  it('途中失敗: 埋まった分だけ保存してから失敗を返す', async () => {
+    // チャンク2・3 が欠け（seedLiveTranscript([1]) に差し替え）
+    seedLiveTranscript([1])
+    let call = 0
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async () => {
+        call++
+        if (call === 2) throw new Error('decode error')
+        return whisperResult('fill')
+      }
+    })
+
+    await expect(executor(fillJob())).rejects.toThrow('decode error')
+
+    // チャンク2 分だけ補完されて保存されている（チャンク3 は次回リトライ可）
+    const transcript = loadSessionTranscript(rootDir, SESSION_ID, 'live-001')
+    expect(transcript.segments.map((s) => s.chunkNumber)).toEqual([1, 2, 2])
+  })
+
+  it('transcript が無ければエラー', async () => {
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async () => whisperResult('x')
+    })
+    await expect(
+      executor(
+        makeJob({
+          target: { type: 'session-fill', sessionId: SESSION_ID, transcriptId: 'live-999' }
+        })
+      )
+    ).rejects.toThrow('transcript が見つかりません')
   })
 })

@@ -47,6 +47,27 @@ export async function enqueueSessionTranscription(
   })
 }
 
+/**
+ * live transcript の欠けチャンク補完ジョブをキューへ登録する（F2）
+ *
+ * 新しい transcript は作らず、指定した transcript にセグメントをマージする。
+ */
+export async function enqueueSessionFill(
+  sessionId: string,
+  sourceId: string,
+  transcriptId: string,
+  language: string = 'ja',
+  model?: string,
+  engine?: string
+): Promise<TranscriptionJob> {
+  return window.electronAPI.transcriptionEnqueueJob({
+    target: { type: 'session-fill', sessionId, sourceId, transcriptId },
+    language,
+    model,
+    engine
+  })
+}
+
 /** ジョブが終端状態（completed/failed/cancelled）になるまで待つ */
 export function waitForJobCompletion(jobId: string): Promise<TranscriptionJob> {
   return new Promise((resolve, reject) => {

@@ -105,6 +105,48 @@ export function withTranscriptStatus(
   return { ...transcript, status }
 }
 
+/**
+ * live transcript で文字起こしが欠けているチャンク番号（1始まり）を返す
+ *
+ * `chunkCount` は対象ソースのチャンク総数（source.audio.chunks.length）。
+ * transcript の segments[].chunkNumber に現れない番号を昇順で返す。
+ * 無音等でセグメントが空のチャンクは常に「欠け」として残る
+ * （補完してもセグメントが増えないだけで害はない）。
+ */
+export function missingLiveChunkNumbers(
+  chunkCount: number,
+  segments: Array<Pick<TranscriptSegment, 'chunkNumber'>>
+): number[] {
+  const covered = new Set(
+    segments.map((s) => s.chunkNumber).filter((n): n is number => typeof n === 'number')
+  )
+  const missing: number[] = []
+  for (let n = 1; n <= chunkCount; n++) {
+    if (!covered.has(n)) missing.push(n)
+  }
+  return missing
+}
+
+/**
+ * transcript にセグメントをマージし、開始位置順に並べ替えて id を採番し直す
+ *
+ * 途中の欠けチャンクを後から埋める（session-fill）用途。
+ * appendTranscriptSegment は末尾採番のため、中挿しには使えない。
+ * `start` が同値の場合は新しいセグメントを後ろに置く。
+ */
+export function mergeTranscriptSegments(
+  transcript: TranscriptResult,
+  additions: Array<Omit<TranscriptSegment, 'id'>>
+): TranscriptResult {
+  const merged = [
+    ...transcript.segments.map((s) => ({ ...s })),
+    ...additions.map((s, i) => ({ ...s, id: `__new-${i}` }))
+  ]
+    .sort((a, b) => a.start - b.start)
+    .map((s, i) => ({ ...s, id: transcriptSegmentId(i) }))
+  return { ...transcript, segments: merged }
+}
+
 /** 手動修正フラグを立てる */
 export function markTranscriptEdited(transcript: TranscriptResult): TranscriptResult {
   return { ...transcript, edited: true }

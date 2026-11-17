@@ -8,8 +8,10 @@ import { useTabContext } from '@renderer/features/tabs/TabContext'
 import { TabStatus, PlayerTabData } from '@renderer/features/tabs/TabTypes'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import { TextDisplayViewer, TranscriptionAdapter, MetadataParser } from '@renderer/shared/components/TextDisplay'
-import { transcribeFileAndWait, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
-import type { SessionTranscriptRef } from '@shared/session'
+import { transcribeFileAndWait, enqueueSessionTranscription, enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
+import type { SessionSource, SessionTranscriptRef } from '@shared/session'
+import { missingLiveChunkNumbers, parseTranscript } from '@shared/transcript'
+import type { TranscriptResult } from '@shared/transcript'
 import {
   TRANSCRIPTION_ENGINES,
   SPEECH_CPP_MODELS,
@@ -57,8 +59,12 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ tabId, data }) => {
   // セッション用: 複数 transcript 管理・再文字起こし
   const sessionId = data?.sessionId
   const [sessionTranscripts, setSessionTranscripts] = useState<SessionTranscriptRef[]>([])
+  const [sessionSources, setSessionSources] = useState<SessionSource[]>([])
   const [selectedTranscriptId, setSelectedTranscriptId] = useState('')
+  const [selectedTranscript, setSelectedTranscript] = useState<TranscriptResult | null>(null)
+  const [missingChunkCount, setMissingChunkCount] = useState(0)
   const [retranscribeJobStatus, setRetranscribeJobStatus] = useState<string | null>(null)
+  const [fillJobStatus, setFillJobStatus] = useState<string | null>(null)
   // post 文字起こしのエンジン/モデル選択（speech.cpp は serve するモデルを選ぶ）
   const [postEngine, setPostEngine] = useState<string>(TRANSCRIPTION_ENGINES.FASTER_WHISPER)
   const [speechCppModel, setSpeechCppModel] = useState<string>(DEFAULT_SPEECH_CPP_MODEL)
@@ -361,6 +367,7 @@ if (!serverStatus.isRunning) {
     window.electronAPI.sessionLoad(sessionId)
       .then((session) => {
         setSessionTranscripts(session.transcripts)
+        setSessionSources(session.sources)
         const current =
           session.transcripts.find((t) => transcriptionPath.endsWith(`${t.id}.json`)) ??
           session.transcripts.find((t) => t.status === 'completed') ??
@@ -380,6 +387,11 @@ if (!serverStatus.isRunning) {
       const fileContent = await window.electronAPI.readFile(relPath)
       const contentText = new TextDecoder().decode(fileContent)
       setTranscriptionText(contentText)
+      try {
+        setSelectedTranscript(parseTranscript(contentText))
+      } catch {
+        setSelectedTranscript(null)
+      }
       const parsed = MetadataParser.parseTranscriptionFile(contentText, relPath)
       setTranscriptionResult(
         parsed.segments.length > 0
@@ -413,6 +425,56 @@ if (!serverStatus.isRunning) {
       })
     return () => { cancelled = true }
   }, [postEngine, speechCppModel])
+
+  // 選択中の live transcript で欠けているチャンク数を計算する
+  useEffect(() => {
+    if (!selectedTranscript || selectedTranscript.mode !== 'live') {
+      setMissingChunkCount(0)
+      return
+    }
+    const source = sessionSources.find((s) => s.id === selectedTranscript.sourceId)
+    setMissingChunkCount(
+      source ? missingLiveChunkNumbers(source.audio.chunks.length, selectedTranscript.segments).length : 0
+    )
+  }, [selectedTranscript, sessionSources])
+
+  // 欠けチャンクの補完（F2。session-fill ジョブで既存 transcript にマージ）
+  const handleFillMissing = useCallback(async () => {
+    if (!sessionId || !selectedTranscript) return
+    setError(null)
+    try {
+      setFillJobStatus('queued')
+      const job = await enqueueSessionFill(
+        sessionId,
+        selectedTranscript.sourceId,
+        selectedTranscript.id,
+        'ja',
+        postEngine === 'speech.cpp' ? speechCppModel : undefined,
+        postEngine
+      )
+      setFillJobStatus(job.status)
+      const unsubscribe = window.electronAPI.onTranscriptionJobUpdate(async (updated) => {
+        if (updated.id !== job.id) return
+        setFillJobStatus(updated.status)
+        if (updated.status === 'completed') {
+          unsubscribe()
+          const refreshed = await window.electronAPI.sessionLoad(sessionId)
+          setSessionTranscripts(refreshed.transcripts)
+          setSessionSources(refreshed.sources)
+          await loadSessionTranscript(selectedTranscript.id)
+          setFillJobStatus(null)
+        } else if (updated.status === 'failed' || updated.status === 'cancelled') {
+          unsubscribe()
+          setError(`チャンク補完${updated.status === 'cancelled' ? 'がキャンセル' : 'に失敗'}しました${updated.error ? `: ${updated.error}` : ''}`)
+          setFillJobStatus(null)
+        }
+      })
+    } catch (e) {
+      logger.error('チャンク補完エラー', e instanceof Error ? e : new Error(String(e)))
+      setError('チャンク補完の開始に失敗しました')
+      setFillJobStatus(null)
+    }
+  }, [sessionId, selectedTranscript, loadSessionTranscript, postEngine, speechCppModel])
 
   // セッションの再文字起こし（post キュー経由。完了したら新 transcript を自動選択）
   const handleRetranscribe = useCallback(async () => {
@@ -725,6 +787,17 @@ if (!serverStatus.isRunning) {
                 >
                   {retranscribeJobStatus ? `文字起こし中（${retranscribeJobStatus}）…` : '再文字起こし'}
                 </button>
+                {missingChunkCount > 0 && (
+                  <button
+                    className="fill-chunks-button"
+                    data-testid="fill-chunks-button"
+                    onClick={handleFillMissing}
+                    disabled={fillJobStatus !== null || retranscribeJobStatus !== null || isTranscribing}
+                    title="ライブ文字起こしで欠けたチャンクだけを文字起こしして補完します"
+                  >
+                    {fillJobStatus ? `補完中（${fillJobStatus}）…` : `欠け ${missingChunkCount} チャンクを補完`}
+                  </button>
+                )}
               </div>
             )}
 
