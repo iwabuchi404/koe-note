@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom'
 import { installElectronAPI } from './mocks/electronAPI'
 
+// node 環境のテスト（tests/integration/ 等、main サービスを直接使うもの）は
+// DOM モックが無い前提で動くため、window が無ければ DOM 系モックをスキップする
+if (typeof window !== 'undefined') {
 // モック: Electron APIs（ElectronAPI 型に追従するため mocks/electronAPI.ts に定義）
 installElectronAPI()
 
@@ -93,6 +96,7 @@ Object.defineProperty(navigator, 'mediaDevices', {
   },
   writable: true
 })
+}
 
 // モック: process.env (Node.js環境用)
 if (typeof process !== 'undefined') {

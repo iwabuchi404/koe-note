@@ -1,0 +1,61 @@
+{
+  "comment": "TTS 音声化用テキスト一式。生成した音声は tests/fixtures/tts-audio/<id>.mp3 に置く",
+  "cases": [
+    {
+      "id": "01-daily",
+      "title": "日常文（平易・ひらがな中心）",
+      "category": "baseline",
+      "expectedCER": "<= 0.15",
+      "note": "閾値は現行エンジンの実測ベースライン+余裕"
+    },
+    {
+      "id": "02-news",
+      "title": "硬い文体（漢字多め・ニュース風）",
+      "category": "baseline",
+      "expectedCER": "<= 0.10",
+      "note": "閾値は現行エンジンの実測ベースライン+余裕"
+    },
+    {
+      "id": "03-numbers",
+      "title": "数字・日付・時刻・金額（正規化の検証用）",
+      "category": "normalization",
+      "expectedCER": "<= 0.10",
+      "note": "ASR が漢数字で出力しても正規化後に一致するかを見る"
+    },
+    {
+      "id": "04-technical",
+      "title": "技術用語・英単語混じり",
+      "category": "vocabulary",
+      "expectedCER": "<= 0.15",
+      "note": "ASCII/カタカナどちらの書き起こしも正しいため .alt1.txt を併記（min CER を採用）"
+    },
+    {
+      "id": "05-english-mixed",
+      "title": "英単語が散りばめられた文",
+      "category": "vocabulary",
+      "expectedCER": "<= 0.10",
+      "note": "英語部分はカタカナ化されて出ることがある 閾値は現行エンジンの実測ベースライン+余裕"
+    },
+    {
+      "id": "06-long",
+      "title": "長文・複数文（句読点・文分割）",
+      "category": "baseline",
+      "expectedCER": "<= 0.10",
+      "note": "閾値は現行エンジンの実測ベースライン+余裕"
+    },
+    {
+      "id": "07-homophone",
+      "title": "同音異義語（はし/橋/箸、びよういん/びょういん、こうしゃ）",
+      "category": "stress",
+      "expectedCER": "<= 0.30",
+      "note": "漢字変換の限界ケース。高誤りは想定内だがエンジン間比較に使える"
+    },
+    {
+      "id": "08-colloquial",
+      "title": "口語・フィラー（えっと/うーん/まあ）",
+      "category": "stress",
+      "expectedCER": "<= 0.20",
+      "note": "フィラーは ASR が落とす仕様のものがあるため誤差として扱う 閾値は現行エンジンの実測ベースライン+余裕"
+    }
+  ]
+}

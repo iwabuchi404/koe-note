@@ -136,12 +136,17 @@ export function createSpeechCppTranscriber(
     }
 
     const json = (await res.json()) as SpeechCppVerboseResponse
-    const segments: TranscriptionSegment[] = (json.segments ?? []).map((s) => ({
+    let segments: TranscriptionSegment[] = (json.segments ?? []).map((s) => ({
       start: s.start,
       end: s.end,
       text: s.text,
       ...(s.words ? { words: s.words.map((w) => ({ start: w.start, end: w.end, word: w.word })) } : {})
     }))
+    // qwen3-asr 系は verbose_json でも segments を返さず text のみ。
+    // その場合は duration 全体を1セグメントとして採用する
+    if (segments.length === 0 && typeof json.text === 'string' && json.text.length > 0) {
+      segments = [{ start: 0, end: json.duration ?? 0, text: json.text }]
+    }
 
     log(
       `speech.cpp: ${path.basename(filePath)} → ${segments.length}セグメント` +

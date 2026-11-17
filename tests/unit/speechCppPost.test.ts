@@ -74,6 +74,32 @@ describe('createSpeechCppTranscriber', () => {
     expect(result.segment_count).toBe(2)
   })
 
+  it('segments のない応答（qwen3-asr 系）は text を1セグメントとして採用する', async () => {
+    // qwen3-asr は verbose_json でも { task, language, duration, text } のみ返す
+    const qwenJson = {
+      task: 'transcribe',
+      language: 'ja',
+      duration: 9.24,
+      text: '今日はいい天気ですね。'
+    }
+    const fetchFn = vi.fn(async () => okResponse(qwenJson)) as unknown as typeof fetch
+    const result = await makeTranscriber(fetchFn)(wavPath(dir), 'ja')
+
+    expect(result.segments).toEqual([{ start: 0, end: 9.24, text: '今日はいい天気ですね。' }])
+    expect(result.segment_count).toBe(1)
+    expect(result.duration).toBe(9.24)
+  })
+
+  it('segments も text も無い応答は空のまま返す', async () => {
+    const fetchFn = vi.fn(async () =>
+      okResponse({ task: 'transcribe', language: 'ja', duration: 0 })
+    ) as unknown as typeof fetch
+    const result = await makeTranscriber(fetchFn)(wavPath(dir), 'ja')
+
+    expect(result.segments).toEqual([])
+    expect(result.segment_count).toBe(0)
+  })
+
   it('サーバー ensure にモデル名を渡し、multipart に file/language を載せる（model は省略 — 内部名とずれるため）', async () => {
     const fetchFn = vi.fn(async () => okResponse(verboseJson)) as unknown as typeof fetch
     await makeTranscriber(fetchFn)(wavPath(dir), 'ja')

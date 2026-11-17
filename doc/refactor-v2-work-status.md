@@ -684,6 +684,61 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - Playwright E2E（tests/e2e/）は旧 UI 前提で陳腐化。
   KamoX E2E が実カバレッジのため CI 対象外とした
 
+### TTS フィクスチャによる文字起こし精度検証（実施）
+
+- edge-tts（無料・神経音声・ja-JP-NanamiNeural）で8種の
+  テキストを音声化 → `tests/fixtures/tts-audio/*.mp3`
+  （日常文/ニュース/数字/技術語彙/英語混じり/長文/
+  同音異義語/口語フィラー、合計 ~700KB・コミット済み）
+- `tests/helpers/asrText.ts`: CER 用正規化（漢数字→算用数字、
+  NFKC、句読点/記号/空白除去、小文字化）+ Levenshtein
+- `tests/integration/ttsAccuracy.test.ts`（node 環境）:
+  main サービスを直接使い TTS_ENGINES でエンジン切替。
+  サーバー未起動/バイナリ無しは自動 skip。
+  `npm test` に混ざるが環境が無ければ全 skip で無害
+- 代替正解: `<id>.alt<N>.txt` で表記揺れを許容
+  （04-technical の ASCII/カタカナ）、min CER 採用
+
+**精度実測（edge-tts 音声、正規化後 CER）**:
+
+| ケース | kotoba-whisper(small) | parakeet-0.6b | qwen3-asr-0.6b |
+|---|---|---|---|
+| 01-daily | 11.6% | 0.0% | 0.0% |
+| 02-news | 3.1% | 0.0% | 0.0% |
+| 03-numbers | 1.5% | 0.0% | 0.0% |
+| 04-technical | 1.2% | 3.5% | 1.1% |
+| 05-english-mixed | 0.0% | 0.0% | 0.0% |
+| 06-long | 4.0% | 0.0% | 0.0% |
+| 07-homophone | 6.0% | 0.0% | 9.0% |
+| 08-colloquial | 1.3% | 6.3% | 2.5% |
+| 平均 | 3.5% | 1.2% | 1.6% |
+
+→ speech.cpp 系は TTS 音声では kotoba-whisper-small を明確に上回る。
+parakeet が最良（同音異義語も0%）。閾値は現行ベースライン
++余裕で manifest.json に定義（回帰検出用）
+
+**検証で見つかった実バグ（修正済み）**:
+
+- **qwen3-asr が空 transcript を返す** — qwen3 の verbose_json 応答は
+  `{task, language, duration, text}` のみで `segments` 配列が無い。
+  `speechCppPost` が segments のみ読むため全件空に。
+  → segments 無し＆text 有りなら text を1セグメント
+  （start=0, end=duration）として採用するフォールバック追加。
+  前回のパッケージ検証は status=completed までしか見ていなかった
+- jsdom 環境では `new Blob([Buffer])` が文字列化して multipart が
+  壊れ speech.cpp が Bad Request → integration テストは
+  `// @vitest-environment node` で node 環境に
+- tests/setup.ts: window が無い環境では DOM モックをスキップ
+
+**実行方法**:
+
+```
+# whisper サーバー稼働中に（アプリ or KamoX 起動）
+npx vitest run tests/integration/ttsAccuracy.test.ts
+TTS_ENGINES=faster-whisper,speech.cpp:parakeet-tdt_ctc-0.6b-ja,speech.cpp:qwen3-asr-0.6b \
+  npx vitest run tests/integration/ttsAccuracy.test.ts
+```
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

@@ -128,3 +128,6 @@ doc/testfile.txt
 # speech.cpp バイナリ（npm run fetch:speech-bin で取得）
 speech-bin/*
 !speech-bin/README.md
+
+# TTS 精度検証レポート（実行のたびに生成）
+tests/fixtures/tts-audio/results-*.json
