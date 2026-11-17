@@ -634,6 +634,35 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - 実機検証: **KamoX E2E 62 pass / 0 fail** — mp3 セッションで
   speech.cpp post が post-002.json（4セグメント）を生成
 
+### speech.cpp: 配布同梱 + モデル切替（実施）
+
+- **同梱**: `speech-bin/`（gitignore + README + `npm run fetch:speech-bin`
+  で GitHub Releases から取得）。`speech.exe` 単体で動作確認済み
+  （speech.dll は C API 向けで不要）。electron-builder の
+  extraResources で `resources/speech-bin/` に同梱
+- **バイナリ解決順**: env → `resourcesPath/speech-bin`（パッケージ）→
+  `projectRoot/speech-bin`（開発）→ PATH
+- **実機で発見・修正した重大バグ（ポート競合の誤認）**:
+  固定ポート 8780 で起動していたため、別インスタンスのサーバーが
+  残っていると health() がそちらに ok をもらい「準備完了」→
+  他者のサーバーに POST → model_not_found や誤モデル採用が発生
+  - 修正: 自分のサーバーは `--port 0`（OS 空きポート）で起動し、
+    `Ready at http://127.0.0.1:<port>` 行から実ポートを取得。
+    POST 先は `getBaseUrl()` 経由で起動後に取る
+  - 外部サーバー採用はバイナリ無し時のみ + `/v1/models` で
+    serve 中モデルを検証（別モデルなら明示エラー）
+- **model フィールド問題**: POST の `model` はカタログ名でなく
+  内部名を要求する（qwen3-asr-0.6b → Qwen3-ASR-0.6B）。
+  serve は recognition 1モデルのみなので **model を省略**する方式に変更
+- **検証**: typecheck clean / **434 tests**（+4: Ready行ポート・
+  動的 URL・外部サーバー3パターン）
+- **実機検証（electron-builder --dir パッケージ + CDP）**:
+  外部 parakeet サーバーが 8780 に残った状態で、パッケージ版が
+  自ポート 58296/58303 で parakeet→qwen3 切替 post を両方 completed。
+  qwen3-asr-0.6b（842MB）の pull も実機確認
+- ついでに修正: tsconfig.test.json の残存エラー9件
+  （pid readonly・spawnFn 型・TranscriptionResult 形）
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

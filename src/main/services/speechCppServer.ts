@@ -8,8 +8,17 @@
  *
  * バイナリ解決順:
  *   1. SPEECH_CPP_PATH 環境変数
- *   2. <projectRoot>/speech-bin/speech.exe（開発同梱）
- *   3. PATH 上の `speech`
+ *   2. <process.resourcesPath>/speech-bin/speech.exe（パッケージ同梱）
+ *   3. <projectRoot>/speech-bin/speech.exe（開発同梱）
+ *   4. PATH 上の `speech`
+ *
+ * 起動方式: 自分のサーバーは `--port 0`（OS の空きポート）で立てる。
+ * 固定ポートだと別インスタンス・外部 `speech serve` との競合で、
+ * 他者のサーバーを自分のものと誤認する障害が実際に起きたため。
+ * 実ポートは起動ログの `Ready at http://127.0.0.1:<port>` 行から取得する。
+ *
+ * バイナリが無い場合だけ、既定ポートの外部サーバーを採用する
+ * （その場合は GET /v1/models で serve 中のモデルを検証する）。
  *
  * 注意（spike 実測）:
  *   - listen はモデルロード完了後 → /health が ok なら推論可能
@@ -59,6 +68,16 @@ export function defaultResolveSpeechCppBinary(projectRoot: string): string | nul
     }
   }
 
+  // パッケージ版: extraResources で resources/speech-bin/ に同梱される
+  // （process.resourcesPath は Electron 実行時のみ存在する）
+  const resourcesPath = process.resourcesPath
+  if (typeof resourcesPath === 'string' && resourcesPath.length > 0) {
+    const packaged = path.join(resourcesPath, 'speech-bin', exeName)
+    if (fs.existsSync(packaged)) {
+      return packaged
+    }
+  }
+
   const bundled = path.join(projectRoot, 'speech-bin', exeName)
   if (fs.existsSync(bundled)) {
     return bundled
@@ -72,11 +91,23 @@ export function defaultResolveSpeechCppBinary(projectRoot: string): string | nul
   return null
 }
 
+/** `speech serve` が listen 開始時に出す行: `Ready at http://127.0.0.1:8780/` */
+const READY_LINE = /Ready at (https?:\/\/[^\s/]+(?::\d+)?)/
+
+/** GET /v1/models の OpenAI 形式応答 */
+interface SpeechCppModelsResponse {
+  data?: Array<{ id?: string }>
+}
+
 export class SpeechCppServerService {
   private process: ChildProcess | null = null
   private currentModel: string | null = null
   private isStarting = false
   private isQuitting = false
+  /** 稼働中/採用中サーバーの URL（transcriber が POST 先に使う） */
+  private baseUrl: string | null = null
+  /** spawn した子プロセスが `Ready at` で知らせた URL */
+  private boundUrl: string | null = null
 
   private readonly log: (message: string) => void
   private readonly resolveBinary: () => string | null
@@ -116,22 +147,30 @@ export class SpeechCppServerService {
 
   getStatus(): { running: boolean; model: string | null; pid?: number } {
     return {
-      running: this.process !== null,
+      running: this.process !== null || this.baseUrl !== null,
       model: this.currentModel,
       pid: this.process?.pid
     }
+  }
+
+  /** 稼働中/採用中サーバーの URL。ensureRunning 後は必ず非 null */
+  getBaseUrl(): string | null {
+    return this.baseUrl
   }
 
   /**
    * 指定モデルのサーバーが使える状態にする
    *
    * 既に同一モデルで起動中なら何もしない。別モデルなら再起動する
-   * （`speech serve` は1プロセス1モデルのため）。
-   * ポートが外部プロセスに使われている場合はそれを採用する
-   * （外部サーバーのモデルはこちらでは制御しない）。
+   * （`speech serve` は1プロセス1 recognition モデルのため）。
+   * バイナリがある限り自分のサーバーを `--port 0` で立てるので、
+   * 固定ポートの外部サーバーとは衝突しない。
+   * バイナリが無い場合だけ既定ポートの外部サーバーを採用するが、
+   * その場合は serve 中モデルを /v1/models で検証する
+   * （別モデルを serve 中なら誤って使わないようエラーにする）。
    */
   async ensureRunning(model: string): Promise<void> {
-    if (this.process && this.currentModel === model) {
+    if (this.currentModel === model && (this.process || this.baseUrl)) {
       return
     }
     if (this.isStarting) {
@@ -143,43 +182,43 @@ export class SpeechCppServerService {
     }
 
     const binary = this.resolveBinary()
-    if (!binary && !(await this.isPortInUse(SPEECH_CPP_PORT))) {
-      throw new Error(
-        'speech.cpp バイナリが見つかりません（SPEECH_CPP_PATH 環境変数か speech-bin/ への配置が必要です）'
-      )
-    }
-
-    // 外部サーバー（ポート占有・自分の子プロセスでない）を採用
-    if (!binary && (await this.isPortInUse(SPEECH_CPP_PORT))) {
-      this.log(`speech.cpp: ポート${SPEECH_CPP_PORT}の外部サーバーを使用します`)
-      this.currentModel = model
+    if (!binary) {
+      await this.adoptExternalServer(model)
       return
     }
 
     this.isStarting = true
     try {
-      const args = ['serve', model, '--port', String(SPEECH_CPP_PORT), '--host', '127.0.0.1']
+      // --port 0: OS の空きポートで起動。固定ポートだと別インスタンスや
+      // 外部サーバーと競合し、他者のサーバーを自分のものと誤認する
+      const args = ['serve', model, '--port', '0', '--host', '127.0.0.1']
       this.log(`speech.cpp: ${binary} ${args.join(' ')}`)
 
-      this.process = this.spawnFn(binary as string, args, {
+      this.boundUrl = null
+      this.process = this.spawnFn(binary, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true
       })
       this.currentModel = model
 
-      this.process.stdout?.on('data', (data) => {
+      const onData = (data: Buffer) => {
         const out = data.toString().trim()
-        if (out) this.log(`[speech.cpp] ${out}`)
-      })
-      this.process.stderr?.on('data', (data) => {
-        const out = data.toString().trim()
+        if (!out) return
         // stderr はロード進行ログの出力先（speech.cpp の仕様）。エラーとは限らない
-        if (out) this.log(`[speech.cpp] ${out}`)
-      })
+        this.log(`[speech.cpp] ${out}`)
+        const ready = out.match(READY_LINE)
+        if (ready) {
+          this.boundUrl = ready[1].replace(/\/$/, '')
+        }
+      }
+      this.process.stdout?.on('data', onData)
+      this.process.stderr?.on('data', onData)
       this.process.on('exit', (code) => {
         this.log(`speech.cpp: プロセス終了 code=${code}`)
         this.process = null
         this.currentModel = null
+        this.baseUrl = null
+        this.boundUrl = null
       })
       let spawnError: string | null = null
       this.process.on('error', (error) => {
@@ -189,8 +228,8 @@ export class SpeechCppServerService {
         this.currentModel = null
       })
 
-      const ready = await this.waitForReady()
-      if (!ready) {
+      const readyUrl = await this.waitForReady()
+      if (!readyUrl) {
         this.process = null
         this.currentModel = null
         // spawn 失敗・即死はタイムアウトと区別して診断しやすくする
@@ -200,16 +239,52 @@ export class SpeechCppServerService {
             : 'speech.cpp サーバーの起動がタイムアウトしました'
         )
       }
-      this.log(`speech.cpp: 準備完了（model=${model}）`)
+      this.baseUrl = readyUrl
+      this.log(`speech.cpp: 準備完了（model=${model} ${readyUrl}）`)
     } finally {
       this.isStarting = false
     }
   }
 
+  /**
+   * バイナリ無し環境でのフォールバック: 既定ポートの外部サーバーを採用する
+   *
+   * serve 中のモデルが要求と一致する場合のみ使う。別モデルを serve 中の
+   * 外部プロセスはこちらから再起動できないため、明示的に失敗させる。
+   */
+  private async adoptExternalServer(model: string): Promise<void> {
+    const url = `http://127.0.0.1:${SPEECH_CPP_PORT}`
+    if (!(await this.isPortInUse(SPEECH_CPP_PORT))) {
+      throw new Error(
+        'speech.cpp バイナリが見つかりません（SPEECH_CPP_PATH 環境変数か speech-bin/ への配置が必要です）'
+      )
+    }
+    const served = await this.servedModels(url)
+    if (served === null) {
+      throw new Error(
+        `ポート${SPEECH_CPP_PORT}は speech.cpp 以外のプロセスに占有されています`
+      )
+    }
+    if (!served.includes(model)) {
+      throw new Error(
+        `外部の speech.cpp サーバーは ${served.join(', ')} を提供中です` +
+          `（${model} を使うにはそのサーバーを停止するか、バイナリを配置してください）`
+      )
+    }
+    this.log(`speech.cpp: ポート${SPEECH_CPP_PORT}の外部サーバーを使用します（model=${model}）`)
+    this.baseUrl = url
+    this.currentModel = model
+  }
+
   /** サーバー停止（Windows は taskkill /F が確実 — SIGTERM では落ちない実測あり） */
   async stop(): Promise<void> {
     const child = this.process
-    if (!child) return
+    this.baseUrl = null
+    this.currentModel = null
+    if (!child) {
+      this.boundUrl = null
+      return
+    }
 
     const pid = child.pid
     this.log(`speech.cpp: 停止中 (pid=${pid})`)
@@ -228,34 +303,55 @@ export class SpeechCppServerService {
     })
 
     this.process = null
-    this.currentModel = null
+    this.boundUrl = null
   }
 
-  /** GET /health が {"status":"ok"} を返すまで待つ（listen=モデルロード完了後） */
-  private async waitForReady(): Promise<boolean> {
+  /**
+   * 子プロセスの `Ready at` 行 → /health ok まで待つ
+   *
+   * `Ready at` 行は listen 開始（=モデルロード完了）の合図で、
+   * ここで実ポートが分かる。行が来るまで health ポーリングはしない
+   * （ポート未確定なので打てない）。
+   */
+  private async waitForReady(): Promise<string | null> {
     const startedAt = Date.now()
     for (let attempt = 0; attempt < this.readyMaxAttempts; attempt++) {
-      if (!this.process) return false
-      if (await this.health()) {
+      if (!this.process) return null
+      if (this.boundUrl && (await this.health(this.boundUrl))) {
         this.log(`speech.cpp: health ok (${((Date.now() - startedAt) / 1000).toFixed(1)}秒)`)
-        return true
+        return this.boundUrl
       }
       if ((attempt + 1) % 30 === 0) {
         this.log(`speech.cpp: 起動待機中 ${((attempt + 1) * this.readyIntervalMs) / 1000}秒（モデルロード中）`)
       }
       await new Promise((resolve) => setTimeout(resolve, this.readyIntervalMs))
     }
-    return false
+    return null
   }
 
-  private async health(): Promise<boolean> {
+  private async health(baseUrl: string): Promise<boolean> {
     try {
-      const res = await this.fetchFn(`http://127.0.0.1:${SPEECH_CPP_PORT}/health`)
+      const res = await this.fetchFn(`${baseUrl}/health`)
       if (!res.ok) return false
       const json = (await res.json()) as { status?: string }
       return json.status === 'ok'
     } catch {
       return false
+    }
+  }
+
+  /** 外部サーバーの GET /v1/models。speech.cpp でなければ null */
+  private async servedModels(baseUrl: string): Promise<string[] | null> {
+    try {
+      const res = await this.fetchFn(`${baseUrl}/v1/models`)
+      if (!res.ok) return null
+      const json = (await res.json()) as SpeechCppModelsResponse
+      if (!Array.isArray(json.data)) return null
+      return json.data
+        .map((entry) => entry.id)
+        .filter((id): id is string => typeof id === 'string')
+    } catch {
+      return null
     }
   }
 

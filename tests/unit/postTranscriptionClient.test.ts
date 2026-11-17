@@ -17,6 +17,16 @@ import {
   type ElectronAPIMock
 } from '../mocks/electronAPI'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
+import type { TranscriptionResult } from '@shared/types'
+
+const makeResult = (overrides: Partial<TranscriptionResult> = {}): TranscriptionResult => ({
+  language: 'ja',
+  duration: 1,
+  segments: [],
+  created_at: 0,
+  segment_count: 0,
+  ...overrides
+})
 
 let api: ElectronAPIMock
 
@@ -40,7 +50,7 @@ beforeEach(() => {
 
 describe('transcribeFileAndWait', () => {
   it('completed ジョブの result を返す', async () => {
-    const result = { text: 'テスト音声', segments: [] }
+    const result = makeResult()
     const promise = transcribeFileAndWait('/mock/recording.mp3', 'ja')
     await flush()
 
@@ -54,11 +64,11 @@ describe('transcribeFileAndWait', () => {
   })
 
   it('他ジョブの更新は無視する', async () => {
-    const result = { text: 'ok' }
+    const result = makeResult()
     const promise = transcribeFileAndWait('/mock/recording.mp3')
     await flush()
 
-    api.emit('transcription:jobUpdate', makeJob({ id: 'job-other', status: 'completed', result: { text: '別' } }))
+    api.emit('transcription:jobUpdate', makeJob({ id: 'job-other', status: 'completed', result: makeResult() }))
     api.emit('transcription:jobUpdate', makeJob({ id: 'job-20261115_134200_x4f2', status: 'completed', result }))
 
     await expect(promise).resolves.toEqual(result)

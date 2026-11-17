@@ -27,7 +27,8 @@
     "test:coverage": "vitest run --coverage",
     "verify": "npm run typecheck && npm test",
     "verify:models": "vitest run tests/unit/modelCatalog.test.ts",
-    "e2e:kamox": "node scripts/kamox-e2e.mjs"
+    "e2e:kamox": "node scripts/kamox-e2e.mjs",
+    "fetch:speech-bin": "node scripts/fetch-speech-bin.mjs"
   },
   "keywords": [
     "electron",
@@ -109,6 +110,13 @@
       {
         "from": "whisper-server/dist/whisper-server.exe",
         "to": "whisper-server/dist/whisper-server.exe"
+      },
+      {
+        "from": "speech-bin",
+        "to": "speech-bin",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "mac": {

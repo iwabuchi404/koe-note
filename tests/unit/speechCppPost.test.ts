@@ -56,7 +56,7 @@ describe('createSpeechCppTranscriber', () => {
 
   const makeTranscriber = (fetchFn: typeof fetch) =>
     createSpeechCppTranscriber({
-      server: { ensureRunning },
+      server: { ensureRunning, getBaseUrl: () => 'http://127.0.0.1:8780' },
       fetchFn,
       log: () => {}
     })('parakeet-tdt_ctc-0.6b-ja')
@@ -74,7 +74,7 @@ describe('createSpeechCppTranscriber', () => {
     expect(result.segment_count).toBe(2)
   })
 
-  it('サーバー ensure にモデル名を渡し、multipart に file/model/language を載せる', async () => {
+  it('サーバー ensure にモデル名を渡し、multipart に file/language を載せる（model は省略 — 内部名とずれるため）', async () => {
     const fetchFn = vi.fn(async () => okResponse(verboseJson)) as unknown as typeof fetch
     await makeTranscriber(fetchFn)(wavPath(dir), 'ja')
 
@@ -86,7 +86,7 @@ describe('createSpeechCppTranscriber', () => {
     expect(url).toContain('/v1/audio/transcriptions')
     expect(init.method).toBe('POST')
     const form = init.body as FormData
-    expect(form.get('model')).toBe('parakeet-tdt_ctc-0.6b-ja')
+    expect(form.get('model')).toBeNull()
     expect(form.get('language')).toBe('ja')
     expect(form.get('response_format')).toBe('verbose_json')
     expect(form.get('file')).toBeTruthy()
@@ -100,7 +100,7 @@ describe('createSpeechCppTranscriber', () => {
     const fetchFn = vi.fn(async () => okResponse(verboseJson)) as unknown as typeof fetch
 
     const transcribe = createSpeechCppTranscriber({
-      server: { ensureRunning },
+      server: { ensureRunning, getBaseUrl: () => 'http://127.0.0.1:8780' },
       fetchFn,
       convertToWav,
       log: () => {}
@@ -125,7 +125,7 @@ describe('createSpeechCppTranscriber', () => {
     const fetchFn = vi.fn(async () => okResponse({})) as unknown as typeof fetch
 
     const transcribe = createSpeechCppTranscriber({
-      server: { ensureRunning },
+      server: { ensureRunning, getBaseUrl: () => 'http://127.0.0.1:8780' },
       fetchFn,
       convertToWav: async () => {
         throw new Error('decode failed')

@@ -15,7 +15,6 @@
 import fs from 'fs'
 import path from 'path'
 import type { TranscriptionResult, TranscriptionSegment } from '@shared/types'
-import { SPEECH_CPP_PORT } from '@shared/speechCpp'
 import { AppError } from '../../core/errors'
 import { writeLog } from '../appLog'
 import { mp3FileToWav16k } from '../audioConvert'
@@ -43,8 +42,8 @@ interface SpeechCppErrorResponse {
 
 export interface SpeechCppTranscriberDeps {
   /** `speech serve` プロセス管理。モデルは transcribeFile 呼出時に ensure */
-  server: Pick<SpeechCppServerService, 'ensureRunning'>
-  /** 既定 http://127.0.0.1:8780 */
+  server: Pick<SpeechCppServerService, 'ensureRunning' | 'getBaseUrl'>
+  /** POST 先の固定 URL（テスト用。未指定時は server.getBaseUrl()） */
   baseUrl?: string
   /** テスト注入用 */
   fetchFn?: typeof fetch
@@ -65,7 +64,6 @@ const REQUEST_TIMEOUT_MS = 120_000
 export function createSpeechCppTranscriber(
   deps: SpeechCppTranscriberDeps
 ): (model: string) => (filePath: string, language: string) => Promise<TranscriptionResult> {
-  const baseUrl = deps.baseUrl ?? `http://127.0.0.1:${SPEECH_CPP_PORT}`
   const fetchFn = deps.fetchFn ?? fetch
   const log = deps.log ?? writeLog
 
@@ -94,9 +92,21 @@ export function createSpeechCppTranscriber(
 
     await deps.server.ensureRunning(model)
 
+    // サーバーは --port 0 で動的ポート起動するため、POST 先は起動後に取る
+    const baseUrl = deps.baseUrl ?? deps.server.getBaseUrl()
+    if (!baseUrl) {
+      throw new AppError(
+        'SERVER_UNAVAILABLE',
+        'speech.cpp サーバーの接続先が取得できません（起動直後に停止した可能性）'
+      )
+    }
+
     const form = new FormData()
     form.append('file', new Blob([audio], { type: 'audio/wav' }), uploadName)
-    form.append('model', model)
+    // model フィールドは送らない: serve は recognition 1モデルのみで、
+    // サーバー側の内部モデル名はカタログ名と異なり得る
+    // （例: qwen3-asr-0.6b → Qwen3-ASR-0.6B）。省略すれば serve 中の
+    // recognition モデルが使われる
     form.append('response_format', 'verbose_json')
     if (language && language !== 'auto') {
       form.append('language', language)

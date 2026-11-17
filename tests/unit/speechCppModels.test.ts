@@ -62,7 +62,8 @@ const fakeChild = (pid = 42): ChildProcess => {
   const child = new EventEmitter() as ChildProcess
   child.stdout = new EventEmitter() as never
   child.stderr = new EventEmitter() as never
-  child.pid = pid
+  // pid は readonly 型のため defineProperty で差し込む
+  Object.defineProperty(child, 'pid', { value: pid, configurable: true })
   child.kill = vi.fn(() => {
     setImmediate(() => child.emit('exit', 0, null))
     return true
@@ -80,7 +81,7 @@ const makeService = (overrides: Partial<SpeechCppModelsDeps> = {}) =>
   new SpeechCppModelService({
     resolveBinary: () => '/bin/speech.exe',
     execFileFn: okExecFile() as never,
-    spawnFn: () => fakeChild(),
+    spawnFn: (() => fakeChild()) as typeof import('child_process').spawn,
     log: () => {},
     ...overrides
   })
@@ -156,7 +157,7 @@ describe('pull', () => {
 
   it('同じ model の二重 pull は拒否される', async () => {
     const child = fakeChild()
-    const svc = makeService({ spawnFn: () => child })
+    const svc = makeService({ spawnFn: (() => child) as typeof import('child_process').spawn })
     const first = svc.pull('m1', () => {})
     await expect(svc.pull('m1', () => {})).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
     child.emit('exit', 0, null)
@@ -165,7 +166,7 @@ describe('pull', () => {
 
   it('非0終了 → DOWNLOAD_FAILED で reject し done イベントに error を入れる', async () => {
     const child = fakeChild()
-    const svc = makeService({ spawnFn: () => child })
+    const svc = makeService({ spawnFn: (() => child) as typeof import('child_process').spawn })
     const events: SpeechCppPullProgressEvent[] = []
     const promise = svc.pull('m1', (e) => events.push(e))
     child.stderr!.emit('data', Buffer.from('some failure detail\n'))
