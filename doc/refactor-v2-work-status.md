@@ -663,6 +663,27 @@ Whisper サーバーは1リクエストずつしか裁けないため直列化�
 - ついでに修正: tsconfig.test.json の残存エラー9件
   （pid readonly・spawnFn 型・TranscriptionResult 形）
 
+### E2E の CI 組み込み（実施）
+
+- `scripts/e2e-run.mjs`（新規）: `npx kamox electron` 起動 →
+  /status 応答待ち（最大180秒）→ kamox-e2e.mjs 実行 →
+  プロセスツリー終了まで自動化したオーケストレータ。
+  `npm run e2e` でローカル/CI 同一手順。
+  （`process.exit` は finally を走らないため exitCode を
+  持ち出して cleanup 後に exit — 初版は KamoX が孤児化した）
+- `.github/workflows/ci.yml`（新規）: windows-hosted で
+  typecheck → vitest → build → fetch:speech-bin →
+  electron-builder --dir → 同梱確認（speech.exe が
+  resources/speech-bin/ にあること）
+- `.github/workflows/e2e.yml`（新規）: workflow_dispatch +
+  self-hosted runner（ラベル koenote-e2e）。実音声デバイス・
+  whisper・録音先依存のため GitHub-hosted では不可。
+  runner 登録手順は workflow コメントに記載
+- `checkServer` をポーリング化（最大90秒）— 新規起動直後は
+  状態が starting のままで即 FAIL する競合を解消
+- Playwright E2E（tests/e2e/）は旧 UI 前提で陳腐化。
+  KamoX E2E が実カバレッジのため CI 対象外とした
+
 ## 5. 現在のプロセス状態（2026-10-05 記録時）
 
 - KamoX: 起動中（port 3000 で listen 確認、window 未確認）

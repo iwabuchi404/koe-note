@@ -28,7 +28,8 @@
     "verify": "npm run typecheck && npm test",
     "verify:models": "vitest run tests/unit/modelCatalog.test.ts",
     "e2e:kamox": "node scripts/kamox-e2e.mjs",
-    "fetch:speech-bin": "node scripts/fetch-speech-bin.mjs"
+    "fetch:speech-bin": "node scripts/fetch-speech-bin.mjs",
+    "e2e": "node scripts/e2e-run.mjs"
   },
   "keywords": [
     "electron",

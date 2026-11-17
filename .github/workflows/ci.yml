@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'refactor/**']
+  pull_request:
+
+jobs:
+  test:
+    name: typecheck / vitest / build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  package:
+    name: electron-builder パッケージ検証
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # speech-bin は gitignore のため CI で取得する
+      - run: npm run fetch:speech-bin
+      - run: npx electron-builder --dir --win
+      - name: speech.cpp バイナリの同梱確認
+        shell: pwsh
+        run: |
+          $exe = "release/win-unpacked/resources/speech-bin/speech.exe"
+          if (!(Test-Path $exe)) {
+            Write-Error "speech.exe がパッケージに同梱されていません"
+            exit 1
+          }
+          Write-Output "同梱確認: $exe"

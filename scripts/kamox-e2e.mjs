@@ -129,21 +129,29 @@ async function logs() {
 // 1. サーバーが起動しているか
 // ---------------------------------------------------------------------------
 async function checkServer() {
-  const lines = await logs()
-  const statuses = lines
-    .map((l) => l.match(/Server status notification: (\w+)/)?.[1])
-    .filter(Boolean)
+  // Python サーバーの起動には数十秒かかることがある（初回やモデル読み込み時）。
+  // 状態が running/external になるまでポーリングする
+  const deadline = Date.now() + 90_000
+  let statuses = []
+  while (true) {
+    const lines = await logs()
+    statuses = lines
+      .map((l) => l.match(/Server status notification: (\w+)/)?.[1])
+      .filter(Boolean)
+
+    const last = statuses[statuses.length - 1]
+    if (last === 'running' || last === 'external') {
+      ok('サーバー状態通知', `最終状態=${last}（通知 ${statuses.length} 回）`)
+      return
+    }
+    if (Date.now() >= deadline) break
+    await sleep(3000)
+  }
 
   if (statuses.length === 0) {
     ng('サーバー状態通知', 'Server status notification がログにない')
-    return
-  }
-
-  const last = statuses[statuses.length - 1]
-  if (last === 'running' || last === 'external') {
-    ok('サーバー状態通知', `最終状態=${last}（通知 ${statuses.length} 回）`)
   } else {
-    ng('サーバー状態通知', `最終状態が ${last}（通知 ${statuses.length} 回）`)
+    ng('サーバー状態通知', `最終状態が ${statuses[statuses.length - 1]}（通知 ${statuses.length} 回）`)
   }
 }
 
