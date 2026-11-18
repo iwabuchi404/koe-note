@@ -36,7 +36,6 @@ a = Analysis(
         'faster_whisper',
         'websockets',
         'numpy',
-        'asyncio_mqtt',
         'whisper_server',
         'whisper_server.server',
         'whisper_server.transcriber',
