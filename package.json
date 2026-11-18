@@ -21,9 +21,7 @@
     "test:watch": "vitest",
     "test:unit": "vitest run tests/unit tests/integration",
     "test:unit:watch": "vitest tests/unit",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
-    "test:ci": "npm run test:unit && npm run test:e2e",
+    "test:ci": "npm run test:unit",
     "test:coverage": "vitest run --coverage",
     "verify": "npm run typecheck && npm test",
     "verify:models": "vitest run tests/unit/modelCatalog.test.ts",
@@ -42,7 +40,6 @@
   "author": "Developer",
   "license": "MIT",
   "devDependencies": {
-    "@playwright/test": "^1.54.1",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^20.10.0",

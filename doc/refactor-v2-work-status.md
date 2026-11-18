@@ -780,7 +780,8 @@ TTS_ENGINES=faster-whisper,speech.cpp:parakeet-tdt_ctc-0.6b-ja,speech.cpp:qwen3-
      script タグ・CopyWebpackPlugin・`declare const lamejs` を撤去、
      mp3Encoder の `any` を union 型に整理（任意で electron-vite）
    - whisper-server: pyproject.toml の pyinstaller → dev 移動、asyncio-mqtt 要否確認
-   - 古い Playwright E2E（tests/e2e/）の整理（KamoX E2E が実カバレッジのため陳腐化）
+   - ~~古い Playwright E2E（tests/e2e/）の整理~~ → tests/e2e/・playwright.config.ts・
+     @playwright/test を削除。KamoX E2E（npm run e2e）が実カバレッジ
 
 ## 7. 運用メモ
 
