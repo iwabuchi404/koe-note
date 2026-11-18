@@ -253,6 +253,44 @@ describe('appendSessionChunk', () => {
     expect(raw.sources[1].audio.chunks).toHaveLength(1)
   })
 
+  it('session.json 更新失敗で残った孤児ファイルを次のチャンクで上書きしない', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendChunk(session.id) // manifest には chunk_000 のみ
+
+    // 障害再現: 音声だけ書けて session.json 更新が失敗した孤児 chunk_001
+    const audioDir = path.join(sessionsDir, session.id, 'audio', 'microphone')
+    fs.writeFileSync(path.join(audioDir, 'chunk_001.wav'), Buffer.from('ORPHAN'))
+
+    // 次の追記は manifest 件数(1)ではなくディスク実態を見て chunk_002 になる
+    const result = appendChunk(session.id)
+    expect(result.file).toBe('audio/microphone/chunk_002.wav')
+    // 孤児ファイルの中身は保持される
+    expect(fs.readFileSync(path.join(audioDir, 'chunk_001.wav'), 'utf-8')).toBe('ORPHAN')
+  })
+
+  it('送信側の chunkNumber が session.json に永続化される', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendChunk(session.id) // 暗黙の 1
+
+    appendSessionChunk(sessionsDir, {
+      sessionId: session.id,
+      sourceId: 'microphone',
+      data: new Uint8Array([1, 2, 3]),
+      audioOffsetSeconds: 6,
+      durationSeconds: 3,
+      recordedAt: '2026-11-15T13:42:00.000Z',
+      chunkNumber: 5 // 送信側は #5 として送った（#2..#4 は保存失敗を想定）
+    })
+
+    const raw = JSON.parse(
+      fs.readFileSync(path.join(sessionsDir, session.id, 'session.json'), 'utf-8')
+    )
+    const chunks = raw.sources[0].audio.chunks
+    expect(chunks[1].chunkNumber).toBe(5)
+    // chunkNumber 無しの追記は配列位置+1 が記録される
+    expect(chunks[0].chunkNumber).toBe(1)
+  })
+
   it('未定義の sourceId への追記はエラーになる', () => {
     const session = createSessionOnDisk(sessionsDir, BASE_META)
     expect(() => appendChunk(session.id, 'nonexistent')).toThrow()

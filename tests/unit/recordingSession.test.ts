@@ -117,10 +117,14 @@ describe('RecordingSession', () => {
       sessionId: '20261115_134200_x4f2',
       sourceId: 'microphone',
       audioOffsetSeconds: 0,
-      durationSeconds: 1
+      durationSeconds: 1,
+      // 送信側の採番をそのまま永続化する
+      // （保存失敗で配列位置とずれても transcript 対応が壊れない）
+      chunkNumber: 1
     })
     expect(store.chunks[1].audioOffsetSeconds).toBe(1)
     expect(store.chunks[1].durationSeconds).toBe(2)
+    expect(store.chunks[1].chunkNumber).toBe(2)
   })
 
   it('appendTranscription: チャンク位置を持つセグメントとして保存する', async () => {

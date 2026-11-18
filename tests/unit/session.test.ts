@@ -16,6 +16,7 @@ import {
   formatSession,
   generateSessionId,
   parseSession,
+  presentChunkNumbers,
   sessionChunkFileName,
   sessionTotalBytes,
   sourceAudioDir,
@@ -128,6 +129,20 @@ describe('appendChunkToSource', () => {
     // 後から短いオフセットを追記しても減らない
     s = appendWavChunk(s, 2.0)
     expect(s.recording.durationSeconds).toBe(6.0)
+  })
+
+  it('fileIndex を渡すと配列位置と無関係なファイル名になる', () => {
+    // JSON 更新失敗でディスクに chunk_002 まで孤児が残った場合、
+    // manifest は 1 件でも fileIndex=3 を渡して上書きを防ぐ
+    let s = appendWavChunk(newSession(), 0)
+    s = appendChunkToSource(s, 'microphone', { bytes: 1000, audioOffsetSeconds: 3, durationSeconds: 3, recordedAt: CREATED }, 3)
+    expect(s.sources[0].audio.chunks[1].file).toBe('audio/microphone/chunk_003.wav')
+  })
+
+  it('chunkNumber を渡すと永続化される', () => {
+    let s = appendWavChunk(newSession(), 0)
+    s = appendChunkToSource(s, 'microphone', { bytes: 1000, audioOffsetSeconds: 3, durationSeconds: 3, recordedAt: CREATED, chunkNumber: 3 })
+    expect(s.sources[0].audio.chunks[1].chunkNumber).toBe(3)
   })
 
   it('存在しないソースへの追記は例外', () => {
@@ -316,5 +331,46 @@ describe('validateSession', () => {
       recordedAt: CREATED
     })
     expect(validateSession(s).some((p) => p.includes('bytes'))).toBe(true)
+  })
+
+  it('番号が飛んだファイル名は許容し、重複は検出する', () => {
+    // 保存失敗で chunk_001 が欠け chunk_002 だけ残るケースは正当
+    let s = appendWavChunk(newSession(), 0)
+    s = appendChunkToSource(s, 'microphone', {
+      bytes: 1000,
+      audioOffsetSeconds: 3,
+      durationSeconds: 3,
+      recordedAt: CREATED
+    }, 2)
+    expect(validateSession(s).filter((p) => p.includes('file'))).toEqual([])
+
+    // 同じファイル名の重複は上書き事故なので検出する
+    const dup = appendChunkToSource(s, 'microphone', {
+      bytes: 1000,
+      audioOffsetSeconds: 6,
+      durationSeconds: 3,
+      recordedAt: CREATED
+    }, 0)
+    expect(validateSession(dup).some((p) => p.includes('file'))).toBe(true)
+  })
+})
+
+describe('presentChunkNumbers', () => {
+  it('chunkNumber 記録済みならその値、無ければ配列位置+1', () => {
+    const chunks = [
+      { chunkNumber: 1 },
+      { chunkNumber: 3 },
+      {}
+    ] as Parameters<typeof presentChunkNumbers>[0]
+    expect(presentChunkNumbers(chunks)).toEqual([1, 3, 3])
+  })
+
+  it('旧形式（chunkNumber 無し）は連番として扱う', () => {
+    const chunks = [{}, {}, {}] as Parameters<typeof presentChunkNumbers>[0]
+    expect(presentChunkNumbers(chunks)).toEqual([1, 2, 3])
+  })
+
+  it('空配列は空配列', () => {
+    expect(presentChunkNumbers([])).toEqual([])
   })
 })

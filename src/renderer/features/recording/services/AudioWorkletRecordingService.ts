@@ -31,6 +31,11 @@ export interface ChunkReadyEvent {
   chunkNumber: number;
   timestamp: number;
   size: number;
+  /**
+   * キャプチャした実フレーム数から求めた長さ（秒）。
+   * エンコード後のバイト数からの逆算（ヘッダ混入・CBR 丸め）より正確。
+   */
+  durationSeconds?: number;
 }
 
 export interface RecordingStats {
@@ -70,6 +75,8 @@ export class AudioWorkletRecordingService {
   private chunkCount: number = 0;
   private totalDataSize: number = 0;
   private processedSamples: number = 0;
+  /** 未フラッシュ分のフレーム数（モノラル・出力レート基準） */
+  private pendingChunkFrames: number = 0;
   
   // コールバック
   private onChunkReady: (event: ChunkReadyEvent) => void;
@@ -327,6 +334,7 @@ export class AudioWorkletRecordingService {
       this.processedSamples = 0;
       this.mp3Buffer = [];
       this.emittedChunks = [];
+      this.pendingChunkFrames = 0;
       
       // 統計更新開始
       this.startStatsUpdates();
@@ -570,6 +578,8 @@ export class AudioWorkletRecordingService {
         const pcmBuffer = new Int8Array(wavInt16.buffer);
         this.mp3Buffer.push(pcmBuffer);
         this.totalDataSize += pcmBuffer.length;
+        // WAV: 出力レート基準のフレーム数（リサンプル後の長さ）
+        this.pendingChunkFrames += wavInt16.length;
       } else {
         // lamejsでMP3エンコード
         const mp3buf = this.mp3Encoder.encodeBuffer(int16Data);
@@ -579,6 +589,8 @@ export class AudioWorkletRecordingService {
           this.mp3Buffer.push(new Int8Array(mp3buf));
           this.totalDataSize += mp3buf.length;
         }
+        // MP3: 入力（デバイスレート・モノラル）のフレーム数
+        this.pendingChunkFrames += int16Data.length;
       }
 
       this.processedSamples += frameCount;
@@ -708,13 +720,21 @@ export class AudioWorkletRecordingService {
       }
       
       this.chunkCount++;
-      
+
+      // 実フレーム数から正確な長さを算出する
+      // （エンコード後バイト数の逆算は WAV ヘッダ混入・CBR 丸めでずれる）
+      const outputRate = this.isWavOutput()
+        ? this.effectiveWavSampleRate()
+        : (this.audioContext?.sampleRate ?? 44100);
+      const durationSeconds = outputRate > 0 ? this.pendingChunkFrames / outputRate : undefined;
+
       // チャンクイベント発火
       const chunkEvent: ChunkReadyEvent = {
         chunk: chunkBlob,
         chunkNumber: this.chunkCount,
         timestamp: Date.now(),
-        size: chunkBlob.size
+        size: chunkBlob.size,
+        durationSeconds
       };
       
       logger.debug('🎵 チャンク生成完了:', {
@@ -739,7 +759,8 @@ export class AudioWorkletRecordingService {
       
       // バッファクリア
       this.mp3Buffer = [];
-      
+      this.pendingChunkFrames = 0;
+
     } catch (error) {
       logger.error('🎵 チャンクフラッシュエラー:', error);
       this.onError(error as Error);
@@ -908,6 +929,7 @@ export class AudioWorkletRecordingService {
       // エンコーダークリア
       this.mp3Encoder = null;
       this.mp3Buffer = [];
+      this.pendingChunkFrames = 0;
       
       // 文字起こしサービス切断
       await this.disconnectTranscriptionService();

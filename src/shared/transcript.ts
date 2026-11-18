@@ -108,23 +108,22 @@ export function withTranscriptStatus(
 /**
  * live transcript で文字起こしが欠けているチャンク番号（1始まり）を返す
  *
- * `chunkCount` は対象ソースのチャンク総数（source.audio.chunks.length）。
+ * `presentChunkNumbers` は対象ソースのチャンクが持つ送信側番号の一覧
+ * （session.presentChunkNumbers を使う。旧形式は配列位置 + 1）。
+ * 保存失敗で番号が飛んだチャンクは対象に含まれない
+ * （ディスクに無いものは補完もできないため）。
  * transcript の segments[].chunkNumber に現れない番号を昇順で返す。
  * 無音等でセグメントが空のチャンクは常に「欠け」として残る
  * （補完してもセグメントが増えないだけで害はない）。
  */
 export function missingLiveChunkNumbers(
-  chunkCount: number,
+  presentChunkNumbers: number[],
   segments: Array<Pick<TranscriptSegment, 'chunkNumber'>>
 ): number[] {
   const covered = new Set(
     segments.map((s) => s.chunkNumber).filter((n): n is number => typeof n === 'number')
   )
-  const missing: number[] = []
-  for (let n = 1; n <= chunkCount; n++) {
-    if (!covered.has(n)) missing.push(n)
-  }
-  return missing
+  return presentChunkNumbers.filter((n) => !covered.has(n)).sort((a, b) => a - b)
 }
 
 /**

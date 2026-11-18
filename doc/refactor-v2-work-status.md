@@ -745,6 +745,21 @@ TTS_ENGINES=faster-whisper,speech.cpp:parakeet-tdt_ctc-0.6b-ja,speech.cpp:qwen3-
 - electron: 4 プロセス（= アプリ 1 インスタンス相当）
 - whisper-server: 0（アプリ起動直後の可能性。要確認: KamoX 経由で status を見ること）
 
+## 5b. データ保全の修正（レビュー指摘4件, 2026-10-06）
+
+- [P1] 孤児チャンク上書き: `sessionStore.appendSessionChunk` のファイル採番を
+  manifest 件数 → `nextChunkFileIndex`（ディスク上の chunk_NNN 最大値+1 と
+  manifest 件数の大きい方）に変更。JSON 更新失敗で残った音声を上書きしない
+- [P1] `SessionChunk.chunkNumber` を新設し送信側採番を永続化。IPC 契約・
+  RecordingSession・sessionStore を貫通。`missingLiveChunkNumbers` は
+  実在番号リスト（`presentChunkNumbers`）を取る形に変更し、保存失敗で
+  欠けた番号を補完不能のまま要求しない。fill は番号で検索する
+- [P2] WAV 44B ヘッダを `durationFromBytes` から除外し、さらに
+  AudioWorkletRecordingService が実フレーム数から求めた `durationSeconds` を
+  ChunkReadyEvent → RecordingSession へ通す（実測優先・バイト換算は fallback）
+- [P2] 「全チャンクダウンロード」を sourceId 別に分離し、WAV は
+  `mergeWavParts`（shared 新設）でヘッダ再構成してから出力
+
 ## 6. 残作業
 
 1. ~~チャンク詳細パネルの E2E FAIL~~ → 解消。原因はスクリプト側の

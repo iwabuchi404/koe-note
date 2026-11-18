@@ -32,6 +32,7 @@ import {
   type TranscriptResult
 } from '@shared/transcript'
 import type { SessionAppendChunkRequest, SessionUpdateRequest } from '@shared/ipcContract'
+import { mergeWavParts } from '@shared/audioFormat'
 
 /** ID に許す文字（sessionId・transcriptId・sourceId の検証に使う） */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
@@ -117,6 +118,30 @@ export function createSessionOnDisk(rootDir: string, meta: CreateSessionParams):
 }
 
 /**
+ * 次のチャンクファイル番号を返す
+ *
+ * manifest の件数ではなく「manifest 件数・ディスク上の最大番号 + 1」の
+ * 大きい方を採用する。音声書き込み成功→session.json 更新失敗の場合、
+ * ディスクに原本だけが残り manifest に載らないため、件数ベースだと
+ * 次回のチャンクがその原本を上書きしてしまう。
+ */
+function nextChunkFileIndex(sessionDirPath: string, source: Session['sources'][number]): number {
+  const dir = path.join(sessionDirPath, source.audio.dir)
+  let maxOnDisk = -1
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      const match = name.match(/^chunk_(\d+)\./)
+      if (match) {
+        maxOnDisk = Math.max(maxOnDisk, Number(match[1]))
+      }
+    }
+  } catch {
+    // ディレクトリがまだ無ければ manifest 件数だけで決める
+  }
+  return Math.max(source.audio.chunks.length, maxOnDisk + 1)
+}
+
+/**
  * チャンクを保存し session.json を更新する
  *
  * 書き込み順: chunk ファイル（tmp→rename）→ session.json 更新。
@@ -135,7 +160,9 @@ export function appendSessionChunk(
   }
 
   // 1) チャンクファイルを書く（不変ファイル。tmp→rename）
-  const chunkIndex = source.audio.chunks.length
+  //    番号は manifest 件数ではなく実在ファイルも見て決める
+  //    （json 更新失敗で残った原本を次のチャンクで上書きしないため）
+  const chunkIndex = nextChunkFileIndex(sessionDir(rootDir, req.sessionId), source)
   const fileName = `chunk_${String(chunkIndex).padStart(3, '0')}.${source.audio.format}`
   const chunkPath = path.join(sessionDir(rootDir, req.sessionId), source.audio.dir, fileName)
   const chunkDir = path.dirname(chunkPath)
@@ -147,12 +174,20 @@ export function appendSessionChunk(
   fs.renameSync(tmp, chunkPath)
 
   // 2) session.json を更新
-  const next = appendChunkToSource(session, req.sourceId, {
-    bytes: req.data.length,
-    audioOffsetSeconds: req.audioOffsetSeconds,
-    durationSeconds: req.durationSeconds,
-    recordedAt: req.recordedAt
-  })
+  //    録音側の chunkNumber が渡されていれば永続化する
+  //    （保存失敗で配列位置と送信番号がずれても対応付けを失わないため）
+  const next = appendChunkToSource(
+    session,
+    req.sourceId,
+    {
+      bytes: req.data.length,
+      audioOffsetSeconds: req.audioOffsetSeconds,
+      durationSeconds: req.durationSeconds,
+      recordedAt: req.recordedAt,
+      chunkNumber: req.chunkNumber ?? source.audio.chunks.length + 1
+    },
+    chunkIndex
+  )
   writeJsonAtomic(sessionFilePath(rootDir, req.sessionId), formatSession(next))
 
   // session 相対パスはスキーマどおり POSIX 区切りで返す
@@ -313,22 +348,9 @@ export function exportSessionAudio(
 }
 
 /** WAV チャンクの PCM 部分を連結し、先頭ヘッダを書き換えて返す */
-const WAV_HEADER_SIZE = 44
-
 function mergeWavChunks(chunks: Buffer[]): Buffer {
-  const first = chunks[0]
-  if (first.length < WAV_HEADER_SIZE || first.toString('ascii', 0, 4) !== 'RIFF') {
-    // ヘッダが読めなければ素直に連結する
-    return Buffer.concat(chunks)
-  }
-  const pcms = chunks.map((chunk) =>
-    chunk.length > WAV_HEADER_SIZE ? chunk.subarray(WAV_HEADER_SIZE) : Buffer.alloc(0)
-  )
-  const dataSize = pcms.reduce((total, buffer) => total + buffer.length, 0)
-  const header = Buffer.from(first.subarray(0, WAV_HEADER_SIZE))
-  header.writeUInt32LE(36 + dataSize, 4)
-  header.writeUInt32LE(dataSize, 40)
-  return Buffer.concat([header, ...pcms])
+  // 実体は shared の mergeWavParts（renderer の全チャンク結合と同じ実装）
+  return Buffer.from(mergeWavParts(chunks))
 }
 
 /**

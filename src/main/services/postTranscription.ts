@@ -24,6 +24,7 @@ import type { TranscriptResult, TranscriptSegment } from '@shared/transcript'
 import { AppError } from '../core/errors'
 import { whisperCall } from './whisperClient'
 import { loadSession, loadSessionTranscript, saveSessionTranscript } from './sessionStore'
+import { presentChunkNumbers } from '@shared/session'
 import { writeLog } from './appLog'
 import type { TranscriptionJobExecutor } from './transcriptionQueue'
 
@@ -243,7 +244,11 @@ async function fillMissingChunks(
     throw new AppError('NOT_FOUND', `セッション ${sessionId} にソース ${sourceId} がありません`)
   }
 
-  const missing = missingLiveChunkNumbers(source.audio.chunks.length, transcript.segments)
+  // 欠け判定とチャンク参照は送信側番号（chunkNumber）で行う。
+  // 保存失敗で配列位置と番号がずれていると、位置+1 で引くと
+  // 別チャンクを誤った番号で文字起こししてしまう
+  const present = presentChunkNumbers(source.audio.chunks)
+  const missing = missingLiveChunkNumbers(present, transcript.segments)
   if (missing.length === 0) {
     writeLog(`session-fill: ${sessionId}/${transcriptId} に欠けチャンクはありません`)
     return { transcriptId }
@@ -254,7 +259,9 @@ async function fillMissingChunks(
   const additions: Array<Omit<TranscriptSegment, 'id'>> = []
   try {
     for (const chunkNumber of missing) {
-      const chunk = source.audio.chunks[chunkNumber - 1]
+      const chunk = source.audio.chunks.find(
+        (c, i) => (c.chunkNumber ?? i + 1) === chunkNumber
+      )
       if (!chunk) continue
       const chunkPath = path.join(sessionDirPath, chunk.file)
       const result = await transcribeFile(chunkPath, job.language)

@@ -183,13 +183,18 @@ export class RecordingSession {
     sourceId: string,
     chunkNumber: number,
     data: ArrayBuffer | Blob,
-    recordedAt: string
+    recordedAt: string,
+    /** キャプチャ側の実フレーム数から求めた長さ。省略時はバイト数から換算する */
+    measuredDurationSeconds?: number
   ): Promise<void> {
     const sessionId = this.requireSessionId('appendChunk')
     const state = this.requireSourceState(sourceId, 'appendChunk')
 
     const bytes = data instanceof Blob ? data.size : data.byteLength
-    const durationSeconds = durationFromBytes(bytes, state.config.format, state.config.encoding)
+    // 実測値があればそれを優先する。バイト換算はヘッダ混入・CBR 丸めで誤差が出る
+    const durationSeconds =
+      measuredDurationSeconds ??
+      durationFromBytes(bytes, state.config.format, state.config.encoding)
     const offsetSeconds = state.nextOffsetSeconds
     state.nextOffsetSeconds = roundSeconds(offsetSeconds + durationSeconds)
     state.chunkTimings.set(chunkNumber, { offsetSeconds, durationSeconds })
@@ -201,7 +206,10 @@ export class RecordingSession {
       data,
       audioOffsetSeconds: offsetSeconds,
       durationSeconds,
-      recordedAt
+      recordedAt,
+      // 送信側採番をそのまま渡して永続化する
+      // （保存失敗で配列位置とずれても transcript との対応が保てる）
+      chunkNumber
     })
 
     // チャンクのタイミングが確定したので、溜まっていた結果を反映する

@@ -164,6 +164,11 @@ export interface SessionAppendChunkRequest {
   audioOffsetSeconds: number
   durationSeconds: number
   recordedAt: string
+  /**
+   * 録音側が採番したチャンク番号（1 始まり・ソースごと）。
+   * 省略時は保存済みチャンク数 + 1 とみなす（旧クライアント互換）。
+   */
+  chunkNumber?: number
 }
 
 /** transcription:sendChunk の引数（wire 上の data は Uint8Array） */

@@ -8,10 +8,13 @@
 import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_ENCODING,
+  WAV_HEADER_SIZE,
   bytesFromDuration,
   bytesPerSecond,
   chunkBytesForDuration,
   durationFromBytes,
+  float32ToWav16,
+  mergeWavParts,
   resampleFloat32,
   roundSeconds
 } from '../../src/shared/audioFormat'
@@ -76,7 +79,8 @@ describe('durationFromBytes / bytesFromDuration', () => {
   it('WAV でも整合する', () => {
     const bytes = bytesFromDuration(2, 'wav')
     expect(bytes).toBe(176_400)
-    expect(durationFromBytes(bytes, 'wav')).toBe(2)
+    // WAV は RIFF ヘッダ (44B) 込みのファイルサイズを渡す
+    expect(durationFromBytes(bytes + WAV_HEADER_SIZE, 'wav')).toBe(2)
   })
 })
 
@@ -160,11 +164,77 @@ describe('WAV サンプルレート可変時の換算', () => {
     const encoding = { ...DEFAULT_ENCODING, sampleRate: 16000 }
     const bytes = bytesFromDuration(1, 'wav', encoding)
     expect(bytes).toBe(32_000)
-    expect(durationFromBytes(bytes, 'wav', encoding)).toBe(1)
+    expect(durationFromBytes(bytes + WAV_HEADER_SIZE, 'wav', encoding)).toBe(1)
+  })
+
+  it('WAV のヘッダ44バイトは音声時間に含めない', () => {
+    // かつてはヘッダも音声として計上し 1.001s のずれが生じていた
+    const encoding = { ...DEFAULT_ENCODING, sampleRate: 16000 }
+    const fileBytes = 32_000 + WAV_HEADER_SIZE // ちょうど1秒のデータ+ヘッダ
+    expect(durationFromBytes(fileBytes, 'wav', encoding)).toBe(1)
+    // ペイロードより小さいファイルは 0
+    expect(durationFromBytes(WAV_HEADER_SIZE - 1, 'wav', encoding)).toBe(0)
   })
 
   it('48kHz WAV モノラル は 96,000 B/s', () => {
     const encoding = { ...DEFAULT_ENCODING, sampleRate: 48000 }
     expect(bytesPerSecond('wav', encoding)).toBe(96_000)
+  })
+})
+
+describe('mergeWavParts', () => {
+  const wav16k = (samples: number[]) => float32ToWav16(Float32Array.from(samples), 16_000)
+
+  it('複数 WAV の PCM を連結しヘッダは1つ・サイズは合計になる', () => {
+    // 各チャンク 0.25 秒 (4,000 サンプル) × 3
+    const parts = [
+      wav16k(new Array(4_000).fill(0.1)),
+      wav16k(new Array(4_000).fill(-0.2)),
+      wav16k(new Array(4_000).fill(0.3))
+    ]
+    const merged = mergeWavParts(parts)
+
+    expect(merged.length).toBe(WAV_HEADER_SIZE + 4_000 * 2 * 3)
+    const view = new DataView(merged.buffer, merged.byteOffset, merged.byteLength)
+    expect(view.getUint32(4, true)).toBe(36 + merged.length - WAV_HEADER_SIZE) // RIFF サイズ
+    expect(view.getUint32(40, true)).toBe(merged.length - WAV_HEADER_SIZE) // data サイズ
+    expect(view.getUint32(24, true)).toBe(16_000) // サンプルレート保持
+    // 途中に RIFF ヘッダが混入しない
+    const asText = Array.from(merged.subarray(WAV_HEADER_SIZE)).slice(0, 4)
+    expect(asText).not.toEqual([0x52, 0x49, 0x46, 0x46])
+  })
+
+  it('結合後の再生時間が各パートの合計と一致する', () => {
+    const parts = [
+      wav16k(new Array(16_000).fill(0)), // 1秒
+      wav16k(new Array(8_000).fill(0)) // 0.5秒
+    ]
+    const merged = mergeWavParts(parts)
+    const encoding = { ...DEFAULT_ENCODING, sampleRate: 16_000 }
+    expect(durationFromBytes(merged.length, 'wav', encoding)).toBe(1.5)
+  })
+
+  it('元パートのバッファを書き換えない', () => {
+    const part = wav16k(new Array(100).fill(0))
+    const originalSize = new DataView(part.buffer).getUint32(4, true)
+    mergeWavParts([part, part])
+    expect(new DataView(part.buffer).getUint32(4, true)).toBe(originalSize)
+  })
+
+  it('単一パートはヘッダを書き直してそのまま返る', () => {
+    const part = wav16k(new Array(1_000).fill(0.5))
+    const merged = mergeWavParts([part])
+    expect(merged.length).toBe(part.length)
+    expect(Array.from(merged.subarray(0, 4))).toEqual([0x52, 0x49, 0x46, 0x46])
+  })
+
+  it('RIFF でないデータは素連結にフォールバックする', () => {
+    const a = Uint8Array.from([1, 2, 3])
+    const b = Uint8Array.from([4, 5])
+    expect(Array.from(mergeWavParts([a, b]))).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('空配列は空を返す', () => {
+    expect(mergeWavParts([]).length).toBe(0)
   })
 })

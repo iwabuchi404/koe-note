@@ -12,7 +12,7 @@ import type {
 } from '@shared/types'
 import { RecordingSession } from './usecases/RecordingSession'
 import { IpcSessionStore } from './services/IpcSessionStore'
-import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration } from '@shared/audioFormat'
+import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration, mergeWavParts } from '@shared/audioFormat'
 import type { SessionSourceKind } from '@shared/session'
 import { AdvancedRecordingTabData } from '@renderer/features/tabs/TabTypes'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
@@ -66,7 +66,7 @@ interface RecordingContextType {
   
   // ダウンロード機能
   downloadChunk: (chunkId: number) => void
-  downloadAllChunks: () => void
+  downloadAllChunks: () => Promise<void>
 }
 
 const RecordingContext = createContext<RecordingContextType | null>(null)
@@ -158,7 +158,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         sourceId,
         event.chunkNumber,
         event.chunk,
-        new Date(event.timestamp).toISOString()
+        new Date(event.timestamp).toISOString(),
+        event.durationSeconds
       )
     } catch (error) {
       const errorMessage = `[${sourceId}] チャンク#${event.chunkNumber}セッション保存失敗: ${error instanceof Error ? error.message : String(error)}`
@@ -555,34 +556,61 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     logger.info(`チャンク#${chunkId}ダウンロード完了`)
   }, [recordingData.chunks, recordingData.recordingSettings.format, addError])
 
-  // 全チャンク統合ダウンロード
-  const downloadAllChunks = useCallback(() => {
+  // 全チャンク統合ダウンロード（トラック別。WAV はヘッダを再構成する）
+  const downloadAllChunks = useCallback(async () => {
     if (recordingData.chunks.length === 0) {
       addError('recording', 'ダウンロード可能なチャンクがありません')
       return
     }
 
-    const blobs = recordingData.chunks.map(chunk => chunk.blob)
-    const finalBlob = new Blob(blobs, { 
-      type: recordingData.recordingSettings.format === 'mp3' ? 'audio/mp3' : 'audio/wav' 
-    })
+    const format = recordingData.recordingSettings.format
+    const mimeType = format === 'mp3' ? 'audio/mp3' : 'audio/wav'
+
+    // separate 録音では複数ソースのチャンクが混在するため
+    // sourceId ごとに分けて結合する（混ぜると破損する）
+    const bySource = new Map<string, typeof recordingData.chunks>()
+    for (const chunk of recordingData.chunks) {
+      const key = chunk.sourceId ?? 'audio'
+      const list = bySource.get(key) ?? []
+      list.push(chunk)
+      bySource.set(key, list)
+    }
 
     const timestamp = new Date().toISOString()
       .replace(/:/g, '')
       .replace(/\./g, '')
       .replace(/[-T]/g, '_')
       .slice(0, 15) // YYYYMMDD_HHMMSS
-    
-    const url = URL.createObjectURL(finalBlob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `recording_${timestamp}.${recordingData.recordingSettings.format}`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
 
-    logger.info(`統合ファイルダウンロード完了`, { chunksCount: recordingData.chunks.length })
+    for (const [sourceId, chunks] of bySource) {
+      let finalBlob: Blob
+      if (format === 'wav') {
+        // WAV は各チャンク先頭の RIFF ヘッダを剥がして PCM 連結し
+        // data サイズを書き換えたヘッダを付け直す（素連結は破損する）
+        const parts = await Promise.all(
+          chunks.map(async (chunk) => new Uint8Array(await chunk.blob.arrayBuffer()))
+        )
+        finalBlob = new Blob([mergeWavParts(parts)], { type: mimeType })
+      } else {
+        // MP3 はフレーム連結が有効なので素連結でよい
+        finalBlob = new Blob(chunks.map((chunk) => chunk.blob), { type: mimeType })
+      }
+
+      const suffix = bySource.size > 1 ? `_${sourceId}` : ''
+      const url = URL.createObjectURL(finalBlob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `recording_${timestamp}${suffix}.${format}`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    }
+
+    logger.info(`統合ファイルダウンロード完了`, {
+      chunksCount: recordingData.chunks.length,
+      sources: bySource.size
+    })
   }, [recordingData.chunks, recordingData.recordingSettings.format, addError])
 
   // クリーンアップ（アプリ終了時）

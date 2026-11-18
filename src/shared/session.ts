@@ -43,6 +43,13 @@ export interface SessionChunk {
   durationSeconds: number
   /** チャンクが確定した時刻（ISO8601） */
   recordedAt: string
+  /**
+   * 録音側が採番したチャンク番号（1 始まり・ソースごと）。
+   * 保存失敗で配列上の位置とずれることがあるため、transcript との
+   * 対応付けは配列位置ではなくこの番号で行う。
+   * 旧形式（番号未記録）では省略され、配列位置 + 1 を番号とみなす。
+   */
+  chunkNumber?: number
 }
 
 export interface SessionAudio {
@@ -134,6 +141,16 @@ export function sessionChunkFileName(chunkIndex: number, format: AudioFormat): s
   return `chunk_${String(chunkIndex).padStart(3, '0')}.${format}`
 }
 
+/**
+ * チャンク一覧が持つ送信側チャンク番号（1 始まり）を返す
+ *
+ * chunkNumber 未記録の旧形式チャンクは配列位置 + 1 を番号とみなす。
+ * transcript との対応付け（欠け補完等）は必ずこの番号で行うこと。
+ */
+export function presentChunkNumbers(chunks: SessionChunk[]): number[] {
+  return chunks.map((chunk, index) => chunk.chunkNumber ?? index + 1)
+}
+
 /** ソースのチャンク配置ディレクトリ（例: audio/microphone） */
 export function sourceAudioDir(sourceId: string): string {
   return `audio/${sourceId}`
@@ -206,14 +223,17 @@ export function createSession(params: CreateSessionParams): Session {
 export function appendChunkToSource(
   session: Session,
   sourceId: string,
-  chunk: Omit<SessionChunk, 'file'>
+  chunk: Omit<SessionChunk, 'file'>,
+  fileIndex?: number
 ): Session {
   const source = session.sources.find((s) => s.id === sourceId)
   if (!source) {
     throw new Error(`セッションにソース ${sourceId} がありません`)
   }
 
-  const chunkIndex = source.audio.chunks.length
+  // fileIndex はファイル名の番号。ディスク上の実在ファイルを見て
+  // 採番した値が渡されることがある（manifest 件数とずれ得る）
+  const chunkIndex = fileIndex ?? source.audio.chunks.length
   const file = `${source.audio.dir}/${sessionChunkFileName(chunkIndex, source.audio.format)}`
   const nextChunk: SessionChunk = { ...chunk, file }
 
@@ -366,13 +386,22 @@ export function validateSession(session: Session): string[] {
         `ソース ${source.id} の audio.dir ${source.audio.dir} が規則 ${sourceAudioDir(source.id)} と一致しません`
       )
     }
+    const chunkFiles = new Set<string>()
     source.audio.chunks.forEach((chunk, index) => {
-      const expected = `${source.audio.dir}/${sessionChunkFileName(index, source.audio.format)}`
-      if (chunk.file !== expected) {
+      // ファイル名は「一意の chunk_NNN.<format>」を規則とする。
+      // 障害で session.json 更新に失敗した原本を残すため、番号は
+      // 配列位置と一致しない（飛び番号になる）ことがある
+      const filePattern = new RegExp(
+        `^${source.audio.dir}/chunk_\\d{3}\\.${source.audio.format}$`
+      )
+      if (!filePattern.test(chunk.file)) {
         problems.push(
-          `ソース ${source.id} の chunks[${index}].file ${chunk.file} が規則 ${expected} と一致しません`
+          `ソース ${source.id} の chunks[${index}].file ${chunk.file} が規則 ${source.audio.dir}/chunk_NNN.${source.audio.format} と一致しません`
         )
+      } else if (chunkFiles.has(chunk.file)) {
+        problems.push(`ソース ${source.id} の chunks[${index}].file ${chunk.file} が重複しています`)
       }
+      chunkFiles.add(chunk.file)
       if (chunk.bytes <= 0) {
         problems.push(`ソース ${source.id} の chunks[${index}].bytes が不正です: ${chunk.bytes}`)
       }

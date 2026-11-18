@@ -163,19 +163,35 @@ describe('validateTranscript', () => {
 describe('missingLiveChunkNumbers', () => {
   it('セグメントに無いチャンク番号を昇順で返す（1始まり）', () => {
     const segments = [{ chunkNumber: 1 }, { chunkNumber: 3 }]
-    expect(missingLiveChunkNumbers(4, segments)).toEqual([2, 4])
+    expect(missingLiveChunkNumbers([1, 2, 3, 4], segments)).toEqual([2, 4])
   })
 
   it('全チャンクが埋まっていれば空配列', () => {
-    expect(missingLiveChunkNumbers(2, [{ chunkNumber: 1 }, { chunkNumber: 2 }])).toEqual([])
+    expect(missingLiveChunkNumbers([1, 2], [{ chunkNumber: 1 }, { chunkNumber: 2 }])).toEqual([])
   })
 
   it('chunkNumber を持たないセグメントは対象外（全欠け）', () => {
-    expect(missingLiveChunkNumbers(2, [{ text: 'x' } as { chunkNumber?: number }])).toEqual([1, 2])
+    expect(missingLiveChunkNumbers([1, 2], [{ text: 'x' } as { chunkNumber?: number }])).toEqual(
+      [1, 2]
+    )
   })
 
-  it('chunkCount=0 なら空配列', () => {
-    expect(missingLiveChunkNumbers(0, [])).toEqual([])
+  it('対象が空なら空配列', () => {
+    expect(missingLiveChunkNumbers([], [])).toEqual([])
+  })
+
+  it('保存失敗で番号が飛んでいても実在する番号だけが欠け対象になる', () => {
+    // チャンク #2 の保存に失敗 → ディスクには #1,#3,#4 だけある。
+    // #2 は補完不能なので欠け対象に含めない
+    const segments = [{ chunkNumber: 1 }, { chunkNumber: 4 }]
+    expect(missingLiveChunkNumbers([1, 3, 4], segments)).toEqual([3])
+  })
+
+  it('transcript に有るが実在しない番号は無視される', () => {
+    // 削除されたチャンクのセグメントが残っていても、実在番号が全て
+    // 埋まっていれば欠けは無い
+    const segments = [{ chunkNumber: 1 }, { chunkNumber: 2 }, { chunkNumber: 99 }]
+    expect(missingLiveChunkNumbers([1, 2], segments)).toEqual([])
   })
 })
 

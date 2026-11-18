@@ -10,6 +10,7 @@ import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFacto
 import { TextDisplayViewer, TranscriptionAdapter, MetadataParser } from '@renderer/shared/components/TextDisplay'
 import { transcribeFileAndWait, enqueueSessionTranscription, enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import type { SessionSource, SessionTranscriptRef } from '@shared/session'
+import { presentChunkNumbers } from '@shared/session'
 import { missingLiveChunkNumbers, parseTranscript } from '@shared/transcript'
 import type { TranscriptResult } from '@shared/transcript'
 import {
@@ -439,7 +440,9 @@ if (!serverStatus.isRunning) {
     }
     const source = sessionSources.find((s) => s.id === selectedTranscript.sourceId)
     setMissingChunkCount(
-      source ? missingLiveChunkNumbers(source.audio.chunks.length, selectedTranscript.segments).length : 0
+      source
+        ? missingLiveChunkNumbers(presentChunkNumbers(source.audio.chunks), selectedTranscript.segments).length
+        : 0
     )
   }, [selectedTranscript, sessionSources])
 
