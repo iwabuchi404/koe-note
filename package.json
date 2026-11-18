@@ -53,7 +53,6 @@
     "@typescript-eslint/eslint-plugin": "^6.14.0",
     "@typescript-eslint/parser": "^6.14.0",
     "concurrently": "^8.2.2",
-    "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^6.8.1",
     "electron": "^45.3.2",
     "electron-builder": "^26.18.0",
@@ -74,9 +73,9 @@
     "webpack-dev-server": "^4.15.1"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "buffer": "^6.0.3",
     "events": "^3.3.0",
-    "lamejs": "^1.2.1",
     "mpg123-decoder": "^1.0.3",
     "process": "^0.11.10",
     "react": "^18.2.0",

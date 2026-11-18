@@ -774,8 +774,13 @@ TTS_ENGINES=faster-whisper,speech.cpp:parakeet-tdt_ctc-0.6b-ja,speech.cpp:qwen3-
 5. G 系の残り:
    - ~~G2: renderer の feature 再編 + AppContext（god context）解体~~ → Phase G2 で済
    - ~~G3: IPC 型付き契約（shared に req/res 型。preload/main を契約準拠に）~~ → Phase G3 で済
-   - 基盤: Electron 28(EOL) 更新、lamejs scriptタグ読み込み → ESM import 化、（任意で electron-vite）
+   - 基盤: ~~Electron 28(EOL) 更新~~ → 45.3.2 済。~~lamejs scriptタグ読み込み → ESM import 化~~ →
+     `@breezystack/lamejs`（メンテ済みフォーク）へ移行。旧 `lamejs` の npm main
+     （src/js/index.js）はバンドル前提の暗黙グローバル依存で壊れていた。
+     script タグ・CopyWebpackPlugin・`declare const lamejs` を撤去、
+     mp3Encoder の `any` を union 型に整理（任意で electron-vite）
    - whisper-server: pyproject.toml の pyinstaller → dev 移動、asyncio-mqtt 要否確認
+   - 古い Playwright E2E（tests/e2e/）の整理（KamoX E2E が実カバレッジのため陳腐化）
 
 ## 7. 運用メモ
 

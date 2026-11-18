@@ -5,22 +5,9 @@
  * mp3 → PCM → WAV の往復が成立することを実物検証する。
  */
 import { describe, it, expect } from 'vitest'
-import { createRequire } from 'node:module'
-import fs from 'node:fs'
+import { Mp3Encoder } from '@breezystack/lamejs'
 import { mp3ToWav16k } from '@main/services/audioConvert'
 import { float32ToWav16 } from '@shared/audioFormat'
-
-// lamejs は CJS/グローバルスクリプトのみ（renderer では script タグ読み込み）。
-// npm パッケージの index.js はグローバル依存で壊れているため、
-// renderer と同じく min 版を評価して API オブジェクトを得る。
-const require2 = createRequire(import.meta.url)
-const lameSrc = fs.readFileSync(require2.resolve('lamejs/lame.min.js'), 'utf-8')
-const lamejs = new Function(`${lameSrc}; return lamejs`)() as {
-  Mp3Encoder: new (channels: number, sampleRate: number, kbps: number) => {
-    encodeBuffer(pcm: Int16Array): Int8Array
-    flush(): Int8Array
-  }
-}
 
 /** 正弦波の Float32 を lamejs で mp3 化する */
 function encodeSineMp3(seconds = 1, sampleRate = 44100): Uint8Array {
@@ -30,7 +17,7 @@ function encodeSineMp3(seconds = 1, sampleRate = 44100): Uint8Array {
     pcm[i] = Math.round(Math.sin((i / sampleRate) * Math.PI * 2 * 440) * 16000)
   }
   // lamejs は Int16 モノラル PCM を受け取る
-  const enc = new lamejs.Mp3Encoder(1, sampleRate, 128)
+  const enc = new Mp3Encoder(1, sampleRate, 128)
   const chunks: Uint8Array[] = []
   for (let i = 0; i < pcm.length; i += 1152) {
     const out = enc.encodeBuffer(pcm.subarray(i, i + 1152))

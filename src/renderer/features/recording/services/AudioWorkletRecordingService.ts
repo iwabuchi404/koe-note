@@ -5,8 +5,9 @@
  * MediaRecorder APIを完全に排除し、安定したチャンク生成を実現
  */
 
-// lamejsはグローバルスコープから取得（<script>タグで読み込み済み）
-declare const lamejs: any;
+// lamejsのメンテ済みフォーク（ESM/CJS 両対応。旧 lamejs の index.js は
+// バンドル前提の暗黙グローバル依存で壊れていた）
+import { Mp3Encoder } from '@breezystack/lamejs'
 
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import { IpcTranscriptionEngine } from './IpcTranscriptionEngine';
@@ -62,7 +63,9 @@ export class AudioWorkletRecordingService {
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   
   // MP3エンコーダー
-  private mp3Encoder: any | null = null;
+  // 初期化失敗時は isWavFallback マーカーのみのオブジェクトを入れ、
+  // 以降の処理を WAV 直書きへ回す（isWavOutput 参照）
+  private mp3Encoder: Mp3Encoder | { isWavFallback: true; [key: string]: unknown } | null = null;
   private mp3Buffer: Int8Array[] = [];
   // emit 済みチャンク Blob の参照（stop() で最終結合ファイルを返すために保持。
   // Blob は遅延評価なので参照保持のメモリコストは実質ゼロ）
@@ -132,7 +135,12 @@ export class AudioWorkletRecordingService {
 
   /** WAV 出力かどうか（明示選択 + lamejs 失敗時フォールバックの両方） */
   private isWavOutput(): boolean {
-    return this.outputFormat === 'wav' || this.mp3Encoder?.isWavFallback === true;
+    return (
+      this.outputFormat === 'wav' ||
+      (this.mp3Encoder !== null &&
+        'isWavFallback' in this.mp3Encoder &&
+        this.mp3Encoder.isWavFallback === true)
+    );
   }
 
   /** WAV ヘッダに書く実サンプルレート */
@@ -482,25 +490,9 @@ export class AudioWorkletRecordingService {
   private initializeMp3Encoder(): void {
     try {
       logger.debug('🎵 MP3エンコーダー初期化開始');
-      
-      // lamejsが定義されているかチェック（グローバル変数）
-      if (typeof lamejs === 'undefined') {
-        throw new Error('lamejsライブラリがグローバルスコープにロードされていません。index.htmlのscriptタグを確認してください。');
-      }
-      
-      logger.debug('🎵 グローバルlamejs確認:', { 
-        lamejs: typeof lamejs, 
-        Mp3Encoder: typeof lamejs?.Mp3Encoder,
-        keys: lamejs ? Object.keys(lamejs) : 'undefined'
-      });
-      
-      // Mp3Encoderが使用可能かチェック
-      if (!lamejs || typeof lamejs.Mp3Encoder !== 'function') {
-        throw new Error('lamejs.Mp3Encoderが関数として定義されていません');
-      }
-      
+
       // モノラル、44.1kHz、128kbps
-      this.mp3Encoder = new lamejs.Mp3Encoder(1, 44100, 128);
+      this.mp3Encoder = new Mp3Encoder(1, 44100, 128);
       logger.debug('🎵 MP3エンコーダー初期化完了');
       
     } catch (error) {
@@ -582,12 +574,14 @@ export class AudioWorkletRecordingService {
         this.pendingChunkFrames += wavInt16.length;
       } else {
         // lamejsでMP3エンコード
-        const mp3buf = this.mp3Encoder.encodeBuffer(int16Data);
-        
-        if (mp3buf && mp3buf.length > 0) {
-          // エンコード結果をバッファに追加
-          this.mp3Buffer.push(new Int8Array(mp3buf));
-          this.totalDataSize += mp3buf.length;
+        // （フォールバック時は isWavOutput() 側に流れるためここでは実エンコーダー）
+        if (this.mp3Encoder !== null && !('isWavFallback' in this.mp3Encoder)) {
+          const mp3buf = this.mp3Encoder.encodeBuffer(int16Data);
+          if (mp3buf && mp3buf.length > 0) {
+            // エンコード結果をバッファに追加
+            this.mp3Buffer.push(new Int8Array(mp3buf));
+            this.totalDataSize += mp3buf.length;
+          }
         }
         // MP3: 入力（デバイスレート・モノラル）のフレーム数
         this.pendingChunkFrames += int16Data.length;
@@ -828,9 +822,9 @@ export class AudioWorkletRecordingService {
       this.isRecording = false;
       
       // 最終チャンクをフラッシュ
-      if (this.mp3Encoder) {
+      if (this.mp3Encoder && !('isWavFallback' in this.mp3Encoder)) {
         // MP3エンコーダーの場合は残りデータをフラッシュ
-        if (!this.isWavOutput() && this.mp3Encoder.flush) {
+        if (!this.isWavOutput()) {
           try {
             const finalMp3buf = this.mp3Encoder.flush();
             if (finalMp3buf && finalMp3buf.length > 0) {
