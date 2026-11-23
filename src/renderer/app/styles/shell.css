@@ -305,6 +305,9 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   padding: 6px 10px;
   font: inherit;
   font-size: var(--font-size-sm);
+  line-height: 1.5;
+  resize: none;
+  display: block;
 }
 .play { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .playbtn {
@@ -436,6 +439,24 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 }
 .fbar { position: absolute; z-index: 5; }
 .livebar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); }
+/* ライブ本文の下端追従が外れたときの「最新へ」ピル（livebar の直上に重ならない位置） */
+.jumplatest {
+  position: absolute;
+  left: 50%;
+  bottom: 60px;
+  transform: translateX(-50%);
+  z-index: 6;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .7);
+  color: #fff;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  padding: 5px 14px;
+  cursor: pointer;
+  box-shadow: var(--shadow-float);
+}
+.jumplatest:hover { background: rgba(0, 0, 0, .85); }
 .fbar button, .livebar button {
   border: 0;
   background: transparent;

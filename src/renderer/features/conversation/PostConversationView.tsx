@@ -1,10 +1,11 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useMemo, useRef } from 'react'
 import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
 import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
 import ConversationBody from './ConversationBody'
 import ConversationMenu from './ConversationMenu'
+import { TitleField, MemoField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
 import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
@@ -47,9 +48,6 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
   const { showToast } = useActiveConversation()
-
-  const [editingTitle, setEditingTitle] = useState(false)
-  const [memoOpen, setMemoOpen] = useState(false)
 
   const copyText = useCallback(
     async (text: string, label: string) => {
@@ -98,16 +96,6 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom(lines[index].start)
   }
 
-  const commitTitle = (value: string): void => {
-    setEditingTitle(false)
-    const title = value.trim()
-    if (title !== data.title) void updateSessionMeta({ title })
-  }
-
-  const commitMemo = (value: string): void => {
-    void updateSessionMeta({ memo: value.trim() })
-  }
-
   const totalSec = data.durationSeconds || duration
   const posRatio = totalSec > 0 ? Math.min(1, position / totalSec) : 0
 
@@ -150,27 +138,11 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     <>
       <div className="mhead">
         <div className="trow">
-          {readOnly || !editingTitle ? (
-            <span
-              className="title"
-              data-testid="conversation-title"
-              onClick={() => !readOnly && setEditingTitle(true)}
-            >
-              {data.displayTitle}
-            </span>
-          ) : (
-            <input
-              className="title-edit"
-              data-testid="title-input"
-              defaultValue={data.displayTitle}
-              autoFocus
-              onBlur={(e) => commitTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') commitTitle((e.target as HTMLInputElement).value)
-                if (e.key === 'Escape') setEditingTitle(false)
-              }}
-            />
-          )}
+          <TitleField
+            displayTitle={data.displayTitle}
+            readOnly={readOnly}
+            onCommit={(title) => void updateSessionMeta({ title })}
+          />
           <span className="meta">
             {formatMeta(data.startedAt)}
             {totalSec > 0 && ` · ${formatDurationClock(totalSec)}`}
@@ -208,27 +180,10 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         </div>
         {!readOnly && (
           <div>
-            {!memoOpen && !data.memo ? (
-              <button
-                className="memo-toggle"
-                data-testid="memo-toggle"
-                onClick={() => setMemoOpen(true)}
-              >
-                ＋ メモ
-              </button>
-            ) : (
-              <input
-                className="memo"
-                data-testid="memo-input"
-                placeholder="自分用のメモ（任意）"
-                defaultValue={data.memo ?? ''}
-                autoFocus={memoOpen}
-                onBlur={(e) => commitMemo(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitMemo((e.target as HTMLInputElement).value)
-                }}
-              />
-            )}
+            <MemoField
+              memo={data.memo}
+              onCommit={(memo) => void updateSessionMeta({ memo: memo.trim() })}
+            />
           </div>
         )}
       </div>

@@ -238,18 +238,18 @@ const makeConfig = (): AdvancedRecordingConfig => ({
 
 const lastService = () => serviceState.instances[serviceState.instances.length - 1]
 
-const emitChunkAndTranscription = async (text: string) => {
+const emitChunkAndTranscription = async (text: string, chunkNumber = 1) => {
   await act(async () => {
     await lastService().onChunkReady({
       chunk: new Blob([new Uint8Array(100)]),
-      chunkNumber: 1,
+      chunkNumber,
       timestamp: Date.now(),
       size: 100
     })
   })
   await act(async () => {
     await lastService().onTranscriptionResult({
-      chunkNumber: 1,
+      chunkNumber,
       text,
       segments: [],
       timestamp: Date.now()
@@ -719,5 +719,87 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(copied).toContain('【決定】')
     expect(copied).toContain('【重要】')
     expect(copied).toContain('これが決定事項です')
+  })
+
+  it('ST-4: 上スクロール中は自動追従せず「↓ 最新へ」で復帰できる', async () => {
+    await renderPane()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunkAndTranscription('1行目です', 1)
+    await emitChunkAndTranscription('2行目です', 2)
+
+    const body = screen.getByTestId('conversation-body')
+    // jsdom はレイアウトを持たないためスクロール寸法を差し込む
+    Object.defineProperty(body, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(body, 'clientHeight', { value: 200, configurable: true })
+
+    // 下端に追従中は「最新へ」は出ない
+    expect(screen.queryByTestId('jump-latest')).toBeNull()
+
+    // 上へ読み返す（下端から 800px 離れる）→ 追従解除
+    body.scrollTop = 0
+    fireEvent.scroll(body)
+    await waitFor(() => {
+      expect(screen.getByTestId('jump-latest')).toBeTruthy()
+    })
+
+    // 新しい行が来ても追従しない（読み返し位置を維持）
+    await emitChunkAndTranscription('3行目です', 3)
+    expect(body.scrollTop).toBe(0)
+
+    // 「↓ 最新へ」で最下部へ戻り追従再開
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('jump-latest'))
+    })
+    expect(body.scrollTop).toBe(1000)
+    await waitFor(() => {
+      expect(screen.queryByTestId('jump-latest')).toBeNull()
+    })
+
+    // 追従復帰後は新しい行でまた最下部へ進む
+    body.scrollTop = 500
+    Object.defineProperty(body, 'scrollHeight', { value: 1200, configurable: true })
+    await emitChunkAndTranscription('4行目です', 4)
+    expect(body.scrollTop).toBe(1200)
+  })
+
+  it('ST-4: 会話中にタイトルと複数行メモを保存できる', async () => {
+    await renderPane()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(screen.getByTestId('rec-badge')).toBeTruthy()
+
+    // タイトルその場編集: クリック→入力→Enter で sessionUpdate
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('conversation-title'))
+    })
+    const titleInput = screen.getByTestId('title-input')
+    fireEvent.change(titleInput, { target: { value: 'ライブ中に決めたタイトル' } })
+    await act(async () => {
+      fireEvent.keyDown(titleInput, { key: 'Enter' })
+    })
+    await waitFor(() => {
+      expect(api.sessionUpdate).toHaveBeenCalledWith(SESSION_ID, {
+        meta: { title: 'ライブ中に決めたタイトル' }
+      })
+    })
+
+    // メモ: 「＋ メモ」→ textarea に複数行入力 → blur で保存
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('memo-toggle'))
+    })
+    const memo = screen.getByTestId('memo-input')
+    expect(memo.tagName).toBe('TEXTAREA')
+    fireEvent.change(memo, { target: { value: '1行目のメモ\n2行目のメモ' } })
+    await act(async () => {
+      fireEvent.blur(memo)
+    })
+    await waitFor(() => {
+      expect(api.sessionUpdate).toHaveBeenCalledWith(SESSION_ID, {
+        meta: { memo: '1行目のメモ\n2行目のメモ' }
+      })
+    })
   })
 })

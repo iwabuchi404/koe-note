@@ -39,12 +39,35 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
     const innerRef = React.useRef<HTMLDivElement | null>(null)
     React.useImperativeHandle(ref, () => innerRef.current as HTMLDivElement)
 
-    // 会話中は最新行へ追従
+    // スマート自動スクロール: 下端に追従している間だけ新行で最下部へ進む。
+    // 上へ読み返したり本文を選択している間は追従しない。
+    const [pinnedToBottom, setPinnedToBottom] = React.useState(true)
+    const pinnedRef = React.useRef(true)
+
+    const handleScroll = (): void => {
+      const el = innerRef.current
+      if (!el) return
+      const pinned = el.scrollHeight - el.scrollTop - el.clientHeight <= 40
+      pinnedRef.current = pinned
+      setPinnedToBottom(pinned)
+    }
+
     React.useEffect(() => {
-      if (autoScroll && innerRef.current) {
-        innerRef.current.scrollTop = innerRef.current.scrollHeight
-      }
+      const el = innerRef.current
+      if (!autoScroll || !el || !pinnedRef.current) return
+      // 本文内に非空の選択があるときは追従しない（選択が崩れるのを防ぐ）
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed && sel.anchorNode && el.contains(sel.anchorNode)) return
+      el.scrollTop = el.scrollHeight
     }, [autoScroll, lines.length])
+
+    const jumpToLatest = (): void => {
+      const el = innerRef.current
+      if (!el) return
+      el.scrollTop = el.scrollHeight
+      pinnedRef.current = true
+      setPinnedToBottom(true)
+    }
 
     // 連続する同話者の行を .turn にまとめる（話者が変わった時だけ見出し）
     const turns: Array<{ speaker: ConversationLine['speaker']; head: number; items: number[] }> = []
@@ -58,7 +81,14 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
     })
 
     return (
-      <div className="body" ref={innerRef} data-testid="conversation-body" onMouseUp={onMouseUp}>
+      <>
+        <div
+          className="body"
+          ref={innerRef}
+          data-testid="conversation-body"
+          onMouseUp={onMouseUp}
+          onScroll={handleScroll}
+        >
         {turns.map((turn) => {
           const label = speakerLabel(turn.speaker)
           return (
@@ -92,7 +122,17 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
             </div>
           )
         })}
-      </div>
+        </div>
+        {live && autoScroll && !pinnedToBottom && (
+          <button
+            className="jumplatest"
+            data-testid="jump-latest"
+            onClick={jumpToLatest}
+          >
+            ↓ 最新へ
+          </button>
+        )}
+      </>
     )
   }
 )

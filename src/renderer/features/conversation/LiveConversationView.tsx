@@ -4,6 +4,7 @@ import { useRecordingContext } from '@renderer/features/recording/RecordingConte
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useActiveConversation } from './ActiveConversationContext'
 import ConversationBody from './ConversationBody'
+import { TitleField, MemoField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
@@ -23,8 +24,18 @@ const LiveConversationView: React.FC = () => {
   const { recordingData, stopRecording, recordingFile } = useRecordingContext()
   const { select, refreshConversations } = useWorkspace()
   const sessionId = recordingFile?.sessionId ?? null
-  const { lines, marks, title, startedAt, readOnly, addMark, removeMarks, showToast } =
-    useActiveConversation()
+  const {
+    lines,
+    marks,
+    title,
+    memo,
+    startedAt,
+    readOnly,
+    updateSessionMeta,
+    addMark,
+    removeMarks,
+    showToast
+  } = useActiveConversation()
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -34,7 +45,7 @@ const LiveConversationView: React.FC = () => {
 
   const promptInput = {
     title,
-    memo: undefined,
+    memo,
     startedAt: startedAt ?? recordingData.startTime,
     lines,
     marks
@@ -77,7 +88,11 @@ const LiveConversationView: React.FC = () => {
     <>
       <div className="mhead">
         <div className="trow">
-          <span className="title">{title}</span>
+          <TitleField
+            displayTitle={title}
+            readOnly={readOnly}
+            onCommit={(t) => void updateSessionMeta({ title: t })}
+          />
           <span className="sp" />
           <div className="recinfo">
             <span className="volmeter" data-testid="volume-meter" aria-label="音量">
@@ -91,6 +106,11 @@ const LiveConversationView: React.FC = () => {
             </button>
           </div>
         </div>
+        {!readOnly && (
+          <div>
+            <MemoField memo={memo} onCommit={(m) => void updateSessionMeta({ memo: m.trim() })} />
+          </div>
+        )}
       </div>
       {lastError && (
         <div className="liveerr" data-testid="recording-error" title={lastError.message}>

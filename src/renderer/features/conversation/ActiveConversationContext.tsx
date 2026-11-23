@@ -7,6 +7,7 @@ import { useRecordingContext } from '@renderer/features/recording/RecordingConte
 import { useConversationData } from './useConversationData'
 import type { ConversationData } from './useConversationData'
 import { useSessionMarks } from './useSessionMarks'
+import { useSessionMeta } from './useSessionMeta'
 
 const overlaps = (m: SessionMark, range: { start: number; end: number }): boolean =>
   range.start < m.end && m.start < range.end
@@ -63,11 +64,12 @@ export const useActiveConversation = (): ActiveConversationValue => {
 export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }> = ({
   children
 }) => {
-  const { selection } = useWorkspace()
+  const { selection, refreshConversations } = useWorkspace()
   const { isRecording, recordingData, recordingFile } = useRecordingContext()
   const post = useConversationData(selection)
   const sessionId = isRecording ? recordingFile?.sessionId ?? null : null
   const liveMarks = useSessionMarks(sessionId)
+  const liveMeta = useSessionMeta(sessionId)
 
   // 会話中: 録音チャンクの文字起こしテキストを時刻順の会話行に変換
   const liveLines = useMemo<ConversationLine[]>(() => {
@@ -96,10 +98,15 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
 
   const updateSessionMeta = useCallback(
     async (meta: { title?: string; memo?: string; marks?: SessionMark[] }): Promise<void> => {
-      if (live) return
+      if (live) {
+        // 会話中も当該セッションの title/memo を永続化（marks は useSessionMarks 側）
+        liveMeta.update({ title: meta.title, memo: meta.memo })
+        if (meta.title !== undefined) refreshConversations()
+        return
+      }
       await post.updateSessionMeta(meta)
     },
-    [live, post]
+    [live, liveMeta, post, refreshConversations]
   )
 
   const addMark = useCallback(
@@ -152,8 +159,10 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     lines,
     marks,
     // 未設定タイトルは一覧と同じ生成値を使う（ヘッダー・プロンプト共通）
-    title: live ? defaultConversationTitle(recordingData.startTime.getTime()) : data?.displayTitle ?? '',
-    memo: live ? undefined : data?.memo,
+    title: live
+      ? liveMeta.title || defaultConversationTitle(recordingData.startTime.getTime())
+      : data?.displayTitle ?? '',
+    memo: live ? liveMeta.memo : data?.memo,
     startedAt: live ? recordingData.startTime : data?.startedAt ?? null,
     readOnly,
     updateSessionMeta,

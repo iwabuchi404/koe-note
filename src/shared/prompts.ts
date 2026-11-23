@@ -44,8 +44,12 @@ const SPEAKER_LABEL: Record<NonNullable<ConversationLine['speaker']>, string> = 
 /** 「解説」に付ける選択文字列の上限（plan §2: 最大80字） */
 export const EXPLAIN_SELECTION_MAX = 80
 
-/** 「案を出す」に含める直近の発言数 */
-export const IDEAS_RECENT_LINES = 6
+/** 「案を出す」に含める直近の時間窓（秒）。最新発言の start から遡る */
+export const IDEAS_RECENT_SECONDS = 180
+/** 時間窓内の発言が少ないときに末尾から確保する最小行数 */
+export const IDEAS_MIN_LINES = 6
+/** 細切れチャンクが過多にならないようかける上限行数 */
+export const IDEAS_MAX_LINES = 40
 
 /** 「解説」の前後の発言の広がり（前 N・後 M） */
 export const EXPLAIN_CONTEXT_BEFORE = 2
@@ -115,10 +119,24 @@ export function buildExplainPrompt(
   ].join('\n')
 }
 
-/** 案を出す: 直近 IDEAS_RECENT_LINES 発言 */
+/**
+ * 「案を出す」に含める直近の発言を時間窓で選ぶ
+ *
+ * 最新発言の start から IDEAS_RECENT_SECONDS 秒遡った行を使う。
+ * 窓内が IDEAS_MIN_LINES 未満なら末尾から最小行数を確保し、
+ * 細切れチャンク過多は IDEAS_MAX_LINES で締める。
+ */
+export function recentLinesForIdeas(lines: ConversationLine[]): ConversationLine[] {
+  if (lines.length <= IDEAS_MIN_LINES) return lines
+  const cutoff = lines[lines.length - 1].start - IDEAS_RECENT_SECONDS
+  const inWindow = lines.filter((l) => l.start >= cutoff)
+  const picked = inWindow.length >= IDEAS_MIN_LINES ? inWindow : lines.slice(-IDEAS_MIN_LINES)
+  return picked.slice(-IDEAS_MAX_LINES)
+}
+
+/** 案を出す: 直近 IDEAS_RECENT_SECONDS 秒の発言（最小 IDEAS_MIN_LINES・最大 IDEAS_MAX_LINES） */
 export function buildIdeasPrompt(input: PromptInput): string {
-  const context = input.lines
-    .slice(-IDEAS_RECENT_LINES)
+  const context = recentLinesForIdeas(input.lines)
     .map((l) => formatConversationLine(l, input.startedAt))
   return [
     ...headerLines(input),

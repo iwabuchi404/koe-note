@@ -14,6 +14,7 @@ import {
   buildIdeasPrompt,
   buildSummaryPrompt,
   formatConversationLine,
+  recentLinesForIdeas,
   EXPLAIN_SELECTION_MAX,
   type PromptInput
 } from '../../src/shared/prompts'
@@ -115,6 +116,54 @@ describe('buildIdeasPrompt', () => {
     const out = buildIdeasPrompt(small)
     expect(out).toContain('定例始めます。')
     expect(out).toContain('先週のヒアリング結果です。')
+  })
+})
+
+describe('recentLinesForIdeas（ST-4: 時間窓）', () => {
+  const secLine = (startSec: number, text: string): ConversationLine => ({
+    start: startSec,
+    end: startSec + 2,
+    text,
+    speaker: 'me',
+    sourceId: 'microphone'
+  })
+
+  it('3秒刻みのライブ発言は3分窓に6行超が入る', () => {
+    // 30行×3秒=87秒分 → 全行が180秒窓内
+    const lines = Array.from({ length: 30 }, (_, i) => secLine(i * 3, `発言${i}`))
+    const picked = recentLinesForIdeas(lines)
+    expect(picked).toHaveLength(30)
+    expect(picked[0].text).toBe('発言0')
+  })
+
+  it('窓内が6行未満なら末尾6行を確保する（1分間隔の通常会話）', () => {
+    const lines = Array.from({ length: 10 }, (_, i) => secLine(i * 60, `発言${i}`))
+    const picked = recentLinesForIdeas(lines)
+    // 最新 start=540、cutoff=360 → 窓内は4行 → 末尾6行へフォールバック
+    expect(picked.map((l) => l.text)).toEqual([
+      '発言4', '発言5', '発言6', '発言7', '発言8', '発言9'
+    ])
+  })
+
+  it('3分窓の細切れが上限を超える場合は最新40行に締める', () => {
+    // 60行×3秒=180秒 → 全行窓内だが40行に上限
+    const lines = Array.from({ length: 60 }, (_, i) => secLine(i * 3, `発言${i}`))
+    const picked = recentLinesForIdeas(lines)
+    expect(picked).toHaveLength(40)
+    expect(picked[0].text).toBe('発言20')
+    expect(picked[39].text).toBe('発言59')
+  })
+
+  it('6行以下なら全行そのまま', () => {
+    const lines = Array.from({ length: 4 }, (_, i) => secLine(i * 300, `発言${i}`))
+    expect(recentLinesForIdeas(lines)).toHaveLength(4)
+  })
+
+  it('buildIdeasPrompt は時間窓の行を使う（6行超のライブ発言が入る）', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => secLine(i * 3, `発言${i}`))
+    const out = buildIdeasPrompt({ ...baseInput, lines })
+    expect(out).toContain('発言0')
+    expect(out).toContain('発言29')
   })
 })
 
