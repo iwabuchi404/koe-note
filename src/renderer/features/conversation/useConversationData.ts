@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session, SessionMark, SessionMeta } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
-import { audioSourceIdForPlayback } from '@shared/transcript'
+import { audioSourceIdsForPlayback } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import { legacyToConversationLines, mergeConversation } from '@shared/conversation'
 import { defaultConversationTitle } from '@shared/conversationList'
@@ -24,8 +24,8 @@ export interface ConversationData {
   memo: string | undefined
   /** loadAudioFile に渡す音声の相対パス */
   audioPath: string | null
-  /** 再生する音声ソース（separate 録音のトラック選択。旧形式は undefined） */
-  audioSourceId: string | undefined
+  /** 同期再生する音声ソース ID 一覧（旧形式は [] = 単一ファイル読込） */
+  audioSourceIds: string[]
   /** 読み込み済みの transcript（欠け補完の判定に使う。旧形式は空） */
   loadedTranscripts: TranscriptResult[]
   /** 表示対象の transcript（null=すべてマージ。旧形式は常に null） */
@@ -117,7 +117,7 @@ export function useConversationData(selection: ConversationSelection | null): {
             marks: [],
             memo: undefined,
             audioPath: selection.filePath,
-            audioSourceId: undefined,
+            audioSourceIds: [],
             loadedTranscripts: [],
             activeTranscriptId: null
           })
@@ -153,7 +153,7 @@ export function useConversationData(selection: ConversationSelection | null): {
       marks: session.meta?.marks ?? [],
       memo: session.meta?.memo,
       audioPath: `sessions/${session.id}`,
-      audioSourceId: audioSourceIdForPlayback(shown),
+      audioSourceIds: audioSourceIdsForPlayback(shown, session.sources),
       loadedTranscripts: transcripts,
       activeTranscriptId
     }

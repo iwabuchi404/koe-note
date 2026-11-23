@@ -320,6 +320,18 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   display: grid;
   place-items: center;
 }
+.ratebtn {
+  border: 1px solid var(--text-faint);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.ratebtn:hover { color: var(--accent); border-color: var(--accent); }
 .recinfo { display: flex; align-items: center; gap: 10px; }
 .volmeter {
   width: 42px;
@@ -384,6 +396,12 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .who.other { color: var(--text-secondary); }
 .who .tm { color: var(--text-faint); font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
 .ln { font-size: 15px; line-height: 1.85; margin: 0; max-width: 66ch; }
+.ln.playing {
+  border-left: 2px solid var(--accent);
+  background: rgba(29, 128, 112, .06);
+  padding-left: 6px;
+  margin-left: -8px;
+}
 .ln mark { color: inherit; border-radius: 3px; padding: 2px 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .ln mark.mki { background: var(--mark-important-bg); }
 .ln mark.mkd { background: var(--mark-decision-bg); }

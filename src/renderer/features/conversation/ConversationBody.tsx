@@ -25,6 +25,8 @@ interface ConversationBodyProps {
   live?: boolean
   /** 会話中: 行が増えたら末尾へ自動スクロール */
   autoScroll?: boolean
+  /** 会話後: 現在再生中の行（.playing クラスを付与） */
+  activeLineIndex?: number | null
 }
 
 /**
@@ -33,7 +35,7 @@ interface ConversationBodyProps {
  * 話者不明（null）の行は見出しなし。
  */
 const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
-  ({ lines, marks, startedAt, onLineClick, onMouseUp, live, autoScroll }, ref) => {
+  ({ lines, marks, startedAt, onLineClick, onMouseUp, live, autoScroll, activeLineIndex }, ref) => {
     const innerRef = React.useRef<HTMLDivElement | null>(null)
     React.useImperativeHandle(ref, () => innerRef.current as HTMLDivElement)
 
@@ -72,7 +74,7 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                 const mark = markForLine(line, marks)
                 return (
                   <p
-                    className={`ln${live && index === lines.length - 1 ? ' new' : ''}`}
+                    className={`ln${live && index === lines.length - 1 ? ' new' : ''}${activeLineIndex === index ? ' playing' : ''}`}
                     key={index}
                     data-i={index}
                     onClick={(e) => onLineClick?.(index, e)}

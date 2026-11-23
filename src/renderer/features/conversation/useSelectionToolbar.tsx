@@ -26,6 +26,11 @@ interface UseSelectionToolbarOptions {
   onAddMark: (mark: { kind: SessionMarkKind; start: number; end: number }) => void
   /** 範囲に重なる印の除去 */
   onRemoveMarks: (range: { start: number; end: number }) => void
+  /**
+   * 印付き行クリック時の「▶ 再生」。指定秒からの再生を呼び出す
+   * （再生可能な会話後ビューのみ指定。未指定ならボタンを出さない）
+   */
+  onPlayFrom?: (seconds: number) => void
 }
 
 /**
@@ -41,7 +46,8 @@ export function useSelectionToolbar({
   canMark,
   onExplain,
   onAddMark,
-  onRemoveMarks
+  onRemoveMarks,
+  onPlayFrom
 }: UseSelectionToolbarOptions): {
   bodyRef: React.RefObject<HTMLDivElement>
   handleBodyMouseUp: (e: React.MouseEvent) => void
@@ -148,6 +154,15 @@ export function useSelectionToolbar({
       showExplain={pending.text.length > 0}
       showUnmark={canMark && hasPendingMark}
       canMark={canMark}
+      onPlayFrom={
+        // 印付き行クリック（text 空）のときだけ「▶ 再生」を出す
+        onPlayFrom && pending.text.length === 0
+          ? () => {
+              onPlayFrom(markRange(pending.idxs).start)
+              hideToolbar()
+            }
+          : undefined
+      }
       onExplain={() => {
         onExplain(pending.text, pending.idxs)
         hideToolbar()

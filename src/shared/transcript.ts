@@ -141,6 +141,26 @@ export function audioSourceIdForPlayback(
 }
 
 /**
+ * 同期再生する音声ソース ID 一覧（separate 録音の複数トラック対応）
+ *
+ * 表示対象 transcript の sourceId のうち、対応するセッションソースに
+ * 音声チャンクが1件以上あるものを、セッションソース順・重複なしで返す。
+ * 表示対象が空のときは、音声のある有効ソース全件にフォールバックする。
+ * 空配列は「sourceId 指定なしで1ファイル読み込み」（旧形式相当）を表す。
+ */
+export function audioSourceIdsForPlayback(
+  shownTranscripts: Array<Pick<TranscriptResult, 'sourceId'>>,
+  sessionSources: Array<{ id: string; enabled: boolean; audio: { chunks: unknown[] } }>
+): string[] {
+  const withAudio = sessionSources.filter((s) => s.enabled && s.audio.chunks.length > 0)
+  if (shownTranscripts.length === 0) {
+    return withAudio.map((s) => s.id)
+  }
+  const wanted = new Set(shownTranscripts.map((t) => t.sourceId))
+  return withAudio.filter((s) => wanted.has(s.id)).map((s) => s.id)
+}
+
+/**
  * transcript にセグメントをマージし、開始位置順に並べ替えて id を採番し直す
  *
  * 途中の欠けチャンクを後から埋める（session-fill）用途。

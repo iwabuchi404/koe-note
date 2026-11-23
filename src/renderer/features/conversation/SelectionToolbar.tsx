@@ -14,6 +14,8 @@ interface SelectionToolbarProps {
   onExplain: () => void
   onMark: (kind: SessionMarkKind) => void
   onUnmark: () => void
+  /** 印付き行からの再生（会話後のみ。未指定ならボタンを出さない） */
+  onPlayFrom?: () => void
   refCb?: React.Ref<HTMLDivElement>
 }
 
@@ -34,6 +36,7 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   onExplain,
   onMark,
   onUnmark,
+  onPlayFrom,
   refCb
 }) => {
   // バー上の mousedown で本文選択を解除しない（mock と同じく preventDefault）
@@ -46,6 +49,11 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
       data-testid="selection-toolbar"
       onMouseDown={(e) => e.preventDefault()}
     >
+      {onPlayFrom && (
+        <button className="ai" data-testid="toolbar-play" onMouseDown={hold} onClick={onPlayFrom}>
+          ▶ 再生
+        </button>
+      )}
       {showExplain && (
         <button className="ai" data-testid="explain-button" onMouseDown={hold} onClick={onExplain}>
           解説

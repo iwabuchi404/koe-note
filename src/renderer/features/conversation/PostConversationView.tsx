@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
 import { buildExplainPrompt } from '@shared/prompts'
@@ -8,7 +8,7 @@ import ConversationMenu from './ConversationMenu'
 import { useSelectionToolbar } from './useSelectionToolbar'
 import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
-import { useAudioPlayback } from './useAudioPlayback'
+import { useAudioPlayback, usePlaybackShortcuts } from './useAudioPlayback'
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
@@ -34,10 +34,18 @@ interface PostConversationViewProps {
  */
 const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updateSessionMeta }) => {
   const { lines, marks, readOnly } = data
-  const { ready, playing, position, duration, toggle, seek } = useAudioPlayback(
-    data.audioPath,
-    data.audioSourceId
-  )
+  const {
+    ready,
+    loading,
+    playing,
+    position,
+    duration,
+    rate,
+    toggle,
+    seek,
+    playFrom,
+    cycleRate
+  } = useAudioPlayback(data.audioPath, data.audioSourceIds)
   const { showToast } = useActiveConversation()
 
   const [editingTitle, setEditingTitle] = useState(false)
@@ -77,13 +85,17 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     },
     onRemoveMarks: (range) => {
       void updateSessionMeta({ marks: marks.filter((m) => !overlaps(m, range)) })
-    }
+    },
+    // 印付き行のツールバーに「▶ 再生」を出す（音声読込済みのときのみ）
+    onPlayFrom: ready ? playFrom : undefined
   })
 
   // 発言クリック: 未選択・印なし → その位置から再生
   const handleLineClick = (index: number): void => {
     if (markForLine(lines[index], marks)) return
-    seek(lines[index].start)
+    // テキストをドラッグ選択中のクリック（選択解除目的）は再生しない
+    if (window.getSelection()?.isCollapsed === false) return
+    playFrom(lines[index].start)
   }
 
   const commitTitle = (value: string): void => {
@@ -98,6 +110,19 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
 
   const totalSec = data.durationSeconds || duration
   const posRatio = totalSec > 0 ? Math.min(1, position / totalSec) : 0
+
+  // 再生のキーボード操作（Space=再生/一時停止、←/→=±5秒）
+  usePlaybackShortcuts({ ready, position, totalSec, toggle, seek })
+
+  // 現在再生中の行（停止済みかつ先頭なら出さない。重なる場合は最後の行）
+  const activeLineIndex = useMemo(() => {
+    if (!playing && position <= 0) return null
+    let found: number | null = null
+    lines.forEach((line, index) => {
+      if (line.start <= position && position < line.end) found = index
+    })
+    return found
+  }, [playing, position, lines])
 
   // 帯（再生位置スライダー）: クリック・ドラッグでシークする
   const trackRef = useRef<HTMLDivElement>(null)
@@ -151,6 +176,11 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
             {totalSec > 0 && ` · ${formatDurationClock(totalSec)}`}
           </span>
           <span className="sp" />
+          {loading && (
+            <span className="meta" data-testid="audio-loading">
+              読込中…
+            </span>
+          )}
           {ready && (
             <div className="play">
               <button
@@ -164,6 +194,14 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
               <span data-testid="play-position">
                 {formatDurationClock(position)} / {formatDurationClock(totalSec)}
               </span>
+              <button
+                className="ratebtn"
+                data-testid="play-rate"
+                aria-label="再生速度"
+                onClick={cycleRate}
+              >
+                {rate}x
+              </button>
             </div>
           )}
           <ConversationMenu data={data} />
@@ -231,6 +269,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         startedAt={data.startedAt}
         onLineClick={handleLineClick}
         onMouseUp={handleBodyMouseUp}
+        activeLineIndex={activeLineIndex}
       />
       {toolbar}
     </>

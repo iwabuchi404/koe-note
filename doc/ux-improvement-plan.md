@@ -243,7 +243,7 @@ UI リニューアル（`doc/ui-renewal-plan.md` S-1〜S11）により、「AI �
 |---|---|---|---|
 | ST-1 | 録音開始の事故防止（音源記憶・ボタン表示・片肺防止・開始エラー表示） | ユニットテスト追加・通過、ビルド通過 | 完了（541 pass） |
 | ST-2 | 録音終了時の末尾チャンク自動補完＋ジョブ完了自動リロード | ユニットテスト追加・通過、ビルド通過 | 完了（544 pass） |
-| ST-3 | 2トラック同期再生・行クリック即再生・印行再生・現在行ハイライト・倍速・ショートカット | ユニットテスト追加・通過、ビルド通過 | 未着手 |
+| ST-3 | 2トラック同期再生・行クリック即再生・印行再生・現在行ハイライト・倍速・ショートカット | ユニットテスト追加・通過、ビルド通過 | 完了（551 pass） |
 | ST-4 | ライブ中のスマート自動スクロール・会話中タイトル/複数行メモ・「案を出す」時間窓化 | ユニットテスト追加・通過、ビルド通過 | 未着手 |
 | ST-5 | 「すべて」表示の代表 transcript 選出（重複解消）＋複数ソース再文字起こし・モデル選択 | ユニットテスト追加・通過、ビルド通過 | 未着手 |
 | ST-6 | 設定・モデル管理 UI の日本語化・絵文字除去・`window.confirm` 廃止 | 既存＋新規テスト全通過、ビルド通過 | 未着手 |
@@ -269,3 +269,4 @@ UI リニューアル（`doc/ui-renewal-plan.md` S-1〜S11）により、「AI �
 - 2026-11-23 計画作成（短期 ST-1〜ST-6 の詳細仕様・中期/長期ロードマップを策定）
 - 2026-11-23 ST-1 完了: `sourceChoice`/`micDeviceId` を localStorage 永続化（`koeNote_sourceChoice`/`koeNote_micDeviceId`、不正値はマイクへフォールバック）。`SOURCE_LABELS` を WorkspaceContext に切り出し、開始ボタン2箇所を「● 新しい会話 · {音源}」に。`startRecording` を全パイプラインの `startWithConfig` 先行・1件失敗で全停止＋例外に厳格化し、セッション作成を全成功後へ移動（ゴミセッション防止）。`startError`/`clearStartError` を追加し `ConversationPane` に `data-testid="start-error"` バナー表示、`useStartConversation` は rejection を握り潰さず catch。テスト: RecordingContext +3・TitleBar +3・ConversationPane +2（`npm run test:unit` 541 pass / build OK）
 - 2026-11-23 ST-2 完了: `stopRecording` の finalize 後に確定セッションを `sessionLoad` し、各 live transcript の欠けチャンク（`missingLiveChunkNumbers`）を録音時の言語/モデル/エンジンで `enqueueSessionFill` 自動投入（失敗はログのみ）。`useConversationData` が `onTranscriptionJobUpdate` を購読し、表示中セッションの `session`/`session-fill` ジョブ完了で自動 `reload()`＋`refreshConversations()`。transcript 選択リセットを selection 変更時のみに分離（reload での選択喪失を防止）。ConversationMenu の重複リロード呼び出しを整理（切替・トーストは維持）。テスト: RecordingContext +2（fill 投入・欠けなし非投入）・ConversationPane +1（完了自動リロード・他セッション/running 無視）（`npm run test:unit` 544 pass / build OK）
+- 2026-11-23 ST-3 完了: `audioSourceIdsForPlayback`（`shared/transcript.ts`）で再生対象ソースを選出（表示中 transcript のソース ∩ 音声チャンク有・enabled、空表示は全音声ソースにフォールバック）。`useAudioPlayback` を `Track[]` に拡張し separate 録音を2トラック同期再生（play/pause/seek/rate を全要素に適用・duration は最大値・全終了まで再生扱い）。`playFrom`（即再生）・`cycleRate`（1→1.25→1.5→2x）・`usePlaybackShortcuts`（Space/←/→ ±5秒、入力欄フォーカス中は無効）を追加。`ConversationData.audioSourceIds` を新設（旧形式は空＝従来単一読込）。行クリックを `seek`→`playFrom` に変更（選択中のクリックは除外）。`useSelectionToolbar`/`SelectionToolbar` に `toolbar-play`（▶ 再生）追加し印先頭から再生。`ConversationBody.activeLineIndex` で `.playing` ハイライト（accent 左線＋淡背景）。読込中は `audio-loading`「読込中…」表示。テスト: transcript +5（ソース選出）・ConversationPane +2（2トラック読込・行クリック即再生・ハイライト・倍速・ショートカット／印行ツールバー再生）（`npm run test:unit` 551 pass / tsc clean / build OK）

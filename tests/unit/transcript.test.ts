@@ -9,6 +9,7 @@ import {
   TRANSCRIPT_VERSION,
   appendTranscriptSegment,
   audioSourceIdForPlayback,
+  audioSourceIdsForPlayback,
   createTranscript,
   formatTranscript,
   markTranscriptEdited,
@@ -257,5 +258,40 @@ describe('mergeTranscriptSegments', () => {
     ])
     expect(merged.segments.map((s) => s.text)).toEqual(['a', 'b1', 'b2', 'c', 'd'])
     expect(validateTranscript(merged)).toEqual([])
+  })
+})
+
+describe('audioSourceIdsForPlayback（ST-3: 同期再生ソース選出）', () => {
+  const src = (id: string, chunks: number, enabled = true) => ({
+    id,
+    enabled,
+    audio: { chunks: Array.from({ length: chunks }, (_, i) => ({ chunkNumber: i + 1 })) }
+  })
+
+  it('表示中 transcript のソースのうち音声のあるものをセッション順で返す', () => {
+    const sources = [src('microphone', 3), src('desktop', 2)]
+    const shown = [{ sourceId: 'desktop' }, { sourceId: 'microphone' }]
+    expect(audioSourceIdsForPlayback(shown, sources)).toEqual(['microphone', 'desktop'])
+  })
+
+  it('音声チャンクが無いソースは除外される（片肺録音の無音防止）', () => {
+    const sources = [src('microphone', 0), src('desktop', 2)]
+    const shown = [{ sourceId: 'microphone' }, { sourceId: 'desktop' }]
+    expect(audioSourceIdsForPlayback(shown, sources)).toEqual(['desktop'])
+  })
+
+  it('transcript の無いソースは再生対象にしない', () => {
+    const sources = [src('microphone', 3), src('desktop', 2)]
+    expect(audioSourceIdsForPlayback([{ sourceId: 'desktop' }], sources)).toEqual(['desktop'])
+  })
+
+  it('表示対象が空なら音声のある全ソースにフォールバック', () => {
+    const sources = [src('microphone', 3), src('desktop', 0), src('mixed', 1)]
+    expect(audioSourceIdsForPlayback([], sources)).toEqual(['microphone', 'mixed'])
+  })
+
+  it('無効なソースはフォールバックにも含めない', () => {
+    const sources = [src('microphone', 0), src('desktop', 2, false)]
+    expect(audioSourceIdsForPlayback([], sources)).toEqual([])
   })
 })
