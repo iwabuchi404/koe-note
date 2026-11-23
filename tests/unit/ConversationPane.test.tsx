@@ -22,6 +22,7 @@ import RecordsPane from '@renderer/features/conversation/RecordsPane'
 import { defaultConversationTitle } from '@shared/conversationList'
 import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
 import type { Session } from '@shared/session'
+import type { TranscriptionJob } from '@shared/transcriptionJob'
 import React from 'react'
 
 // ---- AudioWorkletRecordingService のモック ----
@@ -323,6 +324,69 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
     })
     expect(screen.queryByTestId('start-error')).toBeNull()
+  })
+
+  it('ST-2: 表示中セッションのジョブ完了で自動リロード・他セッションは無視', async () => {
+    // ジョブ更新イベントをテスト側から発火できるよう購読コールバックを捕まえる
+    let jobListener: ((job: TranscriptionJob) => void) | null = null
+    api.onTranscriptionJobUpdate = vi.fn((cb: (job: TranscriptionJob) => void) => {
+      jobListener = cb
+      return () => { jobListener = null }
+    })
+    api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+    expect(jobListener).not.toBeNull()
+
+    // 他セッションの完了は無視する
+    api.sessionLoad.mockClear()
+    act(() => {
+      jobListener!({
+        id: 'j-other',
+        target: { type: 'session-fill', sessionId: 'other_session', sourceId: 'microphone', transcriptId: 'live-001' },
+        engine: 'faster-whisper',
+        model: 'small',
+        language: 'ja',
+        status: 'completed',
+        createdAt: new Date().toISOString()
+      })
+    })
+    // running 状態でもリロードしない
+    act(() => {
+      jobListener!({
+        id: 'j-run',
+        target: { type: 'session', sessionId: SESSION_ID, sourceId: 'microphone' },
+        engine: 'faster-whisper',
+        model: 'small',
+        language: 'ja',
+        status: 'running',
+        createdAt: new Date().toISOString()
+      })
+    })
+    expect(api.sessionLoad).not.toHaveBeenCalled()
+
+    // 表示中セッションの完了ジョブ → 読み直し
+    act(() => {
+      jobListener!({
+        id: 'j-fill',
+        target: { type: 'session-fill', sessionId: SESSION_ID, sourceId: 'microphone', transcriptId: 'live-001' },
+        engine: 'faster-whisper',
+        model: 'small',
+        language: 'ja',
+        status: 'completed',
+        createdAt: new Date().toISOString()
+      })
+    })
+    await waitFor(() => {
+      expect(api.sessionLoad).toHaveBeenCalledWith(SESSION_ID)
+    })
   })
 
   it('S7: 「⋯」メニュー — transcript 切替・全文コピー・削除', async () => {

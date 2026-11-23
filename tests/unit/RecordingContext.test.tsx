@@ -17,6 +17,8 @@ import {
   useRecordingContext,
   type AdvancedRecordingConfig
 } from '@renderer/features/recording/RecordingContext'
+import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import type { Session } from '@shared/session'
 import React from 'react'
 
 // ---- AudioWorkletRecordingService のモック ----
@@ -538,5 +540,132 @@ describe('RecordingContext', () => {
         durationSeconds: expect.any(Number)
       })
     )
+  })
+
+  // ---- ST-2: 停止時の末尾欠落自動補完 ----
+
+  const finishedSession = (chunkNumbers: number[]): Session => ({
+    version: 2,
+    id: '20261115_134200_x4f2',
+    createdAt: new Date().toISOString(),
+    state: 'completed',
+    recording: {
+      startedAt: new Date().toISOString(),
+      endedAt: new Date().toISOString(),
+      durationSeconds: 10
+    },
+    sources: [
+      {
+        id: 'microphone',
+        kind: 'microphone',
+        enabled: true,
+        audio: {
+          dir: 'audio/microphone',
+          format: 'mp3',
+          encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
+          chunks: chunkNumbers.map((n) => ({
+            file: `audio/microphone/chunk_${String(n).padStart(3, '0')}.mp3`,
+            bytes: 1000,
+            audioOffsetSeconds: (n - 1) * 3,
+            durationSeconds: 3,
+            recordedAt: new Date().toISOString(),
+            chunkNumber: n
+          }))
+        }
+      }
+    ],
+    transcripts: [
+      {
+        id: 'live-001',
+        file: 'transcripts/live-001.json',
+        mode: 'live',
+        engine: 'faster-whisper',
+        model: 'small',
+        sourceId: 'microphone',
+        language: 'ja',
+        status: 'completed',
+        createdAt: new Date().toISOString()
+      }
+    ],
+    meta: {}
+  })
+
+  const liveTranscript = (coveredChunkNumbers: number[]) => ({
+    version: 1 as const,
+    id: 'live-001',
+    sessionId: '20261115_134200_x4f2',
+    mode: 'live' as const,
+    engine: 'faster-whisper',
+    model: 'small',
+    sourceId: 'microphone',
+    language: 'ja',
+    status: 'completed' as const,
+    createdAt: new Date().toISOString(),
+    edited: false,
+    segments: coveredChunkNumbers.map((n) => ({
+      start: (n - 1) * 3,
+      end: n * 3,
+      text: `発言${n}`,
+      chunkNumber: n
+    }))
+  })
+
+  it('ST-2: 停止時に欠けチャンクがあれば session-fill を録音時設定で投入する', async () => {
+    const api = createMockElectronAPI()
+    api.sessionLoad = vi.fn().mockResolvedValue(finishedSession([1, 2]))
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(liveTranscript([1]))
+    api.transcriptionEnqueueJob = vi.fn().mockResolvedValue({
+      id: 'job-1',
+      target: { type: 'session-fill', sessionId: '20261115_134200_x4f2', sourceId: 'microphone', transcriptId: 'live-001' },
+      engine: 'faster-whisper',
+      model: 'small',
+      language: 'ja',
+      status: 'queued',
+      createdAt: new Date().toISOString()
+    })
+    window.electronAPI = api
+
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+      await probe.ctx!.stopRecording()
+    })
+
+    // チャンク#2 だけ欠けている → fill ジョブを録音時の言語/モデル/エンジンで投入
+    await waitFor(() => {
+      expect(api.transcriptionEnqueueJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: {
+            type: 'session-fill',
+            sessionId: '20261115_134200_x4f2',
+            sourceId: 'microphone',
+            transcriptId: 'live-001'
+          },
+          language: 'ja',
+          model: 'small',
+          engine: 'faster-whisper'
+        })
+      )
+    })
+  })
+
+  it('ST-2: 欠けがなければジョブは投入しない', async () => {
+    const api = createMockElectronAPI()
+    api.sessionLoad = vi.fn().mockResolvedValue(finishedSession([1, 2]))
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(liveTranscript([1, 2]))
+    api.transcriptionEnqueueJob = vi.fn()
+    window.electronAPI = api
+
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+      await probe.ctx!.stopRecording()
+    })
+
+    // fire-and-forget の補完処理が走り切るのを待ってから確認する
+    await waitFor(() => {
+      expect(api.sessionLoadTranscript).toHaveBeenCalled()
+    })
+    expect(api.transcriptionEnqueueJob).not.toHaveBeenCalled()
   })
 })

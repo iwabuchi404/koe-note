@@ -24,7 +24,7 @@ const TERMINAL: ReadonlySet<TranscriptionJob['status']> = new Set([
  */
 const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const { selection, select, refreshConversations } = useWorkspace()
-  const { showToast, selectTranscript, reloadConversation } = useActiveConversation()
+  const { showToast, selectTranscript } = useActiveConversation()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('menu')
   const [jobStatus, setJobStatus] = useState<string | null>(null)
@@ -106,13 +106,12 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
         engine
       )
       setJobStatus(job.status)
+      // 完了時のリロード・一覧更新は useConversationData のジョブ購読が行う。
+      // ここでは新 transcript への切替と通知だけを担う
       watchJob(
         job,
         (updated) => {
-          void reloadConversation().then(() => {
-            if (updated.transcriptId) selectTranscript(updated.transcriptId)
-          })
-          refreshConversations()
+          if (updated.transcriptId) selectTranscript(updated.transcriptId)
           showToast('再文字起こしが完了しました')
         },
         '再文字起こし'
@@ -141,8 +140,6 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
       watchJob(
         job,
         () => {
-          void reloadConversation()
-          refreshConversations()
           showToast('欠けの補完が完了しました')
         },
         '欠けの補完'

@@ -6,6 +6,7 @@ import type { ConversationLine } from '@shared/conversation'
 import { legacyToConversationLines, mergeConversation } from '@shared/conversation'
 import { defaultConversationTitle } from '@shared/conversationList'
 import type { ConversationSelection } from '@renderer/features/workspace/WorkspaceContext'
+import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 
 /** 会話後ビューに必要なデータ一式（session/legacy を揃えた形） */
 export interface ConversationData {
@@ -66,8 +67,14 @@ export function useConversationData(selection: ConversationSelection | null): {
   // reload() で読み直すためのキー
   const [reloadKey, setReloadKey] = useState(0)
 
+  // transcript 選択は別の会話を選んだときだけリセットする。
+  // reloadKey（ジョブ完了・手動リロード）では保持し、
+  // 再文字起こし完了後の新 transcript 切替を巻き込まないようにする
   useEffect(() => {
     setActiveTranscriptId(null)
+  }, [selection])
+
+  useEffect(() => {
     if (!selection) {
       setLoadedSession(null)
       setLegacyLines(null)
@@ -165,6 +172,25 @@ export function useConversationData(selection: ConversationSelection | null): {
   const reload = useCallback(async () => {
     setReloadKey((k) => k + 1)
   }, [])
+
+  // 表示中セッションの文字起こしジョブが完了したら自動で読み直す
+  // （欠け補完・別画面からの再文字起こしも反映される）
+  const { refreshConversations } = useWorkspace()
+  const sessionId = selection?.kind === 'session' ? selection.sessionId : null
+  useEffect(() => {
+    if (!sessionId) return
+    return window.electronAPI.onTranscriptionJobUpdate((job) => {
+      if (job.status !== 'completed') return
+      const target = job.target
+      if (
+        (target.type === 'session' || target.type === 'session-fill') &&
+        target.sessionId === sessionId
+      ) {
+        void reload()
+        refreshConversations()
+      }
+    })
+  }, [sessionId, reload, refreshConversations])
 
   return { data, error, updateSessionMeta, reload, selectTranscript: setActiveTranscriptId }
 }

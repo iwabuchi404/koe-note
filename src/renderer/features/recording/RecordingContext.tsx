@@ -14,10 +14,42 @@ import { RecordingSession } from './usecases/RecordingSession'
 import { IpcSessionStore } from './services/IpcSessionStore'
 import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration, mergeWavParts } from '@shared/audioFormat'
 import type { SessionSourceKind } from '@shared/session'
+import { presentChunkNumbers } from '@shared/session'
+import { missingLiveChunkNumbers } from '@shared/transcript'
+import { enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import { RecordingState } from './types'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
+
+/**
+ * 停止直前の端数チャンクは文字起こしに送られず live transcript から
+ * 欠落する。確定したセッションの各 live transcript を調べ、未カバーの
+ * チャンクがあれば録音時の言語/モデル/エンジンで fill ジョブを投入する
+ */
+const enqueueMissingLiveChunkFill = async (
+  sessionId: string,
+  settings: AdvancedRecordingConfig['transcriptionSettings']
+): Promise<void> => {
+  const session = await window.electronAPI.sessionLoad(sessionId)
+  const engine = settings.engine ?? 'faster-whisper'
+  for (const ref of session.transcripts) {
+    if (ref.mode !== 'live') continue
+    const source = session.sources.find((s) => s.id === ref.sourceId && s.enabled)
+    if (!source) continue
+    const transcript = await window.electronAPI
+      .sessionLoadTranscript(session.id, ref.id)
+      .catch(() => null)
+    if (!transcript) continue
+    const missing = missingLiveChunkNumbers(
+      presentChunkNumbers(source.audio.chunks),
+      transcript.segments
+    )
+    if (missing.length === 0) continue
+    await enqueueSessionFill(session.id, source.id, ref.id, settings.language, settings.model, engine)
+    logger.info(`末尾チャンクの自動補完を投入 [${source.id}] ${missing.length}件`, { sessionId })
+  }
+}
 
 export interface AdvancedRecordingConfig {
   recordingSettings: {
@@ -525,6 +557,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }))
 
       // v2 セッションを締める（dual-write。失敗しても停止処理は継続する）
+      const finishedSessionId = recordingSessionRef.current?.id ?? null
       try {
         const endedAt = new Date().toISOString()
         const elapsed = recordingStartTimeRef.current
@@ -536,6 +569,14 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addError('recording', errorMessage)
       }
       recordingSessionRef.current = null
+
+      // 末尾欠落の自動補完（失敗はログのみ。停止処理は妨げない）
+      if (finishedSessionId && currentConfigRef.current.transcriptionSettings.enabled) {
+        const settings = currentConfigRef.current.transcriptionSettings
+        void enqueueMissingLiveChunkFill(finishedSessionId, settings).catch((error) =>
+          logger.warn('末尾チャンクの自動補完に失敗:', error)
+        )
+      }
 
       // サービスクリーンアップ
       audioWorkletServicesRef.current = new Map()
