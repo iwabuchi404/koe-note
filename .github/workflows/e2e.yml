@@ -1,0 +1,39 @@
+name: E2E (self-hosted)
+
+# KamoX E2E は実音声デバイス・whisper サーバー・ユーザーの録音先
+# ディレクトリに依存するため GitHub-hosted では動かない。
+# 実機を self-hosted runner（ラベル: koenote-e2e）として登録して使う。
+#
+# runner 登録手順（実機で1回だけ）:
+#   GitHub リポジトリ → Settings → Actions → Runners → New self-hosted runner
+#   → Windows 版をダウンロード・展開 → config.cmd でラベル koenote-e2e を付与
+#   → run.cmd（またはサービス化）で常駐させる
+#
+# 前提（runner マシン側）:
+#   - 実音声デバイス（desktop capture が取れる環境）
+#   - whisper-server が起動できる環境（whisper-server/dist 同梱）
+#   - 録音先がアプリ設定で有効（settings.json の saveFolder）
+#
+# ローカルでも同じ手順で動く: `npm run e2e`
+
+on:
+  workflow_dispatch:
+
+jobs:
+  kamox-e2e:
+    runs-on: [self-hosted, koenote-e2e]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npm run fetch:speech-bin
+      - name: KamoX E2E 実行
+        run: npm run e2e
+        env:
+          # リポジトリ同梱の speech-bin を使う（dir 指定は自動で exe を補完）
+          SPEECH_CPP_PATH: speech-bin
+          KOENOTE_E2E_SAVE_DIR: ${{ github.workspace }}/e2e-export

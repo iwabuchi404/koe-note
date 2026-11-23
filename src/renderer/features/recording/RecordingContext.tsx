@@ -1,0 +1,666 @@
+/**
+ * RecordingContext - グローバル録音状態管理
+ * タブ切り替え時も録音状態を維持する
+ */
+
+import React, { createContext, useContext, useRef, useState, useCallback, useEffect } from 'react'
+import { AudioWorkletRecordingService, AudioSourceConfig, ChunkReadyEvent, RecordingStats } from './services/AudioWorkletRecordingService'
+import type {
+  AudioFile,
+  ChunkTranscriptionResult,
+  ChunkTranscriptionProgress
+} from '@shared/types'
+import { RecordingSession } from './usecases/RecordingSession'
+import { IpcSessionStore } from './services/IpcSessionStore'
+import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration, mergeWavParts } from '@shared/audioFormat'
+import type { SessionSourceKind } from '@shared/session'
+import { AdvancedRecordingTabData } from '@renderer/features/tabs/TabTypes'
+import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
+
+const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
+
+export interface AdvancedRecordingConfig {
+  recordingSettings: {
+    /**
+     * 録音ソース。
+     * 'separate' はマイクとデスクトップ音声を別トラックとして録音する
+     * （v2 セッションの sources[] に2件。両トラックを個別にライブ文字起こしする）
+     */
+    source: 'microphone' | 'desktop' | 'mix' | 'separate'
+    deviceId?: string
+    chunkSize: number
+    chunkDuration: number
+    chunkSizeMode: 'bytes' | 'duration'
+    format: 'mp3' | 'wav'
+    /** WAV 出力時のサンプルレート（未指定は 44100） */
+    wavSampleRate?: number
+  }
+  transcriptionSettings: {
+    enabled: boolean
+    serverUrl: string
+    language: 'ja' | 'en' | 'auto'
+    model: string  // 動的なモデルIDに対応
+  }
+}
+
+interface RecordingContextType {
+  // 状態
+  recordingData: AdvancedRecordingTabData
+  isRecording: boolean
+  /** 現在録音中のファイル情報（ライブラリの「録音中」表示用） */
+  recordingFile: AudioFile | null
+  
+  // アクション
+  startRecording: (config: AdvancedRecordingConfig) => Promise<void>
+  stopRecording: () => Promise<Blob | null>
+  updateConfig: (newConfig: Partial<AdvancedRecordingConfig>) => void
+  
+  // ヘルパー
+  getChunkById: (id: number) => AdvancedRecordingTabData['chunks'][0] | undefined
+  getTotalDuration: () => number
+  getTotalDataSize: () => number
+  getChunksCount: () => number
+  getErrorsCount: () => number
+  getTranscriptionCount: () => number
+  hasTranscriptionData: () => boolean
+  
+  // ダウンロード機能
+  downloadChunk: (chunkId: number) => void
+  downloadAllChunks: () => Promise<void>
+}
+
+const RecordingContext = createContext<RecordingContextType | null>(null)
+
+export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // 録音中ファイル情報（AppContext から移管。ライブラリ側が参照する）
+  const [recordingFile, setRecordingFile] = useState<AudioFile | null>(null)
+  // 現在の設定を保持
+  const currentConfigRef = useRef<AdvancedRecordingConfig>({
+    recordingSettings: {
+      source: 'microphone',
+      deviceId: undefined,
+      chunkSize: 64,
+      chunkDuration: 3.0,
+      chunkSizeMode: 'duration',
+      format: 'mp3'
+    },
+    transcriptionSettings: {
+      enabled: true,
+      serverUrl: 'ws://localhost:8770',
+      language: 'ja',
+      model: 'small'
+    }
+  })
+
+  // 録音データ状態（グローバル）
+  const [recordingData, setRecordingData] = useState<AdvancedRecordingTabData>({
+    startTime: new Date(),
+    duration: 0,
+    audioLevel: 0,
+    isRecording: false,
+    recordingSettings: currentConfigRef.current.recordingSettings,
+    transcriptionSettings: currentConfigRef.current.transcriptionSettings,
+    chunks: [],
+    stats: {
+      totalChunks: 0,
+      totalDataSize: 0,
+      currentBitrate: 0,
+      processedSamples: 0
+    },
+    errors: []
+  })
+
+  // サービス参照（グローバル）。separate 録音ではソースごとに1本ずつ持つ
+  const audioWorkletServicesRef = useRef<Map<string, AudioWorkletRecordingService>>(new Map())
+  const statsBySourceRef = useRef<Map<string, RecordingStats>>(new Map())
+  const recordingStartTimeRef = useRef<number>(0)
+  const baseFileNameRef = useRef<string>('')
+  // v2 セッション永続化
+  const recordingSessionRef = useRef<RecordingSession | null>(null)
+
+  // エラー追加ヘルパー
+  const addError = useCallback((type: 'recording' | 'transcription' | 'encoding', message: string) => {
+    const newError = {
+      timestamp: new Date(),
+      type,
+      message
+    }
+    
+    setRecordingData(prev => ({
+      ...prev,
+      errors: [...prev.errors, newError]
+    }))
+
+    logger.error(`グローバル録音 ${type} エラー: ${message}`)
+  }, [])
+
+  // チャンク準備完了コールバック（sourceId = トラック識別子）
+  const handleChunkReady = useCallback((sourceId: string) => async (event: ChunkReadyEvent) => {
+    logger.info(`グローバル録音 [${sourceId}] チャンク#${event.chunkNumber}生成`, { size: event.size })
+
+    const newChunk = {
+      id: event.chunkNumber,
+      sourceId,
+      size: event.size,
+      timestamp: new Date(event.timestamp),
+      blob: event.chunk,
+      transcriptionStatus: 'pending' as const
+    }
+
+    setRecordingData(prev => ({
+      ...prev,
+      chunks: [...prev.chunks, newChunk]
+    }))
+
+    // セッションへの保存（失敗しても録音は継続する）
+    try {
+      await recordingSessionRef.current?.appendChunk(
+        sourceId,
+        event.chunkNumber,
+        event.chunk,
+        new Date(event.timestamp).toISOString(),
+        event.durationSeconds
+      )
+    } catch (error) {
+      const errorMessage = `[${sourceId}] チャンク#${event.chunkNumber}セッション保存失敗: ${error instanceof Error ? error.message : String(error)}`
+      addError('recording', errorMessage)
+    }
+  }, [addError])
+
+  // 録音統計更新コールバック（複数ソースの統計は合算。音量は最大値）
+  const handleStatsUpdate = useCallback((sourceId: string) => (stats: RecordingStats) => {
+    statsBySourceRef.current.set(sourceId, stats)
+
+    const merged = [...statsBySourceRef.current.values()].reduce(
+      (acc, s) => ({
+        totalChunks: acc.totalChunks + s.chunksGenerated,
+        totalDataSize: acc.totalDataSize + s.totalDataSize,
+        currentBitrate: acc.currentBitrate + s.currentBitrate,
+        processedSamples: acc.processedSamples + s.processedSamples,
+        audioLevel: Math.max(acc.audioLevel, s.audioLevel)
+      }),
+      { totalChunks: 0, totalDataSize: 0, currentBitrate: 0, processedSamples: 0, audioLevel: 0 }
+    )
+
+    const currentTime = Date.now()
+    const duration = recordingStartTimeRef.current ? (currentTime - recordingStartTimeRef.current) / 1000 : 0
+
+    setRecordingData(prev => ({
+      ...prev,
+      duration,
+      audioLevel: merged.audioLevel,
+      stats: {
+        totalChunks: merged.totalChunks,
+        totalDataSize: merged.totalDataSize,
+        currentBitrate: merged.currentBitrate,
+        processedSamples: merged.processedSamples
+      }
+    }))
+  }, [])
+
+  // エラーコールバック（sourceId をメッセージに付けて区別可能に）
+  const handleError = useCallback((sourceId: string) => (error: Error) => {
+    addError('recording', `[${sourceId}] ${error.message}`)
+  }, [addError])
+
+  // 文字起こし結果コールバック（sourceId = トラック識別子）
+  const handleTranscriptionResult = useCallback((sourceId: string) => async (result: ChunkTranscriptionResult) => {
+    logger.info(`グローバル録音 [${sourceId}] 文字起こし結果 #${result.chunkNumber}:`, result.text)
+
+    setRecordingData(prev => ({
+      ...prev,
+      chunks: prev.chunks.map(chunk =>
+        chunk.sourceId === sourceId && chunk.id === result.chunkNumber
+          ? { ...chunk, transcriptionStatus: 'completed' as const, transcriptionText: result.text }
+          : chunk
+      )
+    }))
+
+    // 文字起こし結果をセッションの transcript に反映
+    // （失敗しても録音は継続する）
+    if (result.text && result.text.trim()) {
+      try {
+        await recordingSessionRef.current?.appendTranscription(sourceId, result.chunkNumber, result.text)
+        logger.info(`グローバル録音 [${sourceId}] チャンク#${result.chunkNumber}セッションtranscript保存完了`)
+      } catch (error) {
+        const errorMessage = `[${sourceId}] チャンク#${result.chunkNumber}セッションtranscript保存失敗: ${error instanceof Error ? error.message : String(error)}`
+        addError('transcription', errorMessage)
+      }
+    }
+  }, [addError])
+
+  // 文字起こし進捗コールバック（sourceId = トラック識別子）
+  const handleTranscriptionProgress = useCallback((sourceId: string) => (progress: ChunkTranscriptionProgress) => {
+    logger.info(`グローバル録音 [${sourceId}] 文字起こし進捗 #${progress.chunkNumber}:`, progress.status)
+
+    const status = progress.status === 'completed' ? 'completed' :
+                   progress.status === 'failed' ? 'failed' : 'processing'
+
+    setRecordingData(prev => ({
+      ...prev,
+      chunks: prev.chunks.map(chunk =>
+        chunk.sourceId === sourceId && chunk.id === progress.chunkNumber
+          ? { ...chunk, transcriptionStatus: status }
+          : chunk
+      )
+    }))
+  }, [])
+
+  // 録音開始
+  const startRecording = useCallback(async (config: AdvancedRecordingConfig) => {
+    try {
+      if (recordingData.isRecording) {
+        logger.warn('既に録音中です')
+        return
+      }
+
+      logger.info('グローバル録音システム開始', { config })
+
+      // 設定を更新
+      currentConfigRef.current = config
+
+      // 前回セッションのエラーをクリア（この後の開始処理で記録される
+      // エラーは末尾の状態初期化で消えないよう prev.errors を引き継ぐ）
+      setRecordingData(prev => ({ ...prev, errors: [] }))
+
+      // ベースファイル名生成（design-doc準拠）
+      const timestamp = new Date().toISOString()
+        .replace(/:/g, '')
+        .replace(/\./g, '')
+        .replace(/[-T]/g, '_')
+        .slice(0, 15) // YYYYMMDD_HHMMSS
+      baseFileNameRef.current = `recording_${timestamp}`
+
+      // 録音パイプライン定義（separate はマイク・デスクトップの2トラック）
+      // connectionId はライブ文字起こし WS の多重化 ID とする
+      const sourceKindMap: Record<AudioSourceConfig['type'], SessionSourceKind> = {
+        microphone: 'microphone',
+        desktop: 'desktop',
+        mix: 'mixed'
+      }
+      const pipelines: Array<{
+        sourceId: string
+        kind: SessionSourceKind
+        audioConfig: AudioSourceConfig
+        connectionId?: string
+      }> = config.recordingSettings.source === 'separate'
+        ? [
+            {
+              sourceId: 'microphone',
+              kind: 'microphone',
+              audioConfig: { type: 'microphone', deviceId: config.recordingSettings.deviceId },
+              connectionId: 'microphone'
+            },
+            {
+              sourceId: 'desktop',
+              kind: 'desktop',
+              audioConfig: { type: 'desktop' },
+              connectionId: 'desktop'
+            }
+          ]
+        : [
+            {
+              sourceId: sourceKindMap[config.recordingSettings.source],
+              kind: sourceKindMap[config.recordingSettings.source],
+              audioConfig: {
+                type: config.recordingSettings.source as AudioSourceConfig['type'],
+                deviceId: config.recordingSettings.deviceId
+              }
+            }
+          ]
+
+      // 実エンコーディング（WAV 直接書き出し時は設定レートが実レート。
+      // offset/duration 換算・チャンク閾値を実ファイルに合わせるため）
+      const recordingEncoding = {
+        ...DEFAULT_ENCODING,
+        sampleRate: config.recordingSettings.format === 'wav'
+          ? (config.recordingSettings.wavSampleRate ?? DEFAULT_WAV_SAMPLE_RATE)
+          : DEFAULT_ENCODING.sampleRate
+      }
+
+      // v2 セッション開始（失敗しても録音は継続する）
+      recordingSessionRef.current = null
+      try {
+        const session = new RecordingSession(new IpcSessionStore())
+        await session.start({
+          sources: pipelines.map((pipeline) => ({
+            id: pipeline.sourceId,
+            kind: pipeline.kind,
+            device: pipeline.audioConfig.deviceId,
+            format: config.recordingSettings.format,
+            encoding: { ...recordingEncoding },
+            transcription: config.transcriptionSettings.enabled
+              ? {
+                  engine: 'faster-whisper',
+                  model: config.transcriptionSettings.model,
+                  language: config.transcriptionSettings.language
+                }
+              : undefined
+          })),
+          meta: { displayName: baseFileNameRef.current }
+        })
+        recordingSessionRef.current = session
+        logger.info('v2 セッション開始', { sessionId: session.id })
+      } catch (error) {
+        const errorMessage = `セッション作成失敗: ${error instanceof Error ? error.message : String(error)}`
+        addError('recording', errorMessage)
+      }
+
+      // ソースごとの AudioWorkletRecordingService を作成して開始する。
+      // 1ソースの開始失敗は他ソースの録音を止めない（全滅した場合のみ例外）
+      audioWorkletServicesRef.current = new Map()
+      statsBySourceRef.current = new Map()
+      let startedCount = 0
+      for (const pipeline of pipelines) {
+        const service = new AudioWorkletRecordingService(
+          handleChunkReady(pipeline.sourceId),
+          handleError(pipeline.sourceId),
+          handleStatsUpdate(pipeline.sourceId),
+          handleTranscriptionResult(pipeline.sourceId),
+          handleTranscriptionProgress(pipeline.sourceId)
+        )
+
+        if (config.transcriptionSettings.enabled) {
+          service.setTranscriptionConfig({
+            enabled: true,
+            serverUrl: config.transcriptionSettings.serverUrl,
+            language: config.transcriptionSettings.language,
+            connectionId: pipeline.connectionId
+          })
+        }
+        // duration モードは実フォーマットで閾値を再計算する
+        // （UI の chunkSize は MP3 前提の表示値なので WAV ではずれる）
+        const thresholdBytes = config.recordingSettings.chunkSizeMode === 'duration'
+          ? chunkBytesForDuration(
+              config.recordingSettings.chunkDuration,
+              config.recordingSettings.format,
+              recordingEncoding
+            )
+          : config.recordingSettings.chunkSize * 1024
+        service.setChunkSizeThreshold(thresholdBytes)
+        service.setOutputFormat(
+          config.recordingSettings.format,
+          config.recordingSettings.wavSampleRate ?? DEFAULT_WAV_SAMPLE_RATE
+        )
+
+        try {
+          await service.startWithConfig(pipeline.audioConfig)
+          audioWorkletServicesRef.current.set(pipeline.sourceId, service)
+          startedCount++
+        } catch (error) {
+          const errorMessage = `[${pipeline.sourceId}] 録音開始失敗: ${error instanceof Error ? error.message : String(error)}`
+          addError('recording', errorMessage)
+          service.stop().catch(() => undefined)
+        }
+      }
+      if (startedCount === 0) {
+        throw new Error('すべての録音ソースの開始に失敗しました')
+      }
+      
+      recordingStartTimeRef.current = Date.now()
+      const now = new Date()
+      setRecordingData(prev => ({
+        ...prev,
+        isRecording: true,
+        audioLevel: 0,
+        startTime: now,
+        recordingSettings: config.recordingSettings,
+        transcriptionSettings: config.transcriptionSettings,
+        chunks: []
+      }))
+
+      // 左ペインとの連携: 録音中ファイル情報を設定
+      // セッションが作れている場合はセッション ID を表示名にする
+      // （停止後にライブラリへ現れる項目と一致させるため）
+      const sessionId = recordingSessionRef.current?.id
+      const recordingFileInfo = {
+        id: sessionId ?? baseFileNameRef.current,
+        filename: sessionId ?? `${baseFileNameRef.current}.${config.recordingSettings.format}`,
+        isSession: sessionId != null,
+        sessionId: sessionId ?? undefined,
+        filepath: '', // 保存先は後で決定
+        format: config.recordingSettings.format,
+        size: 0,
+        createdAt: now,
+        duration: 0,
+        isRecording: true,
+        hasTranscriptionFile: config.transcriptionSettings.enabled,
+        transcriptionPath: recordingSessionRef.current?.transcriptFile,
+        isPairedFile: config.transcriptionSettings.enabled
+      }
+      setRecordingFile(recordingFileInfo)
+
+      // 左ペインは setRecordingFile の変更で自動更新される
+
+      logger.info('グローバル録音システム開始完了', { baseName: baseFileNameRef.current })
+
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error)
+      addError('recording', `録音開始失敗: ${errorMessage}`)
+      throw error
+    }
+  }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile])
+
+  // 録音停止
+  const stopRecording = useCallback(async (): Promise<Blob | null> => {
+    try {
+      if (audioWorkletServicesRef.current.size === 0) {
+        addError('recording', '録音サービスが初期化されていません')
+        return null
+      }
+
+      logger.info('グローバル録音システム停止開始')
+
+      // 全ソースを停止（1つの失敗が他の停止を妨げないよう個別に await する）
+      const blobs: Blob[] = []
+      for (const [sourceId, service] of audioWorkletServicesRef.current) {
+        try {
+          const blob = await service.stop()
+          if (blob) blobs.push(blob)
+        } catch (error) {
+          const errorMessage = `[${sourceId}] 録音停止エラー: ${error instanceof Error ? error.message : String(error)}`
+          addError('recording', errorMessage)
+        }
+      }
+      const finalBlob = blobs[0] ?? new Blob()
+      
+      // 未処理チャンクをキャンセル処理
+      setRecordingData(prev => ({
+        ...prev,
+        isRecording: false,
+        audioLevel: 0,
+        chunks: prev.chunks.map(chunk => {
+          if (chunk.transcriptionStatus === 'pending' || chunk.transcriptionStatus === 'processing') {
+            return {
+              ...chunk,
+              transcriptionStatus: 'failed' as const,
+              transcriptionText: '録音停止によりキャンセル'
+            }
+          }
+          return chunk
+        })
+      }))
+
+      // v2 セッションを締める（dual-write。失敗しても停止処理は継続する）
+      try {
+        const endedAt = new Date().toISOString()
+        const elapsed = recordingStartTimeRef.current
+          ? (Date.now() - recordingStartTimeRef.current) / 1000
+          : 0
+        await recordingSessionRef.current?.finalize(endedAt, elapsed)
+      } catch (error) {
+        const errorMessage = `セッション確定失敗: ${error instanceof Error ? error.message : String(error)}`
+        addError('recording', errorMessage)
+      }
+      recordingSessionRef.current = null
+
+      // サービスクリーンアップ
+      audioWorkletServicesRef.current = new Map()
+      statsBySourceRef.current = new Map()
+      recordingStartTimeRef.current = 0
+
+      // 左ペインとの連携: 録音中状態をクリア
+      setRecordingFile(null)
+
+      // 左ペインは setRecordingFile(null) の変更で自動更新される
+
+      logger.info('グローバル録音システム停止完了', { finalBlobSize: finalBlob.size })
+      return finalBlob
+
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error)
+      addError('recording', `録音停止失敗: ${errorMessage}`)
+      return null
+    }
+  }, [addError, setRecordingFile])
+
+  // 設定更新
+  const updateConfig = useCallback((newConfig: Partial<AdvancedRecordingConfig>) => {
+    if (recordingData.isRecording) {
+      addError('recording', '録音中は設定を変更できません')
+      return
+    }
+
+    // 現在の設定を更新
+    currentConfigRef.current = {
+      recordingSettings: { ...currentConfigRef.current.recordingSettings, ...newConfig.recordingSettings },
+      transcriptionSettings: { ...currentConfigRef.current.transcriptionSettings, ...newConfig.transcriptionSettings }
+    }
+
+    setRecordingData(prev => ({
+      ...prev,
+      recordingSettings: { ...prev.recordingSettings, ...newConfig.recordingSettings },
+      transcriptionSettings: { ...prev.transcriptionSettings, ...newConfig.transcriptionSettings }
+    }))
+
+    logger.info('グローバル録音設定更新', newConfig)
+  }, [recordingData.isRecording, addError])
+
+  // チャンクダウンロード
+  const downloadChunk = useCallback((chunkId: number) => {
+    const chunk = recordingData.chunks.find(c => c.id === chunkId)
+    if (!chunk) {
+      addError('recording', `チャンク#${chunkId}が見つかりません`)
+      return
+    }
+
+    const url = URL.createObjectURL(chunk.blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `recording_chunk_${chunkId}.${recordingData.recordingSettings.format}`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+
+    logger.info(`チャンク#${chunkId}ダウンロード完了`)
+  }, [recordingData.chunks, recordingData.recordingSettings.format, addError])
+
+  // 全チャンク統合ダウンロード（トラック別。WAV はヘッダを再構成する）
+  const downloadAllChunks = useCallback(async () => {
+    if (recordingData.chunks.length === 0) {
+      addError('recording', 'ダウンロード可能なチャンクがありません')
+      return
+    }
+
+    const format = recordingData.recordingSettings.format
+    const mimeType = format === 'mp3' ? 'audio/mp3' : 'audio/wav'
+
+    // separate 録音では複数ソースのチャンクが混在するため
+    // sourceId ごとに分けて結合する（混ぜると破損する）
+    const bySource = new Map<string, typeof recordingData.chunks>()
+    for (const chunk of recordingData.chunks) {
+      const key = chunk.sourceId ?? 'audio'
+      const list = bySource.get(key) ?? []
+      list.push(chunk)
+      bySource.set(key, list)
+    }
+
+    const timestamp = new Date().toISOString()
+      .replace(/:/g, '')
+      .replace(/\./g, '')
+      .replace(/[-T]/g, '_')
+      .slice(0, 15) // YYYYMMDD_HHMMSS
+
+    for (const [sourceId, chunks] of bySource) {
+      let finalBlob: Blob
+      if (format === 'wav') {
+        // WAV は各チャンク先頭の RIFF ヘッダを剥がして PCM 連結し
+        // data サイズを書き換えたヘッダを付け直す（素連結は破損する）
+        const parts = await Promise.all(
+          chunks.map(async (chunk) => new Uint8Array(await chunk.blob.arrayBuffer()))
+        )
+        finalBlob = new Blob([mergeWavParts(parts)], { type: mimeType })
+      } else {
+        // MP3 はフレーム連結が有効なので素連結でよい
+        finalBlob = new Blob(chunks.map((chunk) => chunk.blob), { type: mimeType })
+      }
+
+      const suffix = bySource.size > 1 ? `_${sourceId}` : ''
+      const url = URL.createObjectURL(finalBlob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `recording_${timestamp}${suffix}.${format}`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    }
+
+    logger.info(`統合ファイルダウンロード完了`, {
+      chunksCount: recordingData.chunks.length,
+      sources: bySource.size
+    })
+  }, [recordingData.chunks, recordingData.recordingSettings.format, addError])
+
+  // クリーンアップ（アプリ終了時）
+  useEffect(() => {
+    return () => {
+      for (const service of audioWorkletServicesRef.current.values()) {
+        service.stop().catch(error => {
+          logger.error('グローバル録音サービスクリーンアップエラー:', error)
+        })
+      }
+    }
+  }, [])
+
+  const contextValue: RecordingContextType = {
+    // 状態
+    recordingData,
+    isRecording: recordingData.isRecording,
+    recordingFile,
+
+    // アクション
+    startRecording,
+    stopRecording,
+    updateConfig,
+
+    // ヘルパー
+    getChunkById: (id: number) => recordingData.chunks.find(c => c.id === id),
+    getTotalDuration: () => recordingData.duration,
+    getTotalDataSize: () => recordingData.stats.totalDataSize,
+    getChunksCount: () => recordingData.chunks.length,
+    getErrorsCount: () => recordingData.errors.length,
+    getTranscriptionCount: () => recordingData.chunks.reduce((n, c) => (c.transcriptionText ? n + 1 : n), 0),
+    hasTranscriptionData: () => recordingData.chunks.some(c => c.transcriptionText && c.transcriptionText.trim()),
+
+    // ダウンロード機能
+    downloadChunk,
+    downloadAllChunks
+  }
+
+  return (
+    <RecordingContext.Provider value={contextValue}>
+      {children}
+    </RecordingContext.Provider>
+  )
+}
+
+// RecordingContextの使用フック
+export const useRecordingContext = (): RecordingContextType => {
+  const context = useContext(RecordingContext)
+  if (!context) {
+    throw new Error('useRecordingContext must be used within RecordingProvider')
+  }
+  return context
+}

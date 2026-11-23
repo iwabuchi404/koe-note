@@ -1,11 +1,10 @@
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const webpack = require('webpack');
-const CopyWebpackPlugin = require('copy-webpack-plugin');
 
 module.exports = {
   target: 'web',
-  entry: './src/renderer/index.tsx',
+  entry: './src/renderer/app/index.tsx',
   output: {
     path: path.resolve(__dirname, 'dist/renderer'),
     filename: 'renderer.js',
@@ -46,7 +45,7 @@ module.exports = {
   },
   plugins: [
     new HtmlWebpackPlugin({
-      template: './src/renderer/index.html',
+      template: './src/renderer/app/index.html',
       filename: 'index.html',
     }),
     new webpack.DefinePlugin({
@@ -56,11 +55,6 @@ module.exports = {
     new webpack.ProvidePlugin({
       process: 'process/browser',
       Buffer: ['buffer', 'Buffer'],
-    }),
-    new CopyWebpackPlugin({
-      patterns: [
-        { from: 'node_modules/lamejs/lame.min.js', to: 'lame.min.js' },
-      ],
     }),
  ],
   devServer: {
