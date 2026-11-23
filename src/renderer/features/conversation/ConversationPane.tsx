@@ -14,13 +14,23 @@ import LiveConversationView from './LiveConversationView'
 const ConversationPane: React.FC = () => {
   const { selection } = useWorkspace()
   const startConversation = useStartConversation()
-  const { isRecording } = useRecordingContext()
+  const { isRecording, isStarting } = useRecordingContext()
   const { data, error, updateSessionMeta, toast } = useActiveConversation()
 
   let content: React.ReactNode
 
-  // 空状態: 「● 新しい会話」ボタンだけ（説明文は置かない）
-  if (!selection && !isRecording) {
+  // 開始処理中: デバイス取得・エンジン接続に数秒かかるのでローダーを出す
+  if (isStarting && !isRecording) {
+    content = (
+      <div className="main-empty">
+        <div className="loader" data-testid="start-loader">
+          <span className="spin spin-lg" />
+          会話を開始しています…
+        </div>
+      </div>
+    )
+  } else if (!selection && !isRecording) {
+    // 空状態: 「● 新しい会話」ボタンだけ（説明文は置かない）
     content = (
       <div className="main-empty">
         <button className="newbtn" data-testid="new-conversation-empty" onClick={() => { void startConversation() }}>

@@ -6,7 +6,7 @@
  * - 終了すると同じセッションが会話後ビューで開く
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import type { ChunkReadyEvent, RecordingStats } from '@renderer/features/recording/services/AudioWorkletRecordingService'
 import type { ChunkTranscriptionResult } from '@shared/types'
 import {
@@ -403,6 +403,46 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(writeText).toHaveBeenCalled()
     })
     expect(writeText.mock.calls[0][0]).toContain(`会議「${expected}」`)
+  })
+
+  it('再生位置の帯をクリック/ドラッグするとシークする', async () => {
+    api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    // 音声読込完了（再生ボタンが出る）まで待つ
+    await waitFor(() => {
+      expect(screen.getByTestId('play-toggle')).toBeTruthy()
+    })
+
+    // 帯の矩形を 100px 幅として中央（50%）をクリック → 10秒×0.5=5秒へ
+    // jsdom には PointerEvent が無いため MouseEvent で pointer* 型を作る
+    const track = screen.getByTestId('track')
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      left: 0, right: 100, width: 100, top: 0, bottom: 4, height: 4, x: 0, y: 0,
+      toJSON: () => ({})
+    } as DOMRect)
+    const ptr = (type: string, clientX: number, buttons = 1) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX, buttons })
+    fireEvent(track, ptr('pointerdown', 50))
+    await waitFor(() => {
+      expect(screen.getByTestId('play-position').textContent).toContain('0:05')
+    })
+
+    // ドラッグ（pointermove with buttons=1）でさらに進める → 8秒
+    fireEvent(track, ptr('pointermove', 80))
+    await waitFor(() => {
+      expect(screen.getByTestId('play-position').textContent).toContain('0:08')
+    })
+
+    // 範囲外はクランプ（左端より左 → 0秒）
+    fireEvent(track, ptr('pointerdown', -20))
+    await waitFor(() => {
+      expect(screen.getByTestId('play-position').textContent).toContain('0:00')
+    })
   })
 
   it('S6: 印が決定→重要の順で記録パネルに並び、まとめるでコピー', async () => {

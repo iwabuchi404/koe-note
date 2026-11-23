@@ -231,3 +231,14 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
   - 修正: `file:loadAudio` の IPC 契約に `sourceId?` を追加し preload・ElectronAPI 型・Mock を貫通。`ConversationData.audioSourceId` を新設し、再生ソースは「表示中の transcript 群」から選ぶ — shared/transcript.ts の `audioSourceIdForPlayback`（セグメントのある最初の transcript の sourceId、全て空なら先頭にフォールバック）。…メニューで transcript を切り替えると対応トラックの音声が再生される（UI 追加なし・既存の transcript 選択に追従）
   - テスト: transcript.test.ts +4件（セグメント有り優先・単一・全空フォールバック・0件で undefined）
   - npm test **526 pass（8 skip）** / tsc clean / build OK / `npm run e2e` **41 pass / 0 fail**
+- 2026-11-23 実機 UI 修正7件（シーク・サイドバー可変・録音ボタン・loader・ステータスバー等）:
+  1. 再生スライダー — `data-testid="track"` の帯をポインタ操作可能に（pointerdown/move で getBoundingClientRect から比率計算→seek、範囲外クランプ、draggingRef でドラッグ中の timeupdate 上書きを防止、role=slider+aria-value*）
+  2. アイコンサイズ・位置ずれ — ボタン内グリフの font-size/line-height を統一、flex 中央揃え、win-btn グリフの垂直ずれ修正、未定義変数 `--radius-card` を `--radius-main` に修正（既存バグ）
+  3. 左右サイドバー可変 — `.cols` を5列グリッド化し `resize-left`/`resize-right` ハンドルを新設（pointer ドラッグで幅変更・左160–480px/右200–560px にクランプ・localStorage `koeNote_paneLeft`/`koeNote_paneRight` に保持）
+  4. TitleBar/StatusBar 拡大＋ボーダー — TitleBar 36→40px・StatusBar 24→28px、各々下/上ボーダー追加
+  5. 録音ボタンを四角に — `.newconv` の border-radius を pill→--radius-main、開始中はスピナー＋「開始中…」表示
+  6. 録音開始 loader — `RecordingContext` に `isStarting` を公開（startingRef と連動）。TitleBar は開始中ボタン＋▾ を無効化、ConversationPane は `start-loader`（スピナー＋「会話を開始しています…」）を表示
+  7. StatusBar の情報拡充 — 録音中/開始中は transcription health より優先して「録音中」「録音を開始しています…」（data-health=recording）を表示、`statusbar-engine` に「エンジン名 · 選択モデル」を追加（TRANSCRIPTION_ENGINES のラベルを共有化）
+  - 新規テスト: MainLayout.test.tsx 4件（ドラッグ・逆方向・クランプ・永続化）・TitleBar +1件（開始中無効化）・StatusBar +2件（エンジン/モデル表示・録音状態優先）・ConversationPane +1件（シーク操作）＋ tests/mocks/audioWorklet.ts（startWithConfig の resolve/reject/pending を制御する共通モック）
+  - jsdom には PointerEvent が無いため、テストでは MouseEvent で pointer* 型イベントを生成して clientX/buttons を渡す
+  - npm test **542 pass** / tsc clean / build OK / `npm run e2e` **41 pass / 0 fail**（E2E 実行のため残存 dev-server PID 26080 を停止）

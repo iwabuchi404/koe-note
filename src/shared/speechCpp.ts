@@ -16,6 +16,12 @@ export const TRANSCRIPTION_ENGINES = {
 export type TranscriptionEngineId =
   (typeof TRANSCRIPTION_ENGINES)[keyof typeof TRANSCRIPTION_ENGINES]
 
+/** エンジンの表示名（設定画面・ステータスバーで共通） */
+export const TRANSCRIPTION_ENGINE_LABELS: Record<TranscriptionEngineId, string> = {
+  'faster-whisper': 'Kotoba-Whisper',
+  'speech.cpp': 'speech.cpp'
+}
+
 /** speech.cpp サーバーの既定ポート（127.0.0.1 バインド） */
 export const SPEECH_CPP_PORT = 8780
 

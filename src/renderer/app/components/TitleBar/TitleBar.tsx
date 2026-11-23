@@ -21,7 +21,7 @@ const TitleBar: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
   const menuRef = useRef<HTMLDivElement>(null)
-  const { isRecording } = useRecordingContext()
+  const { isRecording, isStarting } = useRecordingContext()
   const { sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
   const startConversation = useStartConversation()
 
@@ -107,15 +107,23 @@ const TitleBar: React.FC = () => {
           <button
             className="newbtn"
             data-testid="new-conversation"
+            disabled={isStarting}
             onClick={() => { void startConversation() }}
           >
-            ● 新しい会話
+            {isStarting ? (
+              <>
+                <span className="spin" /> 開始中…
+              </>
+            ) : (
+              '● 新しい会話'
+            )}
           </button>
           <button
             className="newbtn-caret"
             data-testid="new-conversation-menu"
             aria-label="音源を選択"
             aria-expanded={isMenuOpen}
+            disabled={isStarting}
             onClick={() => setIsMenuOpen((v) => !v)}
           >
             ▾

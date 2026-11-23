@@ -6,13 +6,27 @@
  * - アクティブな後処理ジョブ → 「文字起こし中 n/m」
  * - 失敗ジョブのエラー短文を表示
  */
-import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import StatusBar from '@renderer/app/components/StatusBar/StatusBar'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import {
+  RecordingProvider,
+  useRecordingContext,
+  type AdvancedRecordingConfig
+} from '@renderer/features/recording/RecordingContext'
 import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import {
+  mockAudioWorklet,
+  resetMockAudioWorklet,
+  resolvePendingStarts
+} from '../mocks/audioWorklet'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
+
+vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', async () => ({
+  AudioWorkletRecordingService: (await import('../mocks/audioWorklet')).MockAudioWorkletRecordingService
+}))
 
 const job = (over: Partial<TranscriptionJob>): TranscriptionJob => ({
   id: 'job-1',
@@ -25,12 +39,37 @@ const job = (over: Partial<TranscriptionJob>): TranscriptionJob => ({
   ...over
 })
 
+const probe: { ctx: ReturnType<typeof useRecordingContext> | null } = { ctx: null }
+const Probe: React.FC = () => {
+  probe.ctx = useRecordingContext()
+  return null
+}
+
 const renderStatusBar = () =>
   render(
     <SettingsProvider>
-      <StatusBar />
+      <RecordingProvider>
+        <Probe />
+        <StatusBar />
+      </RecordingProvider>
     </SettingsProvider>
   )
+
+const makeConfig = (): AdvancedRecordingConfig => ({
+  recordingSettings: {
+    source: 'microphone',
+    chunkSize: 64,
+    chunkDuration: 3.0,
+    chunkSizeMode: 'duration',
+    format: 'mp3'
+  },
+  transcriptionSettings: {
+    enabled: false,
+    serverUrl: 'ws://localhost:8770',
+    language: 'ja',
+    model: 'small'
+  }
+})
 
 describe('StatusBar（S8: 状態表示）', () => {
   let api: ReturnType<typeof createMockElectronAPI>
@@ -39,6 +78,8 @@ describe('StatusBar（S8: 状態表示）', () => {
     api = createMockElectronAPI()
     ;(window as unknown as { electronAPI: typeof api }).electronAPI = api
     localStorage.clear()
+    resetMockAudioWorklet()
+    probe.ctx = null
   })
 
   it('サーバー稼働＋モデル導入済みなら「文字起こし準備OK」', async () => {
@@ -109,6 +150,41 @@ describe('StatusBar（S8: 状態表示）', () => {
       expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
     )
     expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
+  })
+
+  it('エンジンと選択モデルを表示する', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'faster-whisper', model: 'small', language: 'ja' })
+    )
+    renderStatusBar()
+    expect(await screen.findByTestId('statusbar-engine')).toHaveTextContent(
+      'Kotoba-Whisper · small'
+    )
+  })
+
+  it('開始中→録音中は文字起こし状態より録音状態を優先表示する', async () => {
+    mockAudioWorklet.mode = 'pending'
+    renderStatusBar()
+
+    // 録音開始（startWithConfig が保留中 → isStarting）
+    await act(async () => {
+      void probe.ctx!.startRecording(makeConfig())
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent(
+        '録音を開始しています…'
+      )
+    )
+    expect(screen.getByTestId('transcription-status').dataset.health).toBe('recording')
+
+    // 開始完了 → 録音中
+    await act(async () => {
+      resolvePendingStarts()
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('録音中')
+    )
   })
 
   it('speech.cpp エンジン: モデル未取得なら「モデル未インストール」', async () => {

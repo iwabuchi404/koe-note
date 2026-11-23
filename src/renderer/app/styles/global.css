@@ -19,7 +19,7 @@
   --radius-main: 6px;
   --radius-pill: 999px;
   --right-panel-width: 270px;
-  --statusbar-height: 28px;
+  --statusbar-height: 34px;
 
   /* 旧変数名の別名（旧 UI 撤去までの移行措置） */
   --color-bg-primary: var(--surface-window);
@@ -37,7 +37,7 @@
   --color-warning: var(--mark-important-dot);
 
   /* レイアウト */
-  --titlebar-height: 30px;
+  --titlebar-height: 38px;
   --left-panel-width: 230px;
   --bottom-panel-height: 200px;
   --border-width: 1px;
@@ -121,7 +121,8 @@ html, body {
   background: transparent;
   border: none;
   color: var(--color-text-primary);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1;
   cursor: pointer;
   display: flex;
   align-items: center;

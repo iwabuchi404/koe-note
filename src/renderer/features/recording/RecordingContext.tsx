@@ -49,6 +49,8 @@ interface RecordingContextType {
   // 状態
   recordingData: RecordingState
   isRecording: boolean
+  /** 開始処理中（デバイス取得・エンジン接続待ち）。録音開始まで数秒かかる */
+  isStarting: boolean
   /** 現在録音中のファイル情報（ライブラリの「録音中」表示用） */
   recordingFile: AudioFile | null
   
@@ -121,6 +123,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // これだけでは開始中の二重呼び出しを防げない（二重開始で取り残された
   // サービスは録音を続け、後続セッションへチャンク・結果を混入させる）
   const startingRef = useRef(false)
+  const [isStarting, setIsStarting] = useState(false)
   // v2 セッション永続化
   const recordingSessionRef = useRef<RecordingSession | null>(null)
 
@@ -259,6 +262,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return
     }
     startingRef.current = true
+    setIsStarting(true)
     try {
       logger.info('グローバル録音システム開始', { config })
 
@@ -460,6 +464,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       throw error
     } finally {
       startingRef.current = false
+      setIsStarting(false)
     }
   }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile])
 
@@ -650,6 +655,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 状態
     recordingData,
     isRecording: recordingData.isRecording,
+    isStarting,
     recordingFile,
 
     // アクション

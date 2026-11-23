@@ -8,21 +8,58 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
-import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
+import {
+  RecordingProvider,
+  useRecordingContext,
+  type AdvancedRecordingConfig
+} from '@renderer/features/recording/RecordingContext'
 import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import TitleBar from '@renderer/app/components/TitleBar/TitleBar'
 import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import {
+  mockAudioWorklet,
+  resetMockAudioWorklet,
+  resolvePendingStarts
+} from '../mocks/audioWorklet'
 import React from 'react'
+
+vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', async () => ({
+  AudioWorkletRecordingService: (await import('../mocks/audioWorklet')).MockAudioWorkletRecordingService
+}))
 
 const micDevices = [
   { deviceId: 'mic-a', kind: 'audioinput', label: 'マイクA', groupId: 'g1', toJSON: () => ({}) },
   { deviceId: 'mic-b', kind: 'audioinput', label: 'マイクB', groupId: 'g1', toJSON: () => ({}) }
 ]
 
+const probe: { ctx: ReturnType<typeof useRecordingContext> | null } = { ctx: null }
+const Probe: React.FC = () => {
+  probe.ctx = useRecordingContext()
+  return null
+}
+
+const makeConfig = (): AdvancedRecordingConfig => ({
+  recordingSettings: {
+    source: 'microphone',
+    chunkSize: 64,
+    chunkDuration: 3.0,
+    chunkSizeMode: 'duration',
+    format: 'mp3'
+  },
+  transcriptionSettings: {
+    enabled: false,
+    serverUrl: 'ws://localhost:8770',
+    language: 'ja',
+    model: 'small'
+  }
+})
+
 describe('TitleBar（S10: 音源メニュー）', () => {
   beforeEach(() => {
     window.electronAPI = createMockElectronAPI()
+    resetMockAudioWorklet()
+    probe.ctx = null
     // tests/setup.ts が用意する enumerateDevices モックを今回のデバイスに差し替える
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue(
       micDevices as MediaDeviceInfo[]
@@ -35,6 +72,7 @@ describe('TitleBar（S10: 音源メニュー）', () => {
         <SettingsProvider>
           <WorkspaceProvider>
             <RecordingProvider>
+              <Probe />
               <TitleBar />
             </RecordingProvider>
           </WorkspaceProvider>
@@ -76,5 +114,31 @@ describe('TitleBar（S10: 音源メニュー）', () => {
     expect(
       (screen.getByText('マイクA').closest('button') as HTMLElement).getAttribute('aria-checked')
     ).toBe('true')
+  })
+
+  it('開始処理中はボタンが「開始中…」+スピナーになり無効化される', async () => {
+    mockAudioWorklet.mode = 'pending'
+    await renderBar()
+
+    await act(async () => {
+      void probe.ctx!.startRecording(makeConfig())
+    })
+
+    const btn = screen.getByTestId('new-conversation') as HTMLButtonElement
+    await waitFor(() => {
+      expect(btn.textContent).toContain('開始中')
+    })
+    expect(btn.disabled).toBe(true)
+    expect(btn.querySelector('.spin')).toBeTruthy()
+    // ▾ も操作不可
+    expect((screen.getByTestId('new-conversation-menu') as HTMLButtonElement).disabled).toBe(true)
+
+    // 開始完了で元に戻る
+    await act(async () => {
+      resolvePendingStarts()
+    })
+    await waitFor(() => {
+      expect(screen.queryByTestId('new-conversation')).toBeNull()
+    })
   })
 })

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
 import { buildExplainPrompt } from '@shared/prompts'
@@ -99,6 +99,28 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
   const totalSec = data.durationSeconds || duration
   const posRatio = totalSec > 0 ? Math.min(1, position / totalSec) : 0
 
+  // 帯（再生位置スライダー）: クリック・ドラッグでシークする
+  const trackRef = useRef<HTMLDivElement>(null)
+  const seekByClientX = useCallback(
+    (clientX: number) => {
+      const el = trackRef.current
+      if (!el || !ready || totalSec <= 0) return
+      const rect = el.getBoundingClientRect()
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+      seek(ratio * totalSec)
+    },
+    [ready, totalSec, seek]
+  )
+  const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!ready) return
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    seekByClientX(e.clientX)
+  }
+  const handleTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.buttons !== 1) return
+    seekByClientX(e.clientX)
+  }
+
   return (
     <>
       <div className="mhead">
@@ -172,8 +194,20 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
           </div>
         )}
       </div>
-      <div className="track" data-testid="track">
+      <div
+        ref={trackRef}
+        className="track seekable"
+        data-testid="track"
+        role="slider"
+        aria-label="再生位置"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(totalSec)}
+        aria-valuenow={Math.round(position)}
+        onPointerDown={handleTrackPointerDown}
+        onPointerMove={handleTrackPointerMove}
+      >
         <div className="pos" style={{ width: `${posRatio * 100}%` }} />
+        <span className="knob" style={{ left: `${posRatio * 100}%` }} />
         {totalSec > 0 &&
           marks.map((m) => (
             <span

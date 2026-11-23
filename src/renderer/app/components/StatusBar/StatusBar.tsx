@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useTranscriptionStatus } from '@renderer/features/transcription/useTranscriptionStatus'
-import { TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
+import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
+import { TRANSCRIPTION_ENGINES, TRANSCRIPTION_ENGINE_LABELS } from '@shared/speechCpp'
 import SettingsModal from '@renderer/features/settings/SettingsModal'
 
 const HEALTH_LABEL: Record<string, string> = {
@@ -13,7 +14,8 @@ const HEALTH_LABEL: Record<string, string> = {
 
 /**
  * ステータスバー
- * 左: 文字起こしの状態（異常時クリックで設定のモデル管理を開く）・後処理キュー・エラー
+ * 左: 録音状態（録音中・開始中）または文字起こしの状態
+ *   （異常時クリックで設定のモデル管理を開く）・後処理キュー・エラー・エンジン/モデル
  * 右: ⚙ 設定
  */
 const StatusBar: React.FC = () => {
@@ -23,6 +25,7 @@ const StatusBar: React.FC = () => {
     ? settings.transcription.speechCppModel
     : settings.transcription.model
   const { health, queue, jobError } = useTranscriptionStatus(engine, activeModel)
+  const { isRecording, isStarting } = useRecordingContext()
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'general' | 'models'>('general')
   const abnormal = health === 'server-stopped' || health === 'model-missing'
@@ -32,18 +35,29 @@ const StatusBar: React.FC = () => {
     setIsSettingsOpen(true)
   }
 
+  // 録音状態を優先して出す（停止・異常より「いま何が起きているか」が正しい状態）
+  const statusText = isRecording
+    ? '録音中'
+    : isStarting
+      ? '録音を開始しています…'
+      : HEALTH_LABEL[health]
+  const statusHealth = isRecording || isStarting ? 'recording' : health
+
   return (
     <div className="statusbar" data-testid="statusbar">
       <button
         type="button"
         className="statusbar__status"
         data-testid="transcription-status"
-        data-health={health}
-        onClick={abnormal ? () => openSettings('models') : undefined}
-        title={abnormal ? 'クリックでモデル管理を開く' : undefined}
+        data-health={statusHealth}
+        onClick={abnormal && !isRecording && !isStarting ? () => openSettings('models') : undefined}
+        title={abnormal && !isRecording && !isStarting ? 'クリックでモデル管理を開く' : undefined}
       >
-        <span className="dot">●</span> {HEALTH_LABEL[health]}
+        <span className="dot">●</span> {statusText}
       </button>
+      <span className="statusbar__engine" data-testid="statusbar-engine">
+        {TRANSCRIPTION_ENGINE_LABELS[engine]} · {activeModel}
+      </span>
       {queue && (
         <span className="statusbar__queue" data-testid="transcription-queue">
           文字起こし中 {queue.current}/{queue.total}
