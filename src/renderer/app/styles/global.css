@@ -1,41 +1,62 @@
-/* VSCode Dark Theme Colors */
+/* Design Tokens — UI リニューアル（ノート系・生成り） */
 :root {
-  /* カラーパレット */
-  --color-bg-primary: #1E1E1E;
-  --color-bg-secondary: #252526;
-  --color-bg-tertiary: #2D2D30;
-  --color-bg-active: #094771;
-  --color-bg-hover: #2A2D2E;
-  --color-border: #3C3C3C;
-  --color-text-primary: #CCCCCC;
-  --color-text-secondary: #969696;
-  --color-text-disabled: #6A6A6A;
-  --color-accent: #007ACC;
-  --color-success: #4FC1FF;
-  --color-error: #F44747;
-  --color-warning: #FFCC02;
-  
+  /* 新トークン（doc/ui-renewal-plan.md §3） */
+  --surface-window: #f1f0eb;
+  --surface-main: #fdfcf8;
+  --surface-hover: #e8e7e1;
+  --text-primary: #28282a;
+  --text-secondary: #75746e;
+  --text-faint: #b6b4ad;
+  --accent: #1d8070;
+  --recording: #c8463d;
+  --success: #3d8a57;
+  --mark-important-bg: rgba(245, 190, 0, .34);
+  --mark-important-dot: #e2b200;
+  --mark-decision-bg: rgba(70, 130, 230, .20);
+  --mark-decision-dot: #3d78d8;
+  --shadow-float: 0 4px 18px rgba(70, 55, 25, .12);
+  --radius-sm: 4px;
+  --radius-main: 6px;
+  --radius-pill: 999px;
+  --right-panel-width: 270px;
+  --statusbar-height: 28px;
+
+  /* 旧変数名の別名（旧 UI 撤去までの移行措置） */
+  --color-bg-primary: var(--surface-window);
+  --color-bg-secondary: var(--surface-window);
+  --color-bg-tertiary: var(--surface-hover);
+  --color-bg-active: rgba(29, 128, 112, .14);
+  --color-bg-hover: var(--surface-hover);
+  --color-border: #dcd9d0;
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-disabled: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-error: var(--recording);
+  --color-warning: var(--mark-important-dot);
+
   /* レイアウト */
   --titlebar-height: 30px;
-  --left-panel-width: 300px;
+  --left-panel-width: 230px;
   --bottom-panel-height: 200px;
   --border-width: 1px;
-  --border-radius: 3px;
+  --border-radius: var(--radius-sm);
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 12px;
   --spacing-lg: 16px;
   --spacing-xl: 24px;
-  
+
   /* フォント */
-  --font-family-ui: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  --font-family-ui: 'IBM Plex Sans JP', 'Segoe UI', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
   --font-family-mono: 'Cascadia Code', 'Fira Code', 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
   --font-size-sm: 12px;
   --font-size-md: 13px;
   --font-size-lg: 14px;
   --font-weight-normal: 400;
   --font-weight-medium: 500;
-  --font-weight-bold: 600;
+  --font-weight-bold: 700;
 }
 
 /* リセット＋基本スタイル */

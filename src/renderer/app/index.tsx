@@ -5,6 +5,7 @@ if (typeof (globalThis as any).global === 'undefined') {
 
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import './styles/fonts.css';
 import App from '@renderer/app/App';
 import { setupMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI';
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory';

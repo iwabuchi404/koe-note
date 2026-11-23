@@ -166,8 +166,8 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 
 | # | 内容 | 完了条件 | 進捗 |
 |---|---|---|---|
-| S-1 | ブランチ準備（handoff 参照） | `feat/ui-renewal` 上で作業開始 | 未着手 |
-| S0 | トークン・フォント | 新パレット・フォントが全体に反映、容量計測済み | 未着手 |
+| S-1 | ブランチ準備（handoff 参照） | `feat/ui-renewal` 上で作業開始 | ✅ 2026-11-23 |
+| S0 | トークン・フォント | 新パレット・フォントが全体に反映、容量計測済み | ✅ 2026-11-23 |
 | S1 | シェル（TitleBar・3ペイン・StatusBar）、タブ廃止、選択状態の Context | 起動して3ペインが出る。旧タブ UI が消えている | 未着手 |
 | S2 | データ変更（meta IPC・印型・mergeConversation・旧形式変換・プロンプト関数） | ユニットテスト追加・通過 | 未着手 |
 | S3 | 左: 会話一覧 | セッション/旧ファイルが日付グループで出る、検索・状態表示 | 未着手 |
@@ -185,3 +185,6 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 
 ## 8. 作業ログ
 - 2026-11-23 計画確定（フォント: woff2・3ウェイト同梱 / 旧形式: 閲覧専用で残す / ブランチ: main マージ後 feat/ui-renewal / 旧機能は「⋯」に集約）
+- 2026-11-23 S-1 完了: doc コミット（ec21cbd, refactor/architecture-v2 上）→ npm test 453 pass → main へ --no-ff マージ（851b6a1）→ `feat/ui-renewal` 作成。push は未実施
+- 2026-11-23 S0 完了: `@fontsource/ibm-plex-sans-jp` 追加、`scripts/gen-font-css.mjs` で woff2 のみの `styles/fonts.css`（369 face・unicode-range 分割）を生成してコミット対象化。webpack `asset/resource` ルール追加。`global.css` の `:root` を新トークン化（旧 `--color-*` は別名で残置）。フォント実容量 **4.15 MiB**（見込み 6〜7MB より小）。npm test 453 pass / build OK / dev-server+Playwright で見た目・フォント読込確認（`.kamox/screenshots/s0-tokens-check.png`）
+- 次: S1 シェル（TitleBar・3ペイン・StatusBar・タブ廃止・WorkspaceContext）
