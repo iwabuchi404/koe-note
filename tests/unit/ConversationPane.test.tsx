@@ -209,6 +209,21 @@ const separateTranscripts: Record<string, typeof markedTranscript> = {
   'tr-pc': { ...markedTranscript, id: 'tr-pc', mode: 'live', sourceId: 'desktop', segments: [{ start: 3, end: 6, text: '相手の発言' }] }
 }
 
+// 同一ソースに live+post が並ぶセッション（ST-5 重複表示検証用）
+const dupSession: Session = {
+  ...markedSession,
+  meta: {},
+  transcripts: [
+    { ...markedSession.transcripts[0], id: 'tr-live', file: 'transcripts/tr-live.json', mode: 'live' },
+    { ...markedSession.transcripts[0], id: 'tr-post', file: 'transcripts/tr-post.json', mode: 'post' }
+  ]
+}
+
+const dupTranscripts: Record<string, typeof markedTranscript> = {
+  'tr-live': { ...markedTranscript, id: 'tr-live', mode: 'live', segments: [{ start: 0, end: 3, text: '重複する発言' }] },
+  'tr-post': { ...markedTranscript, id: 'tr-post', mode: 'post', segments: [{ start: 0, end: 3, text: '重複する発言' }] }
+}
+
 
 const probe: {
   ctx: ReturnType<typeof useRecordingContext> | null
@@ -801,5 +816,74 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
         meta: { memo: '1行目のメモ\n2行目のメモ' }
       })
     })
+  })
+
+  it('ST-5: 同一ソースの live+post が「すべて」で二重表示されない', async () => {
+    api.sessionLoad = vi.fn().mockResolvedValue(dupSession)
+    api.sessionLoadTranscript = vi.fn().mockImplementation((_sid: string, tid: string) =>
+      Promise.resolve(dupTranscripts[tid])
+    )
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+
+    // post が代表選出され、同じ発言テキストは1行だけ出る
+    const matches = screen.getAllByText('重複する発言')
+    expect(matches).toHaveLength(1)
+  })
+
+  it('ST-5: 「すべて」音源の再文字起こしは有効な全ソースへジョブを投入する', async () => {
+    api.sessionLoad = vi.fn().mockResolvedValue(separateSession)
+    api.sessionLoadTranscript = vi.fn().mockImplementation((_sid: string, tid: string) =>
+      Promise.resolve(separateTranscripts[tid])
+    )
+    let jobSeq = 0
+    api.transcriptionEnqueueJob = vi.fn().mockImplementation((req) =>
+      Promise.resolve({
+        id: `job-${++jobSeq}`,
+        target: req.target,
+        engine: req.engine ?? 'faster-whisper',
+        model: req.model ?? 'small',
+        language: req.language ?? 'ja',
+        status: 'queued',
+        createdAt: new Date().toISOString()
+      })
+    )
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+
+    // ⋯ メニュー → 再文字起こし…
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('conversation-menu'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('menu-retranscribe'))
+    })
+
+    // 対象音源セレクタが出て既定は「すべて」
+    const sourceSelect = screen.getByTestId('retranscribe-source') as HTMLSelectElement
+    expect(sourceSelect.value).toBe('all')
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('retranscribe-go'))
+    })
+    await waitFor(() => {
+      expect(api.transcriptionEnqueueJob).toHaveBeenCalledTimes(2)
+    })
+    const sourceIds = api.transcriptionEnqueueJob.mock.calls.map(
+      (c) => (c[0].target as { sourceId: string }).sourceId
+    )
+    expect(sourceIds.sort()).toEqual(['desktop', 'microphone'])
   })
 })

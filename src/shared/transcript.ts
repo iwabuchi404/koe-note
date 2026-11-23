@@ -161,6 +161,42 @@ export function audioSourceIdsForPlayback(
 }
 
 /**
+ * 「すべて」表示用に sourceId ごとの代表 transcript を1本ずつ選ぶ
+ *
+ * live と post が両方 loadedTranscripts にあると、同じ発言が2重・3重に
+ * 表示されてしまう。ソースごとに代表を1本に絞る。
+ * 優先順位: completed の post（配列末尾=最新）→ live の最新 → そのソースの最新。
+ */
+export function selectRepresentativeTranscripts(
+  transcripts: TranscriptResult[]
+): TranscriptResult[] {
+  const bySource = new Map<string, TranscriptResult[]>()
+  transcripts.forEach((t) => {
+    const list = bySource.get(t.sourceId) ?? []
+    list.push(t)
+    bySource.set(t.sourceId, list)
+  })
+  const lastMatching = (
+    list: TranscriptResult[],
+    pred: (t: TranscriptResult) => boolean
+  ): TranscriptResult | undefined => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (pred(list[i])) return list[i]
+    }
+    return undefined
+  }
+  const picked: TranscriptResult[] = []
+  bySource.forEach((list) => {
+    picked.push(
+      lastMatching(list, (t) => t.status === 'completed' && t.mode === 'post') ??
+        lastMatching(list, (t) => t.mode === 'live') ??
+        list[list.length - 1]
+    )
+  })
+  return picked
+}
+
+/**
  * transcript にセグメントをマージし、開始位置順に並べ替えて id を採番し直す
  *
  * 途中の欠けチャンクを後から埋める（session-fill）用途。

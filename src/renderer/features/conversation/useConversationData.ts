@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session, SessionMark, SessionMeta } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
-import { audioSourceIdsForPlayback } from '@shared/transcript'
+import { audioSourceIdsForPlayback, selectRepresentativeTranscripts } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import { legacyToConversationLines, mergeConversation } from '@shared/conversation'
 import { defaultConversationTitle } from '@shared/conversationList'
@@ -137,9 +137,10 @@ export function useConversationData(selection: ConversationSelection | null): {
     if (legacyLines) return legacyLines
     if (!loadedSession) return null
     const { session, transcripts } = loadedSession
+    // 「すべて」表示はソースごとの代表1本ずつ（live+post の二重表示を防ぐ）
     const shown = activeTranscriptId
       ? transcripts.filter((t) => t.id === activeTranscriptId)
-      : transcripts
+      : selectRepresentativeTranscripts(transcripts)
     const title = session.meta?.title?.trim() || ''
     const startedAt = toIsoDate(session.recording.startedAt || session.createdAt)
     return {

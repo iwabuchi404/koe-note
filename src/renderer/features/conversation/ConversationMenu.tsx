@@ -6,6 +6,8 @@ import type { SessionTranscriptRef } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
 import { formatConversationLine } from '@shared/prompts'
 import { enqueueSessionFill, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
+import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
+import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
@@ -25,17 +27,43 @@ const TERMINAL: ReadonlySet<TranscriptionJob['status']> = new Set([
 const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const { selection, select, refreshConversations } = useWorkspace()
   const { showToast, selectTranscript } = useActiveConversation()
+  const { settings } = useSettings()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('menu')
   const [jobStatus, setJobStatus] = useState<string | null>(null)
   const [engine, setEngine] = useState<string>(TRANSCRIPTION_ENGINES.SPEECH_CPP)
-  const [model, setModel] = useState<string>(SPEECH_CPP_MODELS[0]?.id ?? '')
+  const [speechCppModel, setSpeechCppModel] = useState<string>(SPEECH_CPP_MODELS[0]?.id ?? '')
+  const [fwModel, setFwModel] = useState<string>(settings.transcription.model)
+  const [installedFwModels, setInstalledFwModels] = useState<string[]>([])
+  const [retranscribeSource, setRetranscribeSource] = useState<string>('all')
   const [exportSourceId, setExportSourceId] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
 
   const session = data.session
   const sources = session?.sources.filter((s) => s.enabled) ?? []
   const transcriptRefs = session?.transcripts ?? []
+
+  // 再文字起こしパネルを開いたらインストール済みの faster-whisper モデルを取得
+  useEffect(() => {
+    if (panel !== 'retranscribe') return
+    let cancelled = false
+    void modelDownloadService
+      .getInstalledModels()
+      .then((models) => {
+        if (cancelled) return
+        const ids = models.map((m) => m.id)
+        // 設定中のモデルが一覧に無くても選択肢に含める（現在値を壊さない）
+        const configured = settings.transcription.model
+        const options =
+          configured && !ids.includes(configured) ? [configured, ...ids] : ids
+        setInstalledFwModels(options.length > 0 ? options : configured ? [configured] : [])
+        setFwModel((cur) => (cur && options.includes(cur) ? cur : options[0] ?? configured ?? ''))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [panel, settings.transcription.model])
 
   // メニュー外クリックで閉じる
   useEffect(() => {
@@ -89,32 +117,50 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
 
   const handleRetranscribe = async (): Promise<void> => {
     if (!session) return
-    const sourceId = sources[0]?.id ?? session.sources[0]?.id
-    if (!sourceId) {
+    // 'all' は有効な全ソース、個別指定はそのソースのみ
+    const targets =
+      retranscribeSource === 'all'
+        ? sources.map((s) => s.id)
+        : [retranscribeSource]
+    if (targets.length === 0) {
       showToast('文字起こし対象の音声ソースがありません')
       return
     }
     setPanel('menu')
     setOpen(false)
+    const modelParam =
+      engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? speechCppModel : fwModel || undefined
     try {
       setJobStatus('queued')
-      const job = await enqueueSessionTranscription(
-        session.id,
-        sourceId,
-        'ja',
-        engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? model : undefined,
-        engine
-      )
-      setJobStatus(job.status)
+      // 複数ソースは順にジョブ投入する
+      const jobs: TranscriptionJob[] = []
+      for (const sourceId of targets) {
+        jobs.push(
+          await enqueueSessionTranscription(session.id, sourceId, 'ja', modelParam, engine)
+        )
+      }
+      setJobStatus(jobs[jobs.length - 1]?.status ?? 'queued')
       // 完了時のリロード・一覧更新は useConversationData のジョブ購読が行う。
-      // ここでは新 transcript への切替と通知だけを担う
-      watchJob(
-        job,
-        (updated) => {
-          if (updated.transcriptId) selectTranscript(updated.transcriptId)
-          showToast('再文字起こしが完了しました')
-        },
-        '再文字起こし'
+      // ここでは新 transcript への切替と通知だけを担う。
+      // 単一ソースは新 transcript を表示、複数は「すべて」（ソース別代表）に戻す
+      let remaining = jobs.length
+      let firstTranscriptId: string | undefined
+      jobs.forEach((job) =>
+        watchJob(
+          job,
+          (updated) => {
+            firstTranscriptId ??= updated.transcriptId
+            remaining -= 1
+            if (remaining > 0) return
+            if (jobs.length === 1 && firstTranscriptId) {
+              selectTranscript(firstTranscriptId)
+            } else {
+              selectTranscript(null)
+            }
+            showToast('再文字起こしが完了しました')
+          },
+          '再文字起こし'
+        )
       )
     } catch (e) {
       setJobStatus(null)
@@ -133,7 +179,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
         fillTarget.sourceId,
         fillTarget.transcriptId,
         'ja',
-        engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? model : undefined,
+        engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? speechCppModel : fwModel || undefined,
         engine
       )
       setJobStatus(job.status)
@@ -264,7 +310,10 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                   className="cmenu-item"
                   data-testid="menu-retranscribe"
                   disabled={jobStatus !== null}
-                  onClick={() => setPanel('retranscribe')}
+                  onClick={() => {
+                    setRetranscribeSource('all')
+                    setPanel('retranscribe')
+                  }}
                 >
                   {jobStatus ? `文字起こし中（${jobStatus}）…` : '再文字起こし…'}
                 </button>
@@ -307,6 +356,29 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
           {panel === 'retranscribe' && (
             <div className="cmenu-form" data-testid="retranscribe-panel">
               <div className="cmenu-label">再文字起こし</div>
+              {sources.length >= 2 && (
+                <label className="cmenu-field">
+                  対象音源
+                  <select
+                    value={retranscribeSource}
+                    onChange={(e) => setRetranscribeSource(e.target.value)}
+                    data-testid="retranscribe-source"
+                  >
+                    <option value="all">
+                      すべて（
+                      {sources
+                        .map((s) => (s.kind === 'microphone' ? 'マイク' : 'PC音声'))
+                        .join('＋')}
+                      ）
+                    </option>
+                    {sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.kind === 'microphone' ? 'マイク' : 'PC音声'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="cmenu-field">
                 エンジン
                 <select value={engine} onChange={(e) => setEngine(e.target.value)} data-testid="engine-select">
@@ -314,13 +386,24 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                   <option value={TRANSCRIPTION_ENGINES.SPEECH_CPP}>speech.cpp</option>
                 </select>
               </label>
-              {engine === TRANSCRIPTION_ENGINES.SPEECH_CPP && (
+              {engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? (
                 <label className="cmenu-field">
                   モデル
-                  <select value={model} onChange={(e) => setModel(e.target.value)} data-testid="model-select">
+                  <select value={speechCppModel} onChange={(e) => setSpeechCppModel(e.target.value)} data-testid="model-select">
                     {SPEECH_CPP_MODELS.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label className="cmenu-field">
+                  モデル
+                  <select value={fwModel} onChange={(e) => setFwModel(e.target.value)} data-testid="model-select">
+                    {installedFwModels.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
                       </option>
                     ))}
                   </select>

@@ -16,6 +16,7 @@ import {
   mergeTranscriptSegments,
   missingLiveChunkNumbers,
   parseTranscript,
+  selectRepresentativeTranscripts,
   transcriptSegmentId,
   validateTranscript,
   withTranscriptStatus
@@ -293,5 +294,57 @@ describe('audioSourceIdsForPlayback（ST-3: 同期再生ソース選出）', () 
   it('無効なソースはフォールバックにも含めない', () => {
     const sources = [src('microphone', 0), src('desktop', 2, false)]
     expect(audioSourceIdsForPlayback([], sources)).toEqual([])
+  })
+})
+
+describe('selectRepresentativeTranscripts（ST-5: ソース別代表選出）', () => {
+  const tr = (
+    id: string,
+    sourceId: string,
+    mode: 'live' | 'post',
+    status: 'completed' | 'running' | 'failed' = 'completed'
+  ) => ({ ...createTranscript({ ...PARAMS, id, sourceId, mode }), status })
+
+  it('live と post が同じソースにあれば post(completed) を選ぶ', () => {
+    const list = [tr('live-1', 'microphone', 'live'), tr('post-1', 'microphone', 'post')]
+    const picked = selectRepresentativeTranscripts(list)
+    expect(picked.map((t) => t.id)).toEqual(['post-1'])
+  })
+
+  it('post が複数あれば末尾（最新）を選ぶ', () => {
+    const list = [
+      tr('post-old', 'microphone', 'post'),
+      tr('live-1', 'microphone', 'live'),
+      tr('post-new', 'microphone', 'post')
+    ]
+    expect(selectRepresentativeTranscripts(list).map((t) => t.id)).toEqual(['post-new'])
+  })
+
+  it('completed post が無ければ live の最新を選ぶ', () => {
+    const list = [
+      tr('post-failed', 'microphone', 'post', 'failed'),
+      tr('live-old', 'microphone', 'live'),
+      tr('live-new', 'microphone', 'live')
+    ]
+    expect(selectRepresentativeTranscripts(list).map((t) => t.id)).toEqual(['live-new'])
+  })
+
+  it('live も無ければそのソースの末尾を選ぶ', () => {
+    const list = [tr('post-old', 'microphone', 'post', 'running'), tr('post-new', 'microphone', 'post', 'running')]
+    expect(selectRepresentativeTranscripts(list).map((t) => t.id)).toEqual(['post-new'])
+  })
+
+  it('ソースごとに1本ずつ返す', () => {
+    const list = [
+      tr('live-mic', 'microphone', 'live'),
+      tr('post-mic', 'microphone', 'post'),
+      tr('live-pc', 'desktop', 'live')
+    ]
+    const picked = selectRepresentativeTranscripts(list)
+    expect(picked.map((t) => t.id).sort()).toEqual(['live-pc', 'post-mic'])
+  })
+
+  it('空配列は空を返す', () => {
+    expect(selectRepresentativeTranscripts([])).toEqual([])
   })
 })
