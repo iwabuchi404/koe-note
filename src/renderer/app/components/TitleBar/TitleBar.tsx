@@ -1,12 +1,29 @@
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
+import { useWorkspace, SourceChoice } from '@renderer/features/workspace/WorkspaceContext'
+import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
+
+const logger = LoggerFactory.getLogger(LogCategories.APP)
+
+const SOURCE_OPTIONS: Array<{ value: SourceChoice; label: string }> = [
+  { value: 'microphone', label: 'マイク' },
+  { value: 'desktop', label: 'PC 音声' },
+  { value: 'both', label: '両方' }
+]
 
 /**
- * アプリケーションのタイトルバーコンポーネント
- * VSCodeスタイルのタイトルバーとウィンドウ操作ボタンを提供
+ * アプリケーションのタイトルバー
+ * 左: ロゴ + KoeNote / 右: 「● 新しい会話」＋ ▾（音源・マイクデバイス）＋ ウィンドウ操作
  */
 const TitleBar: React.FC = () => {
   const [isMaximized, setIsMaximized] = useState<boolean>(false)
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
+  const menuRef = useRef<HTMLDivElement>(null)
+  const { isRecording } = useRecordingContext()
+  const { sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
+  const startConversation = useStartConversation()
 
   // 最大化状態を取得
   useEffect(() => {
@@ -20,6 +37,36 @@ const TitleBar: React.FC = () => {
     }
     checkMaximized()
   }, [])
+
+  // ▾ メニューを開いたときにマイクデバイスを列挙する
+  useEffect(() => {
+    if (!isMenuOpen) return
+    let cancelled = false
+    const load = async () => {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        if (!cancelled) {
+          setMicDevices(devices.filter((d) => d.kind === 'audioinput'))
+        }
+      } catch (error) {
+        logger.error('マイクデバイス列挙エラー:', error)
+      }
+    }
+    void load()
+    return () => { cancelled = true }
+  }, [isMenuOpen])
+
+  // メニュー外クリックで閉じる
+  useEffect(() => {
+    if (!isMenuOpen) return
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    return () => document.removeEventListener('mousedown', onMouseDown)
+  }, [isMenuOpen])
 
   // ウィンドウ操作ハンドラー
   const handleMinimize = useCallback(async () => {
@@ -50,25 +97,76 @@ const TitleBar: React.FC = () => {
 
   return (
     <div className="titlebar">
-      <div className="titlebar__title">
-        Voise Encoder - 音声録音・再生アプリ
+      <div className="logo">
+        <i />
+        KoeNote
       </div>
+      <span className="sp" />
+      {!isRecording && (
+        <div className="newbtn-wrap" ref={menuRef}>
+          <button
+            className="newbtn"
+            data-testid="new-conversation"
+            onClick={() => { void startConversation() }}
+          >
+            ● 新しい会話
+          </button>
+          <button
+            className="newbtn-caret"
+            data-testid="new-conversation-menu"
+            aria-label="音源を選択"
+            aria-expanded={isMenuOpen}
+            onClick={() => setIsMenuOpen((v) => !v)}
+          >
+            ▾
+          </button>
+          {isMenuOpen && (
+            <div className="srcmenu" role="menu">
+              {SOURCE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  className="srcmenu-item"
+                  role="menuitemradio"
+                  aria-checked={sourceChoice === opt.value}
+                  onClick={() => { setSourceChoice(opt.value); setIsMenuOpen(false) }}
+                >
+                  <span className="srcmenu-check">{sourceChoice === opt.value ? '✓' : ''}</span>
+                  {opt.label}
+                </button>
+              ))}
+              {micDevices.length > 0 && <div className="srcmenu-sep" />}
+              {micDevices.map((d) => (
+                <button
+                  key={d.deviceId}
+                  className="srcmenu-item"
+                  role="menuitemradio"
+                  aria-checked={micDeviceId === d.deviceId}
+                  onClick={() => { setMicDeviceId(d.deviceId); setIsMenuOpen(false) }}
+                >
+                  <span className="srcmenu-check">{micDeviceId === d.deviceId ? '✓' : ''}</span>
+                  {d.label || 'マイク'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="titlebar__controls">
-        <button 
+        <button
           className="titlebar__button titlebar__button--minimize"
           onClick={handleMinimize}
           title="最小化"
         >
           ─
         </button>
-        <button 
+        <button
           className="titlebar__button titlebar__button--maximize"
           onClick={handleMaximize}
-          title={isMaximized ? "元のサイズに戻す" : "最大化"}
+          title={isMaximized ? '元のサイズに戻す' : '最大化'}
         >
           {isMaximized ? '❐' : '□'}
         </button>
-        <button 
+        <button
           className="titlebar__button titlebar__button--close"
           onClick={handleClose}
           title="閉じる"
@@ -79,7 +177,5 @@ const TitleBar: React.FC = () => {
     </div>
   )
 }
-
-const logger = LoggerFactory.getLogger(LogCategories.APP)
 
 export default TitleBar

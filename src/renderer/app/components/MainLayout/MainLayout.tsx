@@ -1,93 +1,25 @@
-import React, { useState, useCallback } from 'react'
-import LeftPanel from '@renderer/features/library/LeftPanel'
-import TabBar from '@renderer/features/tabs/TabBar'
-import TabContent from '@renderer/features/tabs/TabContent'
+import React from 'react'
+import ConversationList from '@renderer/features/library/ConversationList'
+import ConversationPane from '@renderer/features/conversation/ConversationPane'
+import RecordsPane from '@renderer/features/conversation/RecordsPane'
 
 /**
- * メインレイアウトコンポーネント
- * 左パネル（ファイルエクスプローラー）と右パネル（テキスト＋コントロール）を配置
- * リサイズ機能付き
+ * メインレイアウト（3ペイン）
+ * 左: 会話一覧 / 中央: 会話（主役・最も明るい面）/ 右: 記録
+ * タブ機構は廃止。「選択中の会話」と「録音中か」だけで画面が決まる。
  */
 const MainLayout: React.FC = () => {
-  const [leftPanelWidth, setLeftPanelWidth] = useState(300)
-  const [isResizing, setIsResizing] = useState(false)
-
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    setIsResizing(true)
-    e.preventDefault()
-  }, [])
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isResizing) return
-    
-    const newWidth = e.clientX
-    if (newWidth >= 200 && newWidth <= 600) {
-      setLeftPanelWidth(newWidth)
-    }
-  }, [isResizing])
-
-  const handleMouseUp = useCallback(() => {
-    setIsResizing(false)
-  }, [])
-
-  React.useEffect(() => {
-    if (isResizing) {
-      document.addEventListener('mousemove', handleMouseMove)
-      document.addEventListener('mouseup', handleMouseUp)
-      document.body.style.cursor = 'col-resize'
-      document.body.style.userSelect = 'none'
-    } else {
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-    }
-
-    return () => {
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-    }
-  }, [isResizing, handleMouseMove, handleMouseUp])
-
   return (
-    <div className="main-layout" data-testid="main-layout">
-      <div 
-        className="left-panel"
-        style={{ 
-          width: `${leftPanelWidth}px`, 
-          minWidth: `${leftPanelWidth}px`, 
-          maxWidth: `${leftPanelWidth}px`,
-          backgroundColor: 'var(--color-bg-secondary)',
-          borderRight: '1px solid var(--color-border)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden'
-        }}
-      >
-        <LeftPanel />
-      </div>
-      
-      {/* リサイズハンドル */}
-      <div 
-        className="resize-handle"
-        onMouseDown={handleMouseDown}
-        style={{
-          width: '4px',
-          backgroundColor: isResizing ? 'var(--color-accent)' : 'var(--color-border)',
-          cursor: 'col-resize',
-          userSelect: 'none',
-          transition: isResizing ? 'none' : 'background-color 0.2s ease'
-        }}
-      />
-      
-      <div className="right-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <TabBar />
-        <div style={{ flex: 1, overflow: 'hidden' }}>
-          <TabContent />
-        </div>
-      </div>
+    <div className="cols" data-testid="main-layout">
+      <nav className="left" aria-label="会話一覧">
+        <ConversationList />
+      </nav>
+      <main className="main">
+        <ConversationPane />
+      </main>
+      <aside className="right" aria-label="記録">
+        <RecordsPane />
+      </aside>
     </div>
   )
 }

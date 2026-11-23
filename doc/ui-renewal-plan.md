@@ -168,7 +168,7 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 |---|---|---|---|
 | S-1 | ブランチ準備（handoff 参照） | `feat/ui-renewal` 上で作業開始 | ✅ 2026-11-23 |
 | S0 | トークン・フォント | 新パレット・フォントが全体に反映、容量計測済み | ✅ 2026-11-23 |
-| S1 | シェル（TitleBar・3ペイン・StatusBar）、タブ廃止、選択状態の Context | 起動して3ペインが出る。旧タブ UI が消えている | 未着手 |
+| S1 | シェル（TitleBar・3ペイン・StatusBar）、タブ廃止、選択状態の Context | 起動して3ペインが出る。旧タブ UI が消えている | ✅ 2026-11-23 |
 | S2 | データ変更（meta IPC・印型・mergeConversation・旧形式変換・プロンプト関数） | ユニットテスト追加・通過 | 未着手 |
 | S3 | 左: 会話一覧 | セッション/旧ファイルが日付グループで出る、検索・状態表示 | 未着手 |
 | S4 | 中央（会話後）: ヘッダー・メモ・帯・本文・再生・選択ツールバー（解説・印） | 印が保存され再起動後も残る、解説コピーが動く | 未着手 |
@@ -187,4 +187,5 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 - 2026-11-23 計画確定（フォント: woff2・3ウェイト同梱 / 旧形式: 閲覧専用で残す / ブランチ: main マージ後 feat/ui-renewal / 旧機能は「⋯」に集約）
 - 2026-11-23 S-1 完了: doc コミット（ec21cbd, refactor/architecture-v2 上）→ npm test 453 pass → main へ --no-ff マージ（851b6a1）→ `feat/ui-renewal` 作成。push は未実施
 - 2026-11-23 S0 完了: `@fontsource/ibm-plex-sans-jp` 追加、`scripts/gen-font-css.mjs` で woff2 のみの `styles/fonts.css`（369 face・unicode-range 分割）を生成してコミット対象化。webpack `asset/resource` ルール追加。`global.css` の `:root` を新トークン化（旧 `--color-*` は別名で残置）。フォント実容量 **4.15 MiB**（見込み 6〜7MB より小）。npm test 453 pass / build OK / dev-server+Playwright で見た目・フォント読込確認（`.kamox/screenshots/s0-tokens-check.png`）
-- 次: S1 シェル（TitleBar・3ペイン・StatusBar・タブ廃止・WorkspaceContext）
+- 2026-11-23 S1 完了: `WorkspaceContext`（選択中の会話 + 音源/デバイス選択）・`useStartConversation`（設定既定値で録音開始）新設。TitleBar を ロゴ＋「● 新しい会話 ▾」（音源=マイク/PC音声/両方→separate・マイクデバイス列挙）に刷新。MainLayout を 3 ペイン `.cols` に書換、StatusBar 新設（⚙設定→既存 SettingsModal）。`shell.css` 新設（旧クラスと非衝突・モックのスタイルを新トークンに適合）。index.html のタイトル・初期背景を KoeNote/生成りに。TabProvider を App から除去（旧 tab 系ファイルは S9 で削除）。smoke test を 3 ペイン＋旧タブ非表示に更新。npm test 453 pass / tsc clean / build OK / Playwright 目視（.kamox/screenshots/s1-shell.png）
+- 次: S2 データ変更（Session.meta の IPC 拡張・SessionMark 型・mergeConversation・旧形式変換・プロンプト関数＋テスト）
