@@ -237,6 +237,17 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   align-items: center;
   font-variant-numeric: tabular-nums;
 }
+.sess .rename-input {
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  min-width: 0;
+}
 .sess .m .rec { color: var(--recording); }
 .sess .m .int { color: var(--text-faint); }
 .sess .m .tr { color: var(--accent); }
@@ -306,7 +317,9 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   font: inherit;
   font-size: var(--font-size-sm);
   line-height: 1.5;
-  resize: none;
+  resize: vertical;
+  max-height: 240px;
+  overflow-y: auto;
   display: block;
 }
 .play { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }

@@ -57,11 +57,11 @@ interface MemoFieldProps {
 export const MemoField: React.FC<MemoFieldProps> = ({ memo, onCommit }) => {
   const [open, setOpen] = useState(false)
 
-  // 内容に合わせて高さを自動調整する
+  // 内容行数を min-height に反映する（height はユーザーのドラッグ resize に任せる）
   const autoGrow = (el: HTMLTextAreaElement | null): void => {
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
+    el.style.minHeight = '0px'
+    el.style.minHeight = `${el.scrollHeight}px`
   }
 
   if (!open && !memo) {

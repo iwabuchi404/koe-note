@@ -242,3 +242,9 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
   - 新規テスト: MainLayout.test.tsx 4件（ドラッグ・逆方向・クランプ・永続化）・TitleBar +1件（開始中無効化）・StatusBar +2件（エンジン/モデル表示・録音状態優先）・ConversationPane +1件（シーク操作）＋ tests/mocks/audioWorklet.ts（startWithConfig の resolve/reject/pending を制御する共通モック）
   - jsdom には PointerEvent が無いため、テストでは MouseEvent で pointer* 型イベントを生成して clientX/buttons を渡す
   - npm test **542 pass** / tsc clean / build OK / `npm run e2e` **41 pass / 0 fail**（E2E 実行のため残存 dev-server PID 26080 を停止）
+- 2026-11-24 左ペイン・メモ欄の実用性改善:
+  1. 一覧タイトルのインラインリネーム — セッション行のタイトルをダブルクリックで `rename-input` 編集に切替（Enter/blur 確定・Escape 取消・空/変更なしは破棄）。確定で `sessionUpdate(id,{meta:{title}})` → `refreshConversations()`。旧形式行は対象外
+  2. 検索プレースホルダー — 「会話を検索」→「タイトルで検索」（filterConversationItems は title/fileName 一致、UI 表記を実態に合わせる）
+  3. メモのマウスリサイズ — `.memo` を `resize: none`→`resize: vertical`＋max-height 240px＋overflow-y auto。autoGrow は `height` ではなく `minHeight` に scrollHeight を反映する方式に変更し、手動 resize と競合しないようにした
+  - 新規テスト: ConversationList.test.tsx 5件（placeholder・リネーム確定/取消/空入力・旧形式不可）
+  - npm run test:unit **580 pass** / tsc clean / build OK

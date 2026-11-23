@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   formatDurationClock,
   type ConversationListItem,
@@ -25,8 +25,10 @@ const startTime = (item: ConversationListItem): string => {
  * v2 セッション＋旧形式ファイルを日付グループで表示する。
  */
 const ConversationList: React.FC = () => {
-  const { selection, select } = useWorkspace()
+  const { selection, select, refreshConversations } = useWorkspace()
   const { groups, query, setQuery } = useConversationList()
+  // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
+  const [renamingKey, setRenamingKey] = useState<string | null>(null)
 
   const isSelected = (item: ConversationListItem): boolean =>
     (selection?.kind === 'session' && item.kind === 'session' && selection.sessionId === item.key) ||
@@ -45,14 +47,27 @@ const ConversationList: React.FC = () => {
     )
   }
 
+  // タイトル確定: 空・変更なしは破棄し、成功時は一覧を再読込
+  const commitRename = async (item: ConversationListItem, value: string): Promise<void> => {
+    setRenamingKey(null)
+    const title = value.trim()
+    if (!title || title === item.title) return
+    try {
+      await window.electronAPI.sessionUpdate(item.key, { meta: { title } })
+      refreshConversations()
+    } catch {
+      // 失敗時は一覧をそのまま（次回読込で復元）
+    }
+  }
+
   return (
     <>
       <div className="search" data-testid="conversation-search">
         <input
           className="search-input"
           type="search"
-          placeholder="会話を検索"
-          aria-label="会話を検索"
+          placeholder="タイトルで検索"
+          aria-label="タイトルで検索"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -71,7 +86,35 @@ const ConversationList: React.FC = () => {
                 data-key={item.key}
                 onClick={() => handleSelect(item)}
               >
-                <span className="t">{item.title}</span>
+                {item.kind === 'session' && renamingKey === item.key ? (
+                  <input
+                    className="rename-input"
+                    data-testid="rename-input"
+                    defaultValue={item.title}
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onBlur={(e) => void commitRename(item, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void commitRename(item, e.currentTarget.value)
+                      if (e.key === 'Escape') setRenamingKey(null)
+                    }}
+                  />
+                ) : (
+                  <span
+                    className="t"
+                    title={item.kind === 'session' ? 'ダブルクリックで名前を変更' : undefined}
+                    onDoubleClick={(e) => {
+                      if (item.kind !== 'session') return
+                      e.stopPropagation()
+                      setRenamingKey(item.key)
+                    }}
+                  >
+                    {item.title}
+                  </span>
+                )}
                 <span className="m">
                   {startTime(item)}
                   {item.durationSeconds !== null && (
