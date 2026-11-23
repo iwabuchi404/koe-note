@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
+import { TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
 
 /** 文字起こしの健全性（StatusBar 左端の状態表示用） */
 export type TranscriptionHealth =
@@ -27,10 +28,10 @@ const ACTIVE: ReadonlySet<TranscriptionJob['status']> = new Set(['queued', 'runn
 
 /**
  * StatusBar の左側表示に必要な状態を集約する。
- * サーバー状態（faster-whisper ライブエンジン）・選択モデルの導入有無・
- * 後処理キューを1箇所で監視する。
+ * 選択エンジンの健全性（faster-whisper: サーバー＋モデル、
+ * speech.cpp: モデル fetch 有無）・後処理キューを1箇所で監視する。
  */
-export const useTranscriptionStatus = (selectedModel: string): TranscriptionStatus => {
+export const useTranscriptionStatus = (engine: string, selectedModel: string): TranscriptionStatus => {
   const [serverRunning, setServerRunning] = useState<boolean | null>(null)
   const [installedModels, setInstalledModels] = useState<string[] | null>(null)
   const [jobs, setJobs] = useState<TranscriptionJob[]>([])
@@ -39,16 +40,35 @@ export const useTranscriptionStatus = (selectedModel: string): TranscriptionStat
   useEffect(() => {
     let disposed = false
 
-    void window.electronAPI.speechGetServerStatus?.().then((s) => {
-      if (!disposed) setServerRunning(Boolean(s?.isRunning))
-    }).catch(() => {
-      if (!disposed) setServerRunning(false)
-    })
-    void window.electronAPI.getInstalledModels().then((ids) => {
-      if (!disposed) setInstalledModels(ids)
-    }).catch(() => {
-      if (!disposed) setInstalledModels([])
-    })
+    if (engine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
+      // speech.cpp はジョブ/録音時に遅延起動するため「サーバー停止」は
+      // 状態として存在しない。モデルが fetch 済みなら使える
+      setServerRunning(true)
+      void window.electronAPI.speechCppListModels().then((models) => {
+        if (!disposed) {
+          setInstalledModels(
+            models.filter((m) => m.task === 'recognition' && m.fetched).map((m) => m.name)
+          )
+        }
+      }).catch(() => {
+        // バイナリ未導入など — エンジン自体が使えない → サーバー停止相当
+        if (!disposed) {
+          setInstalledModels([])
+          setServerRunning(false)
+        }
+      })
+    } else {
+      void window.electronAPI.speechGetServerStatus?.().then((s) => {
+        if (!disposed) setServerRunning(Boolean(s?.isRunning))
+      }).catch(() => {
+        if (!disposed) setServerRunning(false)
+      })
+      void window.electronAPI.getInstalledModels().then((ids) => {
+        if (!disposed) setInstalledModels(ids)
+      }).catch(() => {
+        if (!disposed) setInstalledModels([])
+      })
+    }
     void window.electronAPI.transcriptionListJobs().then((list) => {
       if (!disposed) setJobs(list)
     }).catch(() => undefined)
@@ -71,7 +91,7 @@ export const useTranscriptionStatus = (selectedModel: string): TranscriptionStat
       unsubServer()
       unsubJob()
     }
-  }, [])
+  }, [engine])
 
   const active = jobs.filter((j) => ACTIVE.has(j.status))
   let queue: QueueProgress | null = null

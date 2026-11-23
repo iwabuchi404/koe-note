@@ -178,6 +178,7 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 | S8 | StatusBar の状態表示・SettingsModal / モデル管理の再スタイル | サーバー状態・キュー・エラーが表示される | ✅ 2026-11-23 |
 | S9 | 旧 UI 撤去・KamoX E2E を新 UI のセレクタに更新・CLAUDE.md/ドキュメント更新 | `npm run e2e` 通過、未使用コード削除 | ✅ 2026-11-23 |
 | S10 | 実機確認の修正（一覧重複・既定タイトル・印波及・CSS 系・音源メニュー・日付グループ・transcript ラベル） | 指摘7件の修正＋ユニットテスト、npm test/build/e2e 通過 | ✅ 2026-11-23 |
+| S11 | 設定画面再編（dead UI 撤去・saveFolder を本物に接続・エンジン選択＋speech.cpp ライブ対応） | 機能しない設定の除去、作業フォルダが実際の保存先を変える、エンジン選択で speech.cpp ライブ文字起こしが動く、npm test/build/e2e 通過 | ✅ 2026-11-23 |
 
 ## 7. 対象外
 - 左右パネル折りたたみ、ミニウィンドウ、グローバルホットキー
@@ -209,3 +210,13 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
   - 新規テスト TitleBar.test.tsx 2件（Default 選択表示・切替）。conversationList +3件（isSession 除外・Mock再現・年グループ）・conversation +2件（境界波及しない・大小印対応）・ConversationPane +1件（生成タイトル表示/編集/プロンプト）＋transcript ラベル音源の検証を S7 テストに追記
   - npm test **505 pass（8 skip）** / tsc clean / build OK / `npm run e2e` **40 pass / 0 fail**
   - 別途: dev-server 停止中のブラウザタブ由来の WebSocket 再接続スパム報告を受け、`process.memoryUsage` が renderer の process シムに無い問題を `safeMemoryUsage()` ガードで解消（別コミット 4351d0c）
+- 2026-11-23 S11 完了（設定画面再編＋speech.cpp ライブ対応）:
+  - **棚卸し結果**: 機能しない設定が3件あった — デスクトップ音声チェック（音源選択は TitleBar ▾ へ移管済みで消費者ゼロ）、チャンク分割時間（useStartConversation が 3.0 固定）、作業フォルダ（localStorage に書くだけで誰も読まず、実保存先は settings.json の saveFolder で UI から変更不可だった=実害バグ）
+  - **UserPreferences 整理**: `desktopAudio`/`chunkDurationSeconds`/`file`/`detailed` を型ごと削除（localStorage の koeNote_fileSettings/koeNote_detailedSettings は書かなくなった）。旧保存データは既定値へ浅くマージして読むため上位互換を維持
+  - **作業フォルダを本物に接続**: `settings:save` IPC を新設（settingsStore.ts=Electron非依存の読み書き関数・handler・preload・ElectronAPI 型・Mock）。SettingsModal の作業フォルダは開くたび loadSettings→saveFolder を読み、OK で saveSettings に書く。workspaceRoot() は毎回 settings.json を読むため即時反映。リセット対象外（ユーザー決定）
+  - **モデル選択の統一**: モーダル内ローカル state `currentModel`（初期値 'small' 固定で開くだけで保存値が壊れる不整合バグがあった）を廃止。一般タブのドロップダウンと Manage Installed の Select が同じ `localTranscriptionSettings.model` を書き、Select は engine='faster-whisper' も同時に立てる（選んだモデルが確実に使われる状態に）
+  - **エンジン選択**: `transcription.engine`（'faster-whisper'|'speech.cpp'）＋`transcription.speechCppModel` を UserPreferences に追加。一般タブにエンジンセレクタ、モデル一覧はエンジン別（faster-whisper=インストール済み / speech.cpp=speechCppListModels の fetched かつ task=recognition）
+  - **speech.cpp ライブ文字起こし**: 新 `SpeechCppLiveEngine`（services/speechCppLive.ts）— LiveTranscriptionEngine と同じ面（connect/sendChunk/disconnect+callbacks）で、mp3 チャンクを mp3ToWav16k→`POST /v1/audio/transcriptions` に逐次送る。serve は1リクエストずつなので `speechCppRuntime.ts`（サーバーシングルトン共有＋`enqueueSpeechCppRequest` で post ジョブとライブの POST を直列化）を新設し、transcriptionJobs のローカルサーバー所有を移管。POST 本体は speechCppPost.ts から `postWavToServer` を切出して共用。`transcription:connect` に `options:{engine,model}` を追加（後方互換）。TranscriptionConfig→IpcTranscriptionEngine→RecordingContext（transcript ref の engine も記録）→useStartConversation の順に配線
+  - **StatusBar**: useTranscriptionStatus がエンジンを受けて健康チェックを分岐（speech.cpp は遅延起動のため「サーバー停止」なし＝モデル fetched 有無、バイナリ未導入時は停止相当）
+  - 新規テスト: speechCppLive 7件・settingsStore 4件・settingsContext 3件・buildStartConfig 5件・StatusBar speech.cpp 分岐 2件（計+21件）
+  - npm test **526 pass** / tsc clean / build OK / `npm run e2e` **40 pass / 0 fail**

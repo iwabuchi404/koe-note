@@ -1,12 +1,13 @@
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import React, { useState, useEffect } from 'react'
-import { useSettings } from '@renderer/features/settings/SettingsContext'
+import { useSettings, RecordingSettings, TranscriptionSettings } from '@renderer/features/settings/SettingsContext'
 import { ModelManager } from '@renderer/features/models/ModelManager'
 import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
+import { TRANSCRIPTION_ENGINES, type TranscriptionEngineId } from '@shared/speechCpp'
 import './SettingsModal.css'
 
-import { SupportedLanguage } from './types'
+import { SupportedLanguage, SafeAudioDeviceInfo, SettingsError } from './types'
 
 const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
 
@@ -17,46 +18,10 @@ interface SettingsModalProps {
   initialTab?: 'general' | 'models'
 }
 
-// 型安全な設定インターフェース（後方互換性のため既存インターフェースを保持しつつ、型を強化）
-interface RecordingSettings {
-  microphone: {
-    deviceId: string
-    deviceName: string
-  }
-  desktopAudio: {
-    enabled: boolean
-    deviceId: string
-    deviceName: string
-  }
-}
-
-interface TranscriptionSettings {
-  model: string
-  language: SupportedLanguage    // 型安全な言語設定
-  chunkDurationSeconds: number
-}
-
-interface FileSettings {
-  workspaceFolder: string
-}
-
-interface DetailedSettings {
-  // 現在使用されていない設定項目は削除済み
-}
-
-// 型安全なデバイス情報
-interface SafeAudioDeviceInfo {
-  deviceId: string
+/** エンジン変更で model 側の表示も切り替えるため、選択肢はエンジンごとに持つ */
+interface ModelOption {
+  id: string
   label: string
-  kind: 'audioinput' | 'audiooutput'
-  groupId?: string
-}
-
-// 設定エラー情報
-interface SettingsError {
-  field: string
-  message: string
-  type: 'validation' | 'device' | 'permission' | 'unknown'
 }
 
 /**
@@ -64,57 +29,64 @@ interface SettingsError {
  * アプリケーション全体の設定を集約管理
  */
 const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialTab }) => {
-  // モーダル内のモデル選択状態（AppContext からローカルへ降格）
-  const [currentModel, setCurrentModel] = useState<string>('small')
-  const { 
+  const {
     settings,
     updateRecordingSettings,
     updateTranscriptionSettings,
-    updateFileSettings,
-    updateDetailedSettings,
     resetToDefaults
   } = useSettings()
 
-  // 型安全なローカル編集状態（既存設定との互換性を保持）
+  // 型安全なローカル編集状態
   const [localRecordingSettings, setLocalRecordingSettings] = useState<RecordingSettings>(settings.recording)
-  const [localTranscriptionSettings, setLocalTranscriptionSettings] = useState<TranscriptionSettings>({
-    ...settings.transcription,
-    language: settings.transcription.language as SupportedLanguage
-  })
-  const [localFileSettings, setLocalFileSettings] = useState<FileSettings>(settings.file)
-  const [localDetailedSettings, setLocalDetailedSettings] = useState<DetailedSettings>(settings.detailed)
+  const [localTranscriptionSettings, setLocalTranscriptionSettings] = useState<TranscriptionSettings>(settings.transcription)
+  // 保存先は AppSettings.saveFolder（settings.json）が正 — UserPreferences には置かない
+  const [saveFolder, setSaveFolder] = useState<string>('')
 
   // 型安全なデバイス管理
   const [availableDevices, setAvailableDevices] = useState<SafeAudioDeviceInfo[]>([])
   const [deviceLoadError, setDeviceLoadError] = useState<SettingsError | null>(null)
-  
+
   // 設定検証エラー
   const [validationErrors, setValidationErrors] = useState<SettingsError[]>([])
-  
+
   // 保存状態
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false)
-  
+
   // タブ管理
   const [activeTab, setActiveTab] = useState<'general' | 'models'>(initialTab ?? 'general')
-  
+
   // ダウンロード状態監視
   const [hasActiveDownloads, setHasActiveDownloads] = useState(false)
   const [activeDownloads, setActiveDownloads] = useState<string[]>([])
 
-  // インストール済みモデル
-  const [installedModels, setInstalledModels] = useState<{ id: string; name?: string }[]>([])
+  // エンジン別の選択可能モデル
+  const [installedModels, setInstalledModels] = useState<ModelOption[]>([])
+  const [speechCppModels, setSpeechCppModels] = useState<ModelOption[]>([])
 
+  // インストール済みモデル一覧（エンジン別）
   useEffect(() => {
-    const loadInstalled = async () => {
+    const load = async () => {
       try {
         const models = await modelDownloadService.getInstalledModels()
-        setInstalledModels(models.map(m => ({ id: m.id, name: m.name })))
+        setInstalledModels(models.map(m => ({ id: m.id, label: m.name || m.id })))
       } catch (e) {
         logger.warn('インストール済みモデル取得失敗:', e)
       }
+      try {
+        const speechModels = await window.electronAPI.speechCppListModels()
+        setSpeechCppModels(
+          speechModels
+            .filter(m => m.task === 'recognition' && m.fetched)
+            .map(m => ({ id: m.name, label: m.label }))
+        )
+      } catch (e) {
+        // バイナリ未導入などは選択肢なしとして扱う
+        logger.warn('speech.cpp モデル取得失敗:', e)
+        setSpeechCppModels([])
+      }
     }
-    loadInstalled()
+    void load()
   }, [])
 
   // ダウンロード状態を監視
@@ -125,13 +97,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
       setHasActiveDownloads(hasDownloads)
       setActiveDownloads(downloads)
     }
-    
+
     // 初回チェック
     checkDownloads()
-    
+
     // 定期的にチェック（1秒間隔）
     const interval = setInterval(checkDownloads, 1000)
-    
+
     return () => clearInterval(interval)
   }, [])
 
@@ -139,7 +111,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
   const getAvailableDevices = async (): Promise<void> => {
     try {
       setDeviceLoadError(null)
-      
+
       const devices = await navigator.mediaDevices.enumerateDevices()
       const audioInputDevices: SafeAudioDeviceInfo[] = devices
         .filter((device): device is MediaDeviceInfo => device.kind === 'audioinput')
@@ -149,16 +121,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
           kind: device.kind as 'audioinput',
           groupId: device.groupId
         }))
-      
+
       setAvailableDevices(audioInputDevices)
-      
+
     } catch (error) {
       const deviceError: SettingsError = {
         field: 'devices',
         message: error instanceof Error ? error.message : 'デバイス取得に失敗しました',
         type: error instanceof Error && error.name === 'NotAllowedError' ? 'permission' : 'device'
       }
-      
+
       setDeviceLoadError(deviceError)
       logger.error('デバイス取得エラー:', error)
     }
@@ -173,43 +145,28 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
   // モーダルが開かれた時の初期化
   useEffect(() => {
-    if (isOpen) {
-      // 現在の設定をローカル状態に同期（型安全）
-      setLocalRecordingSettings(settings.recording)
-      setLocalTranscriptionSettings({
-        ...settings.transcription,
-        model: currentModel || settings.transcription.model,
-        language: settings.transcription.language as SupportedLanguage
-      })
-      setLocalFileSettings(settings.file)
-      setLocalDetailedSettings(settings.detailed)
-      setActiveTab(initialTab ?? 'general')
-    }
-  }, [isOpen, settings, currentModel, initialTab])
+    if (!isOpen) return
+    setLocalRecordingSettings(settings.recording)
+    setLocalTranscriptionSettings(settings.transcription)
+    setActiveTab(initialTab ?? 'general')
+    // 保存先は settings.json から都度読む（UserPreferences には無い）
+    void window.electronAPI.loadSettings()
+      .then(appSettings => setSaveFolder(appSettings.saveFolder))
+      .catch(e => logger.warn('saveFolder の読み込みに失敗:', e))
+  }, [isOpen, settings, initialTab])
 
   // 型安全な設定バリデーション
   const validateSettings = (): SettingsError[] => {
     const errors: SettingsError[] = []
-    
-    // 文字起こし設定の検証
-    if (localTranscriptionSettings.chunkDurationSeconds < 1 || localTranscriptionSettings.chunkDurationSeconds > 300) {
+
+    if (!saveFolder.trim()) {
       errors.push({
-        field: 'transcription.chunkDurationSeconds',
-        message: 'チャンク時間は1〜300秒の範囲で設定してください',
+        field: 'saveFolder',
+        message: '作業フォルダを指定してください',
         type: 'validation'
       })
     }
-    
-    
-    // ワークスペースフォルダの検証
-    if (!localFileSettings.workspaceFolder.trim()) {
-      errors.push({
-        field: 'file.workspaceFolder',
-        message: 'ワークスペースフォルダを指定してください',
-        type: 'validation'
-      })
-    }
-    
+
     return errors
   }
 
@@ -219,7 +176,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
       setIsSaving(true)
       setValidationErrors([])
       setSaveSuccess(false)
-      
+
       // 設定バリデーション
       const errors = validateSettings()
       if (errors.length > 0) {
@@ -228,55 +185,49 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
         return
       }
 
-      // モデルがインストール済みか確認（未インストールでも保存は継続し、サーバー切替のみスキップ）
-      let selectedModelInstalled = false
-      try {
-        const installed = await modelDownloadService.getInstalledModels()
-        selectedModelInstalled = installed.some(m => m.id === localTranscriptionSettings.model)
-      } catch (e) {
-        logger.warn('インストール済みモデル確認失敗（保存は継続）:', e)
-      }
-      
       // SettingsContextに設定を反映
       updateRecordingSettings(localRecordingSettings)
       updateTranscriptionSettings(localTranscriptionSettings)
-      updateFileSettings(localFileSettings)
-      updateDetailedSettings(localDetailedSettings)
-      
-      // モデル設定をグローバル状態に反映（未インストールでも選択自体は保持）
-      setCurrentModel(localTranscriptionSettings.model)
+
+      // 保存先は settings.json 側（AppSettings）に書く
+      const appSettings = await window.electronAPI.loadSettings()
+      await window.electronAPI.saveSettings({ ...appSettings, saveFolder })
 
       // サーバーが起動中かつ選択モデルがインストール済みならモデル変更を依頼
-      try {
-        const serverStatus = await window.electronAPI.speechGetServerStatus?.()
-        if (serverStatus?.isRunning && selectedModelInstalled) {
-          await window.electronAPI.speechChangeModel(localTranscriptionSettings.model)
+      // （faster-whisper 系のみ。speech.cpp は ensureRunning で遅延切替）
+      if (localTranscriptionSettings.engine === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
+        try {
+          const installed = await modelDownloadService.getInstalledModels()
+          const selectedInstalled = installed.some(m => m.id === localTranscriptionSettings.model)
+          const serverStatus = await window.electronAPI.speechGetServerStatus?.()
+          if (serverStatus?.isRunning && selectedInstalled) {
+            await window.electronAPI.speechChangeModel(localTranscriptionSettings.model)
+          }
+        } catch (e) {
+          logger.warn('モデル変更要求に失敗しました（後で再試行可）:', e)
         }
-      } catch (e) {
-        logger.warn('モデル変更要求に失敗しました（後で再試行可）:', e)
       }
-      
+
       logger.debug('設定を保存しました:', {
         recording: localRecordingSettings,
         transcription: localTranscriptionSettings,
-        file: localFileSettings,
-        detailed: localDetailedSettings
+        saveFolder
       })
-      
+
       // 成功通知
       setSaveSuccess(true)
       setTimeout(() => {
         setSaveSuccess(false)
         onClose()
       }, 1000)
-      
+
     } catch (error) {
       const saveError: SettingsError = {
         field: 'general',
         message: error instanceof Error ? error.message : '設定の保存に失敗しました',
         type: 'unknown'
       }
-      
+
       setValidationErrors([saveError])
       logger.error('設定保存エラー:', error)
     } finally {
@@ -298,21 +249,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
         return
       }
     }
-    
+
     // エラー状態をリセット
     setValidationErrors([])
     setDeviceLoadError(null)
     setSaveSuccess(false)
-    
-    // ローカル設定を元に戻す（型安全）
+
+    // ローカル設定を元に戻す
     setLocalRecordingSettings(settings.recording)
-    setLocalTranscriptionSettings({
-      ...settings.transcription,
-      language: settings.transcription.language as SupportedLanguage
-    })
-    setLocalFileSettings(settings.file)
-    setLocalDetailedSettings(settings.detailed)
-    
+    setLocalTranscriptionSettings(settings.transcription)
+
     onClose()
   }
 
@@ -320,51 +266,22 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
   const handleReset = (): void => {
     if (window.confirm('すべての設定をデフォルトに戻しますか？')) {
       try {
+        // saveFolder（実データの保存先）はリセット対象外
         resetToDefaults()
-        
-        // ローカル状態も更新（デフォルト値に戻す）
-        const defaultRecording: RecordingSettings = {
-          microphone: {
-            deviceId: '',
-            deviceName: ''
-          },
-          desktopAudio: {
-            enabled: false,
-            deviceId: '',
-            deviceName: ''
-          }
-        }
-        
-        const defaultTranscription: TranscriptionSettings = {
-          model: 'kotoba-whisper-v1.0',
-          language: 'ja',
-          chunkDurationSeconds: 20
-        }
-        
-        const defaultFile: FileSettings = {
-          workspaceFolder: ''
-        }
-        
-        const defaultDetailed: DetailedSettings = {}
-        
-        setLocalRecordingSettings(defaultRecording)
-        setLocalTranscriptionSettings(defaultTranscription)
-        setLocalFileSettings(defaultFile)
-        setLocalDetailedSettings(defaultDetailed)
-        
-        // エラー状態をクリア
+        setLocalRecordingSettings(settings.recording)
+        setLocalTranscriptionSettings(settings.transcription)
         setValidationErrors([])
         setDeviceLoadError(null)
-        
+
         logger.debug('設定をデフォルトに戻しました')
-        
+
       } catch (error) {
         const resetError: SettingsError = {
           field: 'general',
           message: 'デフォルト設定への復元に失敗しました',
           type: 'unknown'
         }
-        
+
         setValidationErrors([resetError])
         logger.error('設定リセットエラー:', error)
       }
@@ -376,10 +293,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
     try {
       const result = await window.electronAPI.selectFolder()
       if (result) {
-        setLocalFileSettings(prev => ({
-          ...prev,
-          workspaceFolder: result
-        }))
+        setSaveFolder(result)
       }
     } catch (error) {
       logger.error('フォルダ選択エラー:', error)
@@ -388,12 +302,18 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
   if (!isOpen) return null
 
+  const engine: TranscriptionEngineId = localTranscriptionSettings.engine
+  const modelOptions = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? speechCppModels : installedModels
+  const modelValue = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
+    ? localTranscriptionSettings.speechCppModel
+    : localTranscriptionSettings.model
+
   return (
     <div className="settings-modal-overlay">
       <div className="settings-modal">
         <div className="settings-modal__header">
           <h2>⚙️ KoeNote 設定</h2>
-          <button 
+          <button
             className="settings-modal__close"
             onClick={handleCancel}
             title="閉じる"
@@ -424,10 +344,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
               {/* 録音設定 */}
               <section className="settings-section">
             <h3>📺 録音設定</h3>
-            
+
             <div className="settings-item">
               <label htmlFor="mic-device">入力デバイス:</label>
-              <select 
+              <select
                 id="mic-device"
                 value={localRecordingSettings.microphone.deviceId}
                 onChange={(e) => {
@@ -449,50 +369,48 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
                 ))}
               </select>
             </div>
-
-            <div className="settings-item">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={localRecordingSettings.desktopAudio.enabled}
-                  onChange={(e) => setLocalRecordingSettings(prev => ({
-                    ...prev,
-                    desktopAudio: { ...prev.desktopAudio, enabled: e.target.checked }
-                  }))}
-                />
-                デスクトップ音声を録音
-              </label>
-            </div>
-            
-            <div className="settings-note">
-              ※ 録音・文字起こしタブの設定と同期されます
-            </div>
           </section>
 
           {/* 文字起こし設定 */}
           <section className="settings-section">
             <h3>🤖 文字起こし設定</h3>
-            
+
+            <div className="settings-item">
+              <label htmlFor="transcription-engine">エンジン:</label>
+              <select
+                id="transcription-engine"
+                value={engine}
+                onChange={(e) => setLocalTranscriptionSettings(prev => ({
+                  ...prev,
+                  engine: e.target.value as TranscriptionEngineId
+                }))}
+              >
+                <option value={TRANSCRIPTION_ENGINES.FASTER_WHISPER}>Kotoba-Whisper</option>
+                <option value={TRANSCRIPTION_ENGINES.SPEECH_CPP}>speech.cpp</option>
+              </select>
+            </div>
+
             <div className="settings-item">
               <label htmlFor="transcription-model">モデル:</label>
               <select
                 id="transcription-model"
-                value={localTranscriptionSettings.model}
-                onChange={(e) => setLocalTranscriptionSettings(prev => ({
-                  ...prev,
-                  model: e.target.value
-                }))}
-                disabled={installedModels.length === 0}
+                value={modelValue}
+                onChange={(e) => setLocalTranscriptionSettings(prev => (
+                  engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
+                    ? { ...prev, speechCppModel: e.target.value }
+                    : { ...prev, model: e.target.value }
+                ))}
+                disabled={modelOptions.length === 0}
               >
-                {installedModels.length > 0 ? (
-                  installedModels.map(m => (
-                    <option key={m.id} value={m.id}>{m.name || m.id}</option>
+                {modelOptions.length > 0 ? (
+                  modelOptions.map(m => (
+                    <option key={m.id} value={m.id}>{m.label}</option>
                   ))
                 ) : (
                   <option value="" disabled>モデルをダウンロードしてください</option>
                 )}
               </select>
-              {installedModels.length === 0 && (
+              {modelOptions.length === 0 && (
                 <div className="settings-hint">📥 モデル管理タブからモデルをダウンロードしてください</div>
               )}
             </div>
@@ -513,39 +431,22 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
                 <option value="auto">自動検出</option>
               </select>
             </div>
-
-            <div className="settings-item">
-              <label htmlFor="chunk-duration">チャンク分割時間:</label>
-              <select
-                id="chunk-duration"
-                value={localTranscriptionSettings.chunkDurationSeconds}
-                onChange={(e) => setLocalTranscriptionSettings(prev => ({
-                  ...prev,
-                  chunkDurationSeconds: parseInt(e.target.value)
-                }))}
-              >
-                <option value={10}>10秒</option>
-                <option value={20}>20秒</option>
-                <option value={30}>30秒</option>
-              </select>
-              <span className="settings-hint">リアルタイム処理用</span>
-            </div>
           </section>
 
-          {/* ファイル設定 */}
+          {/* 保存設定 */}
           <section className="settings-section">
-            <h3>📁 ファイル設定</h3>
-            
+            <h3>📁 保存設定</h3>
+
             <div className="settings-item">
               <label htmlFor="workspace-folder">作業フォルダ:</label>
               <div className="folder-input">
                 <input
                   type="text"
                   id="workspace-folder"
-                  value={localFileSettings.workspaceFolder}
+                  value={saveFolder}
                   readOnly
                 />
-                <button 
+                <button
                   type="button"
                   onClick={handleSelectWorkspaceFolder}
                   className="btn btn--secondary"
@@ -562,8 +463,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
           ) : (
             <div className="settings-modal__body">
               <ModelManager
-                currentModel={currentModel}
-                onModelChange={setCurrentModel}
+                currentModel={localTranscriptionSettings.model}
+                onModelChange={(modelId) => setLocalTranscriptionSettings(prev => ({
+                  ...prev,
+                  model: modelId,
+                  engine: TRANSCRIPTION_ENGINES.FASTER_WHISPER
+                }))}
               />
               <SpeechCppModelManager />
             </div>
@@ -572,25 +477,26 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
         <div className="settings-modal__footer">
           <div className="settings-modal__actions">
-            <button 
-              type="button" 
+            <button
+              type="button"
               onClick={handleReset}
               className="btn btn--secondary"
             >
               デフォルトに戻す
             </button>
             <div className="settings-modal__main-actions">
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={handleCancel}
                 className="btn btn--secondary"
               >
                 キャンセル
               </button>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={handleSave}
                 className="btn btn--primary"
+                disabled={isSaving}
               >
                 OK
               </button>

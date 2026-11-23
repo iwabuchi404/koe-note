@@ -12,6 +12,7 @@ import type {
   ChunkTranscriptionResult,
   TranscriptionChunk
 } from '@shared/types'
+import type { LiveTranscriptionConnectOptions } from '@shared/ipcContract'
 
 export interface LiveTranscriptionCallbacks {
   onConnectionChange: (connected: boolean) => void
@@ -30,6 +31,8 @@ export class IpcTranscriptionEngine {
   private readonly connectionId: string
   private readonly logger = LoggerFactory.getLogger(LogCategories.TRANSCRIPTION_WEBSOCKET)
 
+  private readonly connectOptions?: LiveTranscriptionConnectOptions
+
   private isConnected = false
   private unsubscribes: Array<() => void> = []
 
@@ -37,12 +40,14 @@ export class IpcTranscriptionEngine {
     serverUrl: string = 'ws://localhost:8770',
     callbacks: LiveTranscriptionCallbacks,
     language: string = 'ja',
-    connectionId: string = DEFAULT_CONNECTION_ID
+    connectionId: string = DEFAULT_CONNECTION_ID,
+    connectOptions?: LiveTranscriptionConnectOptions
   ) {
     this.serverUrl = serverUrl
     this.callbacks = callbacks
     this.language = language
     this.connectionId = connectionId
+    this.connectOptions = connectOptions
   }
 
   /**
@@ -56,7 +61,8 @@ export class IpcTranscriptionEngine {
       const connected = await window.electronAPI.transcriptionConnect(
         this.serverUrl,
         this.language,
-        this.connectionId
+        this.connectionId,
+        this.connectOptions
       )
       this.isConnected = connected
       if (!connected) {

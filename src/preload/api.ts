@@ -76,6 +76,8 @@ export const api: ElectronAPI = {
   // ---- 設定 ----
   loadSettings: () => invoke('settings:load'),
 
+  saveSettings: (settings) => invoke('settings:save', settings),
+
   // ---- 文字起こしサーバー ----
   speechGetServerStatus: () => invoke('speech:getServerStatus'),
 
@@ -147,8 +149,8 @@ export const api: ElectronAPI = {
     invoke('sessions:exportAudio', sessionId, sourceId, destPath),
 
   // ---- ライブ文字起こし（WS は main が保持） ----
-  transcriptionConnect: (serverUrl, language, connectionId) =>
-    invoke('transcription:connect', serverUrl, language, connectionId),
+  transcriptionConnect: (serverUrl, language, connectionId, options) =>
+    invoke('transcription:connect', serverUrl, language, connectionId, options),
 
   transcriptionSendChunk: async (chunk, connectionId) =>
     invoke('transcription:sendChunk', { ...chunk, data: await toUint8Array(chunk.data) }, connectionId),

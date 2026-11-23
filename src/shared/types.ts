@@ -17,6 +17,7 @@
 import type {
   FileFilter,
   LiveTranscriptionChunkRequest,
+  LiveTranscriptionConnectOptions,
   ModelDownloadProgressEvent,
   SelectedFileResult,
   SessionAppendChunkRequest,
@@ -376,6 +377,7 @@ export interface ElectronAPI {
 
   // ---- 設定 ----
   loadSettings: () => Promise<AppSettings>
+  saveSettings: (settings: AppSettings) => Promise<void>
 
   // ---- 文字起こしサーバー ----
   speechGetServerStatus: () => Promise<{ isRunning: boolean; pid?: number }>
@@ -420,7 +422,12 @@ export interface ElectronAPI {
 
   // ---- ライブ文字起こし（Phase 2: WS は main が保持） ----
   /** WS 接続を main 側に張る。同時に1接続のみ */
-  transcriptionConnect: (serverUrl: string, language?: string, connectionId?: string) => Promise<boolean>
+  transcriptionConnect: (
+    serverUrl: string,
+    language?: string,
+    connectionId?: string,
+    options?: LiveTranscriptionConnectOptions
+  ) => Promise<boolean>
   /** チャンクを送信。未接続・サイズ超過は false（エラーは onTranscriptionError でも通知） */
   transcriptionSendChunk: (chunk: LiveTranscriptionChunkInput, connectionId?: string) => Promise<boolean>
   transcriptionDisconnect: (connectionId?: string) => Promise<void>

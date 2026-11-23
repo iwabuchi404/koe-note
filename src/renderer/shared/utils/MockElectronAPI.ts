@@ -4,7 +4,7 @@
  * ElectronAPI 型を実装しているので、本物の API にメソッドが増減すると
  * ここが型エラーになる（以前は型注釈が無く、main 側と乖離したまま残っていた）。
  */
-import type { ElectronAPI } from '@shared/types';
+import type { AppSettings, ElectronAPI } from '@shared/types';
 import type { Session } from '@shared/session';
 import type { TranscriptResult } from '@shared/transcript';
 
@@ -200,14 +200,16 @@ const mockTranscripts: Record<string, TranscriptResult> = {
   }
 }
 
-const mockSettings = {
+const mockSettings: AppSettings = {
   saveFolder: '/mock/recordings',
-  audioQuality: 'high' as const,
+  audioQuality: 'high',
   defaultVolume: 1.0,
   defaultInputDevice: 'default',
-  mp3Bitrate: 192 as const,
+  mp3Bitrate: 192,
   autoTranscribe: true
 }
+
+let savedMockSettings: AppSettings = { ...mockSettings }
 
 export const createMockElectronAPI = (): ElectronAPI => ({
   // ダイアログ
@@ -246,7 +248,12 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   // 設定
   loadSettings: async () => {
     console.log('Mock loadSettings')
-    return mockSettings
+    return savedMockSettings
+  },
+
+  saveSettings: async (settings) => {
+    console.log('Mock saveSettings:', settings)
+    savedMockSettings = { ...savedMockSettings, ...settings }
   },
   
   

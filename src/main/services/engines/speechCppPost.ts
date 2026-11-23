@@ -101,65 +101,100 @@ export function createSpeechCppTranscriber(
       )
     }
 
-    const form = new FormData()
-    form.append('file', new Blob([audio], { type: 'audio/wav' }), uploadName)
-    // model フィールドは送らない: serve は recognition 1モデルのみで、
-    // サーバー側の内部モデル名はカタログ名と異なり得る
-    // （例: qwen3-asr-0.6b → Qwen3-ASR-0.6B）。省略すれば serve 中の
-    // recognition モデルが使われる
-    form.append('response_format', 'verbose_json')
-    if (language && language !== 'auto') {
-      form.append('language', language)
-    }
+    const result = await postWavToServer({
+      fetchFn,
+      baseUrl,
+      wav: audio,
+      uploadName,
+      language,
+      label: path.basename(filePath),
+      log
+    })
 
-    const startedAt = Date.now()
-    let res: Response
-    try {
-      res = await fetchFn(`${baseUrl}/v1/audio/transcriptions`, {
-        method: 'POST',
-        body: form,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (message.includes('ECONNREFUSED') || message.includes('fetch failed')) {
-        throw new AppError(
-          'SERVER_UNAVAILABLE',
-          'speech.cpp サーバーに接続できません（起動に失敗したか停止しました）'
-        )
-      }
-      throw new AppError('UNKNOWN', `speech.cpp との通信に失敗しました: ${message}`)
-    }
+    return result
+  }
+}
 
-    if (!res.ok) {
-      throw mapHttpError(res.status, await safeJson(res))
-    }
+export interface PostWavOptions {
+  baseUrl: string
+  wav: Buffer
+  uploadName: string
+  language: string
+  /** ログに出す対象名（ファイル名や chunk#N 等） */
+  label: string
+  fetchFn?: typeof fetch
+  log?: (message: string) => void
+}
 
-    const json = (await res.json()) as SpeechCppVerboseResponse
-    let segments: TranscriptionSegment[] = (json.segments ?? []).map((s) => ({
-      start: s.start,
-      end: s.end,
-      text: s.text,
-      ...(s.words ? { words: s.words.map((w) => ({ start: w.start, end: w.end, word: w.word })) } : {})
-    }))
-    // qwen3-asr 系は verbose_json でも segments を返さず text のみ。
-    // その場合は duration 全体を1セグメントとして採用する
-    if (segments.length === 0 && typeof json.text === 'string' && json.text.length > 0) {
-      segments = [{ start: 0, end: json.duration ?? 0, text: json.text }]
-    }
+/**
+ * WAV バッファを `POST /v1/audio/transcriptions` に送り、
+ * verbose_json 応答を TranscriptionResult に写像する。
+ *
+ * post（ファイル）とライブ（チャンク）の共通経路。
+ * セグメント時刻は入力 WAV 相対（呼び出し側が offset を足す）。
+ */
+export async function postWavToServer(options: PostWavOptions): Promise<TranscriptionResult> {
+  const fetchFn = options.fetchFn ?? fetch
+  const log = options.log ?? writeLog
 
-    log(
-      `speech.cpp: ${path.basename(filePath)} → ${segments.length}セグメント` +
-        `（${((Date.now() - startedAt) / 1000).toFixed(1)}秒）`
-    )
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(options.wav)], { type: 'audio/wav' }), options.uploadName)
+  // model フィールドは送らない: serve は recognition 1モデルのみで、
+  // サーバー側の内部モデル名はカタログ名と異なり得る
+  // （例: qwen3-asr-0.6b → Qwen3-ASR-0.6B）。省略すれば serve 中の
+  // recognition モデルが使われる
+  form.append('response_format', 'verbose_json')
+  if (options.language && options.language !== 'auto') {
+    form.append('language', options.language)
+  }
 
-    return {
-      language: json.language ?? language,
-      duration: json.duration ?? 0,
-      segments,
-      created_at: Date.now(),
-      segment_count: segments.length
+  const startedAt = Date.now()
+  let res: Response
+  try {
+    res = await fetchFn(`${options.baseUrl}/v1/audio/transcriptions`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes('ECONNREFUSED') || message.includes('fetch failed')) {
+      throw new AppError(
+        'SERVER_UNAVAILABLE',
+        'speech.cpp サーバーに接続できません（起動に失敗したか停止しました）'
+      )
     }
+    throw new AppError('UNKNOWN', `speech.cpp との通信に失敗しました: ${message}`)
+  }
+
+  if (!res.ok) {
+    throw mapHttpError(res.status, await safeJson(res))
+  }
+
+  const json = (await res.json()) as SpeechCppVerboseResponse
+  let segments: TranscriptionSegment[] = (json.segments ?? []).map((s) => ({
+    start: s.start,
+    end: s.end,
+    text: s.text,
+    ...(s.words ? { words: s.words.map((w) => ({ start: w.start, end: w.end, word: w.word })) } : {})
+  }))
+  // qwen3-asr 系は verbose_json でも segments を返さず text のみ。
+  // その場合は duration 全体を1セグメントとして採用する
+  if (segments.length === 0 && typeof json.text === 'string' && json.text.length > 0) {
+    segments = [{ start: 0, end: json.duration ?? 0, text: json.text }]
+  }
+
+  log(
+    `speech.cpp: ${options.label} → ${segments.length}セグメント` +
+      `（${((Date.now() - startedAt) / 1000).toFixed(1)}秒）`
+  )
+
+  return {
+    language: json.language ?? options.language,
+    duration: json.duration ?? 0,
+    segments,
+    created_at: Date.now(),
+    segment_count: segments.length
   }
 }
 

@@ -1,5 +1,6 @@
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { DEFAULT_SPEECH_CPP_MODEL, TRANSCRIPTION_ENGINES, type TranscriptionEngineId } from '@shared/speechCpp'
 
 // 設定の型定義
 const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
@@ -9,25 +10,16 @@ export interface RecordingSettings {
     deviceId: string
     deviceName: string
   }
-  desktopAudio: {
-    enabled: boolean
-    deviceId: string
-    deviceName: string
-  }
 }
 
 export interface TranscriptionSettings {
+  /** ライブ文字起こしに使うエンジン */
+  engine: TranscriptionEngineId
+  /** faster-whisper 系モデル（engine='faster-whisper' 時に使用） */
   model: string
+  /** speech.cpp モデル（engine='speech.cpp' 時に使用） */
+  speechCppModel: string
   language: string
-  chunkDurationSeconds: number
-}
-
-export interface FileSettings {
-  workspaceFolder: string
-}
-
-export interface DetailedSettings {
-  // 現在使用されていない設定項目は削除済み
 }
 
 /**
@@ -35,12 +27,12 @@ export interface DetailedSettings {
  *
  * main プロセスが settings.json で管理する AppSettings（@shared/types）
  * とは別の概念。名前で混同しないよう UserPreferences としている。
+ * 保存先フォルダは AppSettings.saveFolder（settings.json）が正で、
+ * ここには置かない。
  */
 export interface UserPreferences {
   recording: RecordingSettings
   transcription: TranscriptionSettings
-  file: FileSettings
-  detailed: DetailedSettings
 }
 
 // コンテキストの型定義
@@ -48,8 +40,6 @@ interface SettingsContextType {
   settings: UserPreferences
   updateRecordingSettings: (settings: Partial<RecordingSettings>) => void
   updateTranscriptionSettings: (settings: Partial<TranscriptionSettings>) => void
-  updateFileSettings: (settings: Partial<FileSettings>) => void
-  updateDetailedSettings: (settings: Partial<DetailedSettings>) => void
   resetToDefaults: () => void
   loadSettings: () => Promise<void>
   saveSettings: () => Promise<void>
@@ -61,22 +51,14 @@ const DEFAULT_SETTINGS: UserPreferences = {
     microphone: {
       deviceId: 'default',
       deviceName: 'Microphone (Default)'
-    },
-    desktopAudio: {
-      enabled: false,
-      deviceId: 'default',
-      deviceName: 'System Audio'
     }
   },
   transcription: {
+    engine: TRANSCRIPTION_ENGINES.FASTER_WHISPER,
     model: 'kotoba-whisper-v2.0-faster',
-    language: 'ja',
-    chunkDurationSeconds: 20
-  },
-  file: {
-    workspaceFolder: 'D:\\work\\recordings'
-  },
-  detailed: {}
+    speechCppModel: DEFAULT_SPEECH_CPP_MODEL,
+    language: 'ja'
+  }
 }
 
 // コンテキストの作成
@@ -103,16 +85,20 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
   const loadSettings = async () => {
     try {
       // ローカルストレージから設定を読み込み
+      // 旧バージョンの保存データはフィールドが足りないことがあるため
+      // 既定値に浅くマージする
       const recordingSettings = localStorage.getItem('koeNote_recordingSettings')
       const transcriptionSettings = localStorage.getItem('koeNote_transcriptionSettings')
-      const fileSettings = localStorage.getItem('koeNote_fileSettings')
-      const detailedSettings = localStorage.getItem('koeNote_detailedSettings')
 
       const loadedSettings: UserPreferences = {
-        recording: recordingSettings ? JSON.parse(recordingSettings) : DEFAULT_SETTINGS.recording,
-        transcription: transcriptionSettings ? JSON.parse(transcriptionSettings) : DEFAULT_SETTINGS.transcription,
-        file: fileSettings ? JSON.parse(fileSettings) : DEFAULT_SETTINGS.file,
-        detailed: detailedSettings ? JSON.parse(detailedSettings) : DEFAULT_SETTINGS.detailed
+        recording: {
+          ...DEFAULT_SETTINGS.recording,
+          ...(recordingSettings ? JSON.parse(recordingSettings) : {})
+        },
+        transcription: {
+          ...DEFAULT_SETTINGS.transcription,
+          ...(transcriptionSettings ? JSON.parse(transcriptionSettings) : {})
+        }
       }
 
       setSettings(loadedSettings)
@@ -128,8 +114,6 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     try {
       localStorage.setItem('koeNote_recordingSettings', JSON.stringify(settings.recording))
       localStorage.setItem('koeNote_transcriptionSettings', JSON.stringify(settings.transcription))
-      localStorage.setItem('koeNote_fileSettings', JSON.stringify(settings.file))
-      localStorage.setItem('koeNote_detailedSettings', JSON.stringify(settings.detailed))
       
       logger.debug('設定を保存しました:', settings)
     } catch (error) {
@@ -158,22 +142,6 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     }))
   }
 
-  // ファイル設定の更新
-  const updateFileSettings = (newSettings: Partial<FileSettings>) => {
-    setSettings(prev => ({
-      ...prev,
-      file: { ...prev.file, ...newSettings }
-    }))
-  }
-
-  // 詳細設定の更新
-  const updateDetailedSettings = (newSettings: Partial<DetailedSettings>) => {
-    setSettings(prev => ({
-      ...prev,
-      detailed: { ...prev.detailed, ...newSettings }
-    }))
-  }
-
   // デフォルト設定に戻す
   const resetToDefaults = () => {
     setSettings(DEFAULT_SETTINGS)
@@ -190,8 +158,6 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     settings,
     updateRecordingSettings,
     updateTranscriptionSettings,
-    updateFileSettings,
-    updateDetailedSettings,
     resetToDefaults,
     loadSettings,
     saveSettings

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useTranscriptionStatus } from '@renderer/features/transcription/useTranscriptionStatus'
+import { TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
 import SettingsModal from '@renderer/features/settings/SettingsModal'
 
 const HEALTH_LABEL: Record<string, string> = {
@@ -17,7 +18,11 @@ const HEALTH_LABEL: Record<string, string> = {
  */
 const StatusBar: React.FC = () => {
   const { settings } = useSettings()
-  const { health, queue, jobError } = useTranscriptionStatus(settings.transcription.model)
+  const engine = settings.transcription.engine ?? TRANSCRIPTION_ENGINES.FASTER_WHISPER
+  const activeModel = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
+    ? settings.transcription.speechCppModel
+    : settings.transcription.model
+  const { health, queue, jobError } = useTranscriptionStatus(engine, activeModel)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'general' | 'models'>('general')
   const abnormal = health === 'server-stopped' || health === 'model-missing'

@@ -54,6 +54,10 @@ export interface TranscriptionConfig {
   language?: string;
   /** 複数ライブ接続時の識別子（= 音声ソース ID。単一録音では未指定でよい） */
   connectionId?: string;
+  /** 文字起こしエンジン（'faster-whisper' | 'speech.cpp'。未指定は faster-whisper） */
+  engine?: string;
+  /** 使用モデル（エンジンごとのモデル ID） */
+  model?: string;
 }
 
 export class AudioWorkletRecordingService {
@@ -468,7 +472,10 @@ export class AudioWorkletRecordingService {
           logger.error('🎵 文字起こしエラー:', error);
           this.onError(new Error(`文字起こしエラー: ${error}`));
         }
-      }, this.transcriptionConfig.language, this.transcriptionConfig.connectionId);
+      }, this.transcriptionConfig.language, this.transcriptionConfig.connectionId, {
+        engine: this.transcriptionConfig.engine,
+        model: this.transcriptionConfig.model
+      });
 
       // サーバーに接続
       const connected = await this.transcriptionService.connect();

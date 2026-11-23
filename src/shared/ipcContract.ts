@@ -75,6 +75,7 @@ export interface IpcContract {
 
   // ---- 設定 ----
   'settings:load': { req: []; res: AppSettings }
+  'settings:save': { req: [settings: AppSettings]; res: void }
 
   // ---- 文字起こしサーバー ----
   'speech:getServerStatus': { req: []; res: SpeechServerStatus }
@@ -118,8 +119,16 @@ export interface IpcContract {
   /** F3: セッション音声をチャンクから単一ファイルへ書き出す。戻り値は書き込みバイト数 */
   'sessions:exportAudio': { req: [sessionId: string, sourceId: string | undefined, destPath: string]; res: number }
 
-  // ---- ライブ文字起こし（Phase 2: renderer→main→WS） ----
-  'transcription:connect': { req: [serverUrl: string, language?: string, connectionId?: string]; res: boolean }
+  // ---- ライブ文字起こし（Phase 2: renderer→main→WS/HTTP） ----
+  'transcription:connect': {
+    req: [
+      serverUrl: string,
+      language?: string,
+      connectionId?: string,
+      options?: LiveTranscriptionConnectOptions
+    ]
+    res: boolean
+  }
   'transcription:sendChunk': { req: [chunk: LiveTranscriptionChunkRequest, connectionId?: string]; res: boolean }
   'transcription:disconnect': { req: [connectionId?: string]; res: void }
 
@@ -172,6 +181,14 @@ export interface SessionAppendChunkRequest {
    * 省略時は保存済みチャンク数 + 1 とみなす（旧クライアント互換）。
    */
   chunkNumber?: number
+}
+
+/** transcription:connect のエンジン選択（省略時は faster-whisper WS 接続） */
+export interface LiveTranscriptionConnectOptions {
+  /** 'faster-whisper' | 'speech.cpp'（TRANSCRIPTION_ENGINES） */
+  engine?: string
+  /** speech.cpp 使用時のモデル名（faster-whisper は接続後の changeModel で切替） */
+  model?: string
 }
 
 /** transcription:sendChunk の引数（wire 上の data は Uint8Array） */

@@ -83,4 +83,53 @@ describe('StatusBar（S8: 状態表示）', () => {
     renderStatusBar()
     expect(await screen.findByTestId('transcription-queue')).toHaveTextContent('文字起こし中 1/1')
   })
+
+  it('speech.cpp エンジン: 選択モデルが fetch 済みなら「準備OK」（サーバー状態は見ない）', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'speech.cpp', model: 'x', speechCppModel: 'parakeet-tdt_ctc-0.6b-ja', language: 'ja' })
+    )
+    api.speechCppListModels = async () => [
+      {
+        name: 'parakeet-tdt_ctc-0.6b-ja',
+        label: 'Parakeet',
+        task: 'recognition',
+        languages: ['ja'],
+        type: 'q8_0',
+        sizeBytes: 100,
+        fetched: true,
+        partialBytes: 0
+      }
+    ]
+    // faster-whisper サーバーは止まっていても speech.cpp なら関係ない
+    api.speechGetServerStatus = async () => ({ isRunning: false })
+
+    renderStatusBar()
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
+    )
+    expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
+  })
+
+  it('speech.cpp エンジン: モデル未取得なら「モデル未インストール」', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'speech.cpp', model: 'x', speechCppModel: 'qwen3-asr-0.6b', language: 'ja' })
+    )
+    api.speechCppListModels = async () => [
+      {
+        name: 'qwen3-asr-0.6b',
+        label: 'Qwen3',
+        task: 'recognition',
+        languages: [],
+        type: 'q8_0',
+        sizeBytes: 100,
+        fetched: false,
+        partialBytes: 0
+      }
+    ]
+    renderStatusBar()
+    const status = await screen.findByTestId('transcription-status')
+    await waitFor(() => expect(status.dataset.health).toBe('model-missing'))
+  })
 })
