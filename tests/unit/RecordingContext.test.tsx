@@ -21,6 +21,8 @@ import React from 'react'
 
 // ---- AudioWorkletRecordingService のモック ----
 const serviceState = vi.hoisted(() => ({
+  /** true の間 startWithConfig を失敗させる（開始失敗→リトライ検証用） */
+  failStart: false,
   instances: [] as Array<{
     onChunkReady: (event: ChunkReadyEvent) => Promise<void>
     onError: (error: Error) => void
@@ -45,7 +47,11 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
     setTranscriptionConfig = vi.fn()
     setChunkSizeThreshold = vi.fn()
     setOutputFormat = vi.fn()
-    startWithConfig = vi.fn().mockResolvedValue(undefined)
+    startWithConfig = vi.fn().mockImplementation(() =>
+      serviceState.failStart
+        ? Promise.reject(new Error('start failed'))
+        : Promise.resolve(undefined)
+    )
     stop = vi.fn().mockResolvedValue(new Blob(['final']))
 
     constructor(
@@ -145,6 +151,7 @@ const emitTranscription = async (chunkNumber: number, text = 'テスト') => {
 describe('RecordingContext', () => {
   beforeEach(() => {
     serviceState.instances = []
+    serviceState.failStart = false
     vi.clearAllMocks()
     sessionStore.createSession.mockResolvedValue({ id: '20261115_134200_x4f2' })
     sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.wav' })
@@ -186,6 +193,48 @@ describe('RecordingContext', () => {
     })
 
     expect(serviceState.instances).toHaveLength(1)
+  })
+
+  it('開始処理中の二重呼び出しは1回分しか起動しない', async () => {
+    // createSession を保留にし、開始処理が await の途中にある状態を作る。
+    // isRecording は完了まで立たないため、以前は2回目が並走して
+    // サービスが二重に起動されていた（取り残しサービス混入事故の再現）
+    let resolveCreate: ((value: { id: string }) => void) | null = null
+    sessionStore.createSession.mockImplementation(
+      () => new Promise((resolve) => { resolveCreate = resolve })
+    )
+    await renderProvider()
+
+    await act(async () => {
+      const first = probe.ctx!.startRecording(makeConfig())
+      const second = probe.ctx!.startRecording(makeConfig())
+      resolveCreate!({ id: '20261115_134200_x4f2' })
+      await Promise.all([first, second])
+    })
+
+    expect(sessionStore.createSession).toHaveBeenCalledTimes(1)
+    expect(serviceState.instances).toHaveLength(1)
+    expect(probe.ctx!.isRecording).toBe(true)
+  })
+
+  it('開始に失敗した場合は再度開始できる', async () => {
+    serviceState.failStart = true
+    await renderProvider()
+
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow(
+        'すべての録音ソースの開始に失敗しました'
+      )
+    })
+
+    // 失敗しても startingRef が解除されるためリトライできる
+    serviceState.failStart = false
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+
+    expect(probe.ctx!.isRecording).toBe(true)
+    expect(serviceState.instances).toHaveLength(2)
   })
 
   it('チャンク到着でセッションに保存され、一覧に追加される', async () => {

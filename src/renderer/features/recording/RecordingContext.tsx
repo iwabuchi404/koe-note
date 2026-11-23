@@ -117,6 +117,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const statsBySourceRef = useRef<Map<string, RecordingStats>>(new Map())
   const recordingStartTimeRef = useRef<number>(0)
   const baseFileNameRef = useRef<string>('')
+  // 開始処理中フラグ。isRecording は全 await 完了後にしか立たないため、
+  // これだけでは開始中の二重呼び出しを防げない（二重開始で取り残された
+  // サービスは録音を続け、後続セッションへチャンク・結果を混入させる）
+  const startingRef = useRef(false)
   // v2 セッション永続化
   const recordingSessionRef = useRef<RecordingSession | null>(null)
 
@@ -250,12 +254,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // 録音開始
   const startRecording = useCallback(async (config: AdvancedRecordingConfig) => {
+    if (recordingData.isRecording || startingRef.current) {
+      logger.warn('既に録音中です')
+      return
+    }
+    startingRef.current = true
     try {
-      if (recordingData.isRecording) {
-        logger.warn('既に録音中です')
-        return
-      }
-
       logger.info('グローバル録音システム開始', { config })
 
       // 設定を更新
@@ -322,6 +326,18 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       // v2 セッション開始（失敗しても録音は継続する）
       recordingSessionRef.current = null
+
+      // 残存サービスの後始末。停止漏れ（二重開始や停止失敗）で残った
+      // サービスは録音・文字起こし送信を続けて新しいセッションに混入する
+      // ため、新規作成の前に必ず止める（サービス停止で WS 購読も解除される）
+      for (const [, service] of audioWorkletServicesRef.current) {
+        try {
+          await service.stop()
+        } catch (error) {
+          logger.warn('残存録音サービスの停止に失敗:', error)
+        }
+      }
+
       try {
         const session = new RecordingSession(new IpcSessionStore())
         await session.start({
@@ -442,6 +458,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const errorMessage = error instanceof Error ? error.message : String(error)
       addError('recording', `録音開始失敗: ${errorMessage}`)
       throw error
+    } finally {
+      startingRef.current = false
     }
   }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile])
 

@@ -220,3 +220,9 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
   - **StatusBar**: useTranscriptionStatus がエンジンを受けて健康チェックを分岐（speech.cpp は遅延起動のため「サーバー停止」なし＝モデル fetched 有無、バイナリ未導入時は停止相当）
   - 新規テスト: speechCppLive 7件・settingsStore 4件・settingsContext 3件・buildStartConfig 5件・StatusBar speech.cpp 分岐 2件（計+21件）
   - npm test **526 pass** / tsc clean / build OK / `npm run e2e` **40 pass / 0 fail**
+- 2026-11-23 実機バグ修正（文字起こし2重＋[desktop] 未接続エラー）:
+  - 実データ調査で判明: `startRecording` の `isRecording` ガードは全 await 完了後にしか立たず、開始処理中の二重呼び出しが可能だった。2回目の開始が `audioWorkletServicesRef` を `new Map()` で置き換えるため、1回目の録音サービスが参照を失ったまま動き続け、以後の全セッションにチャンク（採番継続・新旧2系列が混在）と文字起こしを混入。transcript は旧エンジンが残した `transcription:result` 購読経由で同じ結果を二重追記し全セグメント×2、旧エンジンの送信は新接続に切断され `[desktop] サーバーに接続されていません` を連発していた
+  - 修正: `startingRef` による同期リエントリガード（guard を try 外に置き finally で解除、失敗後のリトライも可）＋新規開始前に残存サービスを `stop()` で後始末（WS 購読も解除される）＋`RecordingSession.appendTranscription` で同一 chunkNumber の重複追記を抑止（ペンディング含む）
+  - テスト: recordingSession +2件（重複結果・ペンディング重複）、RecordingContext +2件（開始中二重呼び出し・失敗後リトライ）
+  - npm test **530 pass** / tsc clean / build OK / `npm run e2e` **40 pass / 0 fail**
+  - 副作用として `state=recording` のまま残る空セッション（混入前の置き去り）が発生し得る。既存の混入セッションは自動修復しない
