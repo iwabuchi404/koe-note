@@ -53,6 +53,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false)
 
+  // インライン確認（window.confirm の代替）: 'close'=ダウンロード中の閉じる、'reset'=デフォルトに戻す
+  const [pendingConfirm, setPendingConfirm] = useState<'close' | 'reset' | null>(null)
+
   // タブ管理
   const [activeTab, setActiveTab] = useState<'general' | 'models'>(initialTab ?? 'general')
 
@@ -235,25 +238,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
     }
   }
 
-  // 型安全なキャンセル処理
-  const handleCancel = (): void => {
-    // ダウンロード中の場合、警告を表示
-    if (hasActiveDownloads) {
-      const downloadNames = activeDownloads.join(', ')
-      const confirmed = window.confirm(
-        `モデルのダウンロードが進行中です（${downloadNames}）。\n` +
-        `設定を閉じるとダウンロード状態が失われます。\n` +
-        `本当に閉じますか？`
-      )
-      if (!confirmed) {
-        return
-      }
-    }
-
+  // 実際のクローズ処理（確認後に呼ぶ）
+  const doCancel = (): void => {
     // エラー状態をリセット
     setValidationErrors([])
     setDeviceLoadError(null)
     setSaveSuccess(false)
+    setPendingConfirm(null)
 
     // ローカル設定を元に戻す
     setLocalRecordingSettings(settings.recording)
@@ -262,30 +253,44 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
     onClose()
   }
 
-  // 型安全なリセット処理
-  const handleReset = (): void => {
-    if (window.confirm('すべての設定をデフォルトに戻しますか？')) {
-      try {
-        // saveFolder（実データの保存先）はリセット対象外
-        resetToDefaults()
-        setLocalRecordingSettings(settings.recording)
-        setLocalTranscriptionSettings(settings.transcription)
-        setValidationErrors([])
-        setDeviceLoadError(null)
-
-        logger.debug('設定をデフォルトに戻しました')
-
-      } catch (error) {
-        const resetError: SettingsError = {
-          field: 'general',
-          message: 'デフォルト設定への復元に失敗しました',
-          type: 'unknown'
-        }
-
-        setValidationErrors([resetError])
-        logger.error('設定リセットエラー:', error)
-      }
+  // 型安全なキャンセル処理
+  const handleCancel = (): void => {
+    // ダウンロード中の場合はフッター内で確認を取る
+    if (hasActiveDownloads) {
+      setPendingConfirm('close')
+      return
     }
+    doCancel()
+  }
+
+  // 実際のリセット処理（確認後に呼ぶ）
+  const doReset = (): void => {
+    setPendingConfirm(null)
+    try {
+      // saveFolder（実データの保存先）はリセット対象外
+      resetToDefaults()
+      setLocalRecordingSettings(settings.recording)
+      setLocalTranscriptionSettings(settings.transcription)
+      setValidationErrors([])
+      setDeviceLoadError(null)
+
+      logger.debug('設定をデフォルトに戻しました')
+
+    } catch (error) {
+      const resetError: SettingsError = {
+        field: 'general',
+        message: 'デフォルト設定への復元に失敗しました',
+        type: 'unknown'
+      }
+
+      setValidationErrors([resetError])
+      logger.error('設定リセットエラー:', error)
+    }
+  }
+
+  // 型安全なリセット処理（1回目のクリックは確認表示に切り替える）
+  const handleReset = (): void => {
+    setPendingConfirm('reset')
   }
 
   // ワークスペースフォルダ選択
@@ -312,7 +317,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
     <div className="settings-modal-overlay">
       <div className="settings-modal">
         <div className="settings-modal__header">
-          <h2>⚙️ KoeNote 設定</h2>
+          <h2>KoeNote 設定</h2>
           <button
             className="settings-modal__close"
             onClick={handleCancel}
@@ -343,7 +348,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
             <div className="settings-modal__body">
               {/* 録音設定 */}
               <section className="settings-section">
-            <h3>📺 録音設定</h3>
+            <h3>録音設定</h3>
 
             <div className="settings-item">
               <label htmlFor="mic-device">入力デバイス:</label>
@@ -361,7 +366,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
                   }))
                 }}
               >
-                <option value="default">Microphone (Default)</option>
+                <option value="default">既定のマイク</option>
                 {availableDevices.map(device => (
                   <option key={device.deviceId} value={device.deviceId}>
                     {device.label || `Device ${device.deviceId.slice(0, 8)}`}
@@ -373,7 +378,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
           {/* 文字起こし設定 */}
           <section className="settings-section">
-            <h3>🤖 文字起こし設定</h3>
+            <h3>文字起こし設定</h3>
 
             <div className="settings-item">
               <label htmlFor="transcription-engine">エンジン:</label>
@@ -411,7 +416,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
                 )}
               </select>
               {modelOptions.length === 0 && (
-                <div className="settings-hint">📥 モデル管理タブからモデルをダウンロードしてください</div>
+                <div className="settings-hint">モデル管理タブからモデルをダウンロードしてください</div>
               )}
             </div>
 
@@ -435,7 +440,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
           {/* 保存設定 */}
           <section className="settings-section">
-            <h3>📁 保存設定</h3>
+            <h3>保存設定</h3>
 
             <div className="settings-item">
               <label htmlFor="workspace-folder">作業フォルダ:</label>
@@ -476,6 +481,30 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
         </div>
 
         <div className="settings-modal__footer">
+          {pendingConfirm && (
+            <div className="settings-confirm" data-testid="settings-confirm">
+              <span>
+                {pendingConfirm === 'close'
+                  ? `モデルのダウンロードが進行中です（${activeDownloads.join(', ')}）。閉じますか？`
+                  : 'すべての設定をデフォルトに戻しますか？'}
+              </span>
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setPendingConfirm(null)}
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                data-testid="settings-confirm-go"
+                onClick={() => (pendingConfirm === 'close' ? doCancel() : doReset())}
+              >
+                {pendingConfirm === 'close' ? '閉じる' : '戻す'}
+              </button>
+            </div>
+          )}
           <div className="settings-modal__actions">
             <button
               type="button"

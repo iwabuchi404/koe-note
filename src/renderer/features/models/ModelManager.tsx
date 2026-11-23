@@ -57,19 +57,19 @@ export const ModelManager: React.FC<ModelManagerProps> = ({
   return (
     <div className="model-manager">
       <div className="model-manager-header">
-        <h2>Model Management</h2>
+        <h2>Kotoba-Whisper モデル</h2>
         <div className="tab-buttons">
           <button
             className={`tab-button ${activeTab === 'download' ? 'active' : ''}`}
             onClick={() => setActiveTab('download')}
           >
-            Download Models
+            ダウンロード
           </button>
           <button
             className={`tab-button ${activeTab === 'manage' ? 'active' : ''}`}
             onClick={() => setActiveTab('manage')}
           >
-            Manage Installed
+            インストール済み
           </button>
         </div>
       </div>

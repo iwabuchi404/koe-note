@@ -25,6 +25,8 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [consentMap, setConsentMap] = useState<Record<string, boolean>>({})
+  // 削除のインライン確認対象モデル
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
 
   useEffect(() => {
     loadAvailableModels()
@@ -116,6 +118,7 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
   }
 
   const handleRemove = async (modelId: string) => {
+    setConfirmRemoveId(null)
     try {
       await modelDownloadService.removeModel(modelId)
       loadAvailableModels() // リストを更新
@@ -147,14 +150,14 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
   if (isLoading) {
     return (
       <div className="model-downloader">
-        <div className="loading">Loading available models...</div>
+        <div className="loading">モデル一覧を読み込み中…</div>
       </div>
     )
   }
 
   return (
     <div className="model-downloader">
-      <h3>Model Management</h3>
+      <h3>モデルのダウンロード</h3>
       
       {error && (
         <div className="error-message">
@@ -175,9 +178,9 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
                 <h4>{model.name}</h4>
                 <p className="model-description">{model.description}</p>
                 <div className="model-details">
-                  <span className="model-size">Size: {model.size}</span>
-                  <span className="model-license">License: {model.license}</span>
-                  <span className="model-version">Version: {model.version}</span>
+                  <span className="model-size">サイズ: {model.size}</span>
+                  <span className="model-license">ライセンス: {model.license}</span>
+                  <span className="model-version">バージョン: {model.version}</span>
                 </div>
                 {!isInstalled && !isDownloading && (
                   <div className="model-license-consent">
@@ -205,13 +208,31 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
               <div className="model-actions">
                 {isInstalled ? (
                   <div className="installed-status">
-                    <span className="status-badge installed">✓ Installed</span>
-                    <button 
-                      className="btn btn-danger"
-                      onClick={() => handleRemove(model.id)}
-                    >
-                      Remove
-                    </button>
+                    <span className="status-badge installed">✓ 導入済み</span>
+                    {confirmRemoveId === model.id ? (
+                      <div className="remove-confirm">
+                        <span>削除しますか？</span>
+                        <button
+                          className="btn btn-secondary"
+                          onClick={() => setConfirmRemoveId(null)}
+                        >
+                          キャンセル
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() => void handleRemove(model.id)}
+                        >
+                          削除
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="btn btn-danger"
+                        onClick={() => setConfirmRemoveId(model.id)}
+                      >
+                        削除
+                      </button>
+                    )}
                   </div>
                 ) : isDownloading ? (
                   <div className="downloading-status">
@@ -227,7 +248,7 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
                         {progress && (
                           <>
                             <span>{formatSpeed(progress.speed)}</span>
-                            <span>ETA: {formatETA(progress.eta)}</span>
+                            <span>残り: {formatETA(progress.eta)}</span>
                           </>
                         )}
                       </div>
@@ -236,7 +257,7 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
                       className="btn btn-secondary"
                       onClick={() => handleCancel(model.id)}
                     >
-                      Cancel
+                      キャンセル
                     </button>
                   </div>
                 ) : (
@@ -244,7 +265,7 @@ export const ModelDownloader: React.FC<ModelDownloaderProps> = ({
                     className="btn btn-primary"
                     onClick={() => handleDownload(model.id)}
                   >
-                    Download
+                    ダウンロード
                   </button>
                 )}
               </div>

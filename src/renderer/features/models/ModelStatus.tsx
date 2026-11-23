@@ -2,7 +2,7 @@
  * インストール済みモデルステータス表示コンポーネント
  */
 
-import React from 'react'
+import React, { useState } from 'react'
 import { ModelInfo } from './ModelTypes'
 import './ModelStatus.css'
 
@@ -23,20 +23,22 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
   onError,
   isLoading
 }) => {
+  // 削除のインライン確認対象モデル
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
+
   const handleModelSelect = (modelId: string) => {
     onModelSelect?.(modelId)
   }
 
   const handleModelRemove = async (modelId: string) => {
-    if (window.confirm(`Are you sure you want to remove ${modelId}?`)) {
-      try {
-        const { modelDownloadService } = await import('./ModelDownloadService')
-        await modelDownloadService.removeModel(modelId)
-        onModelRemoved?.()
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : 'Failed to remove model'
-        onError?.(errorMessage)
-      }
+    setConfirmRemoveId(null)
+    try {
+      const { modelDownloadService } = await import('./ModelDownloadService')
+      await modelDownloadService.removeModel(modelId)
+      onModelRemoved?.()
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to remove model'
+      onError?.(errorMessage)
     }
   }
 
@@ -51,7 +53,7 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
   if (isLoading) {
     return (
       <div className="model-status">
-        <div className="loading">Loading installed models...</div>
+        <div className="loading">インストール済みモデルを読み込み中…</div>
       </div>
     )
   }
@@ -60,8 +62,8 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
     return (
       <div className="model-status">
         <div className="empty-state">
-          <h3>No Models Installed</h3>
-          <p>Download models from the "Download Models" tab to get started.</p>
+          <h3>モデルがインストールされていません</h3>
+          <p>「ダウンロード」タブからモデルを取得できます。</p>
         </div>
       </div>
     )
@@ -69,7 +71,7 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
 
   return (
     <div className="model-status">
-      <h3>Installed Models ({installedModels.length})</h3>
+      <h3>インストール済みモデル（{installedModels.length}）</h3>
       
       <div className="models-grid">
         {installedModels.map((model) => (
@@ -81,7 +83,7 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
             <div className="model-card-header">
               <h4>{model.name}</h4>
               {currentModel === model.id && (
-                <span className="current-badge">Current</span>
+                <span className="current-badge">使用中</span>
               )}
             </div>
             
@@ -90,20 +92,20 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
               
               <div className="model-meta">
                 <div className="meta-item">
-                  <span className="meta-label">Size:</span>
+                  <span className="meta-label">サイズ:</span>
                   <span className="meta-value">{model.size}</span>
                 </div>
                 <div className="meta-item">
-                  <span className="meta-label">Version:</span>
+                  <span className="meta-label">バージョン:</span>
                   <span className="meta-value">{model.version}</span>
                 </div>
                 <div className="meta-item">
-                  <span className="meta-label">License:</span>
+                  <span className="meta-label">ライセンス:</span>
                   <span className="meta-value">{model.license}</span>
                 </div>
                 {model.lastUpdated && (
                   <div className="meta-item">
-                    <span className="meta-label">Updated:</span>
+                    <span className="meta-label">更新:</span>
                     <span className="meta-value">
                       {model.lastUpdated.toLocaleDateString()}
                     </span>
@@ -121,18 +123,42 @@ export const ModelStatus: React.FC<ModelStatusProps> = ({
                 }}
                 disabled={currentModel === model.id}
               >
-                {currentModel === model.id ? 'Active' : 'Select'}
+                {currentModel === model.id ? '選択中' : '使用する'}
               </button>
-              
-              <button
-                className="btn btn-danger"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleModelRemove(model.id)
-                }}
-              >
-                Remove
-              </button>
+
+              {confirmRemoveId === model.id ? (
+                <div className="remove-confirm">
+                  <span>削除しますか？</span>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setConfirmRemoveId(null)
+                    }}
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    className="btn btn-danger"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void handleModelRemove(model.id)
+                    }}
+                  >
+                    削除
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="btn btn-danger"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setConfirmRemoveId(model.id)
+                  }}
+                >
+                  削除
+                </button>
+              )}
             </div>
           </div>
         ))}

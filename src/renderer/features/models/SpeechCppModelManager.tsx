@@ -28,6 +28,8 @@ export const SpeechCppModelManager: React.FC = () => {
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [pulling, setPulling] = useState<Map<string, PullState>>(new Map())
+  // 削除のインライン確認対象モデル
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   // pull の完了を待っている model → resolve（画面閉塞なしに他操作を許す）
   const pendingPulls = useRef(new Map<string, { resolve: () => void; reject: (e: Error) => void }>())
 
@@ -112,6 +114,7 @@ export const SpeechCppModelManager: React.FC = () => {
 
   const handleRemove = async (model: string) => {
     setError(null)
+    setConfirmRemove(null)
     try {
       await window.electronAPI.speechCppRemoveModel(model)
       await loadModels()
@@ -156,7 +159,7 @@ export const SpeechCppModelManager: React.FC = () => {
               <div className="model-info">
                 <h4>{model.label}</h4>
                 <div className="model-details">
-                  <span className="model-size">Size: {formatBytes(model.sizeBytes)}</span>
+                  <span className="model-size">サイズ: {formatBytes(model.sizeBytes)}</span>
                   {model.type && <span className="model-version">{model.type}</span>}
                   {model.languages.includes('ja') && <span className="model-license">ja</span>}
                 </div>
@@ -165,13 +168,31 @@ export const SpeechCppModelManager: React.FC = () => {
               <div className="model-actions">
                 {model.fetched ? (
                   <div className="installed-status">
-                    <span className="status-badge installed">✓ Installed</span>
-                    <button
-                      className="btn btn-danger"
-                      onClick={() => void handleRemove(model.name)}
-                    >
-                      Remove
-                    </button>
+                    <span className="status-badge installed">✓ 導入済み</span>
+                    {confirmRemove === model.name ? (
+                      <div className="remove-confirm">
+                        <span>削除しますか？</span>
+                        <button
+                          className="btn btn-secondary"
+                          onClick={() => setConfirmRemove(null)}
+                        >
+                          キャンセル
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() => void handleRemove(model.name)}
+                        >
+                          削除
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="btn btn-danger"
+                        onClick={() => setConfirmRemove(model.name)}
+                      >
+                        削除
+                      </button>
+                    )}
                   </div>
                 ) : isPulling ? (
                   <div className="downloading-status">
@@ -191,7 +212,7 @@ export const SpeechCppModelManager: React.FC = () => {
                       className="btn btn-secondary"
                       onClick={() => void handleCancel(model.name)}
                     >
-                      Cancel
+                      キャンセル
                     </button>
                   </div>
                 ) : (
@@ -199,7 +220,7 @@ export const SpeechCppModelManager: React.FC = () => {
                     className="btn btn-primary"
                     onClick={() => void handlePull(model.name)}
                   >
-                    Download
+                    ダウンロード
                   </button>
                 )}
               </div>
