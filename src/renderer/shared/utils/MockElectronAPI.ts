@@ -5,29 +5,98 @@
  * ここが型エラーになる（以前は型注釈が無く、main 側と乖離したまま残っていた）。
  */
 import type { ElectronAPI } from '@shared/types';
+import type { Session } from '@shared/session';
 
 // モックファイルデータ
 const mockFiles = [
   {
     id: 'mock-1',
-    filename: 'sample_recording.webm',
-    filepath: '/mock/path/sample_recording.webm',
-    format: 'webm' as const,
+    filename: 'sample_recording.mp3',
+    filepath: '/mock/path/sample_recording.mp3',
+    format: 'mp3' as const,
     size: 1024000,
-    createdAt: new Date('2025-07-28T10:00:00Z'),
-    duration: 30,
+    createdAt: new Date(Date.now() - 24 * 3600 * 1000),
+    duration: 1120,
+    isAudioFile: true,
+    isPairedFile: true,
     hasTranscriptionFile: true,
-    transcriptionPath: '/mock/path/sample_recording_transcription.txt'
+    transcriptionPath: '/mock/path/sample_recording.trans.txt'
   },
   {
-    id: 'mock-2', 
+    id: 'mock-2',
+    filename: 'memo_20261117.mp3',
+    filepath: '/mock/path/memo_20261117.mp3',
+    format: 'mp3' as const,
+    size: 2048000,
+    createdAt: new Date(Date.now() - 6 * 24 * 3600 * 1000),
+    duration: 2702,
+    isAudioFile: true,
+    isPairedFile: true,
+    hasTranscriptionFile: true,
+    transcriptionPath: '/mock/path/memo_20261117.trans.txt'
+  },
+  {
+    // ペアでない音声は一覧対象外
+    id: 'mock-3',
     filename: 'test_audio.webm',
     filepath: '/mock/path/test_audio.webm',
     format: 'webm' as const,
     size: 2048000,
     createdAt: new Date('2025-07-28T11:00:00Z'),
     duration: 60,
+    isAudioFile: true,
+    isPairedFile: false,
     hasTranscriptionFile: false
+  }
+]
+
+const today = new Date()
+const todayIso = (h: number, m: number): string =>
+  new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString()
+
+const mockSessions: Session[] = [
+  {
+    version: 2,
+    id: `${today.toISOString().slice(0, 10).replace(/-/g, '')}-140000-mock`,
+    createdAt: todayIso(14, 0),
+    state: 'completed',
+    recording: { startedAt: todayIso(14, 0), endedAt: todayIso(14, 32), durationSeconds: 1930 },
+    sources: [
+      {
+        id: 'microphone',
+        kind: 'microphone',
+        enabled: true,
+        audio: {
+          dir: 'audio/microphone',
+          format: 'mp3',
+          encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
+          chunks: []
+        }
+      }
+    ],
+    transcripts: [],
+    meta: { title: '定例ミーティング' }
+  },
+  {
+    version: 2,
+    id: `${today.toISOString().slice(0, 10).replace(/-/g, '')}-103000-mock`,
+    createdAt: todayIso(10, 30),
+    state: 'interrupted',
+    recording: { startedAt: todayIso(10, 30), endedAt: null, durationSeconds: 1100 },
+    sources: [
+      {
+        id: 'microphone',
+        kind: 'microphone',
+        enabled: true,
+        audio: {
+          dir: 'audio/microphone',
+          format: 'wav',
+          encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
+          chunks: []
+        }
+      }
+    ],
+    transcripts: []
   }
 ]
 
@@ -249,7 +318,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   sessionSaveTranscript: async (sessionId, transcript) => {
     console.log('Mock sessionSaveTranscript:', sessionId, transcript.id)
   },
-  sessionList: async () => [],
+  sessionList: async () => mockSessions,
   sessionLoad: async (sessionId) => {
     throw new Error(`セッションが見つかりません: ${sessionId}`)
   },

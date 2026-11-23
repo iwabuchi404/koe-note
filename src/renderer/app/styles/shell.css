@@ -172,6 +172,8 @@
   font-variant-numeric: tabular-nums;
 }
 .sess .m .rec { color: var(--recording); }
+.sess .m .int { color: var(--text-faint); }
+.sess .m .tr { color: var(--accent); }
 
 /* 中央: 会話（最も明るい面・角丸・罫線なしで面の差） */
 .main {

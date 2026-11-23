@@ -170,7 +170,7 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 | S0 | トークン・フォント | 新パレット・フォントが全体に反映、容量計測済み | ✅ 2026-11-23 |
 | S1 | シェル（TitleBar・3ペイン・StatusBar）、タブ廃止、選択状態の Context | 起動して3ペインが出る。旧タブ UI が消えている | ✅ 2026-11-23 |
 | S2 | データ変更（meta IPC・印型・mergeConversation・旧形式変換・プロンプト関数） | ユニットテスト追加・通過 | ✅ 2026-11-23 |
-| S3 | 左: 会話一覧 | セッション/旧ファイルが日付グループで出る、検索・状態表示 | 未着手 |
+| S3 | 左: 会話一覧 | セッション/旧ファイルが日付グループで出る、検索・状態表示 | ✅ 2026-11-23 |
 | S4 | 中央（会話後）: ヘッダー・メモ・帯・本文・再生・選択ツールバー（解説・印） | 印が保存され再起動後も残る、解説コピーが動く | 未着手 |
 | S5 | 中央（会話中）: 録音開始（▾ 音源選択）・ライブ本文・音量・案を出す・終了→会話後 | 録音→ライブ表示→終了→同じ会話が会話後で開く | 未着手 |
 | S6 | 右: 記録パネル・まとめる | 印一覧・ジャンプ・まとめるコピーが動く | 未着手 |
@@ -189,4 +189,5 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 - 2026-11-23 S0 完了: `@fontsource/ibm-plex-sans-jp` 追加、`scripts/gen-font-css.mjs` で woff2 のみの `styles/fonts.css`（369 face・unicode-range 分割）を生成してコミット対象化。webpack `asset/resource` ルール追加。`global.css` の `:root` を新トークン化（旧 `--color-*` は別名で残置）。フォント実容量 **4.15 MiB**（見込み 6〜7MB より小）。npm test 453 pass / build OK / dev-server+Playwright で見た目・フォント読込確認（`.kamox/screenshots/s0-tokens-check.png`）
 - 2026-11-23 S1 完了: `WorkspaceContext`（選択中の会話 + 音源/デバイス選択）・`useStartConversation`（設定既定値で録音開始）新設。TitleBar を ロゴ＋「● 新しい会話 ▾」（音源=マイク/PC音声/両方→separate・マイクデバイス列挙）に刷新。MainLayout を 3 ペイン `.cols` に書換、StatusBar 新設（⚙設定→既存 SettingsModal）。`shell.css` 新設（旧クラスと非衝突・モックのスタイルを新トークンに適合）。index.html のタイトル・初期背景を KoeNote/生成りに。TabProvider を App から除去（旧 tab 系ファイルは S9 で削除）。smoke test を 3 ペイン＋旧タブ非表示に更新。npm test 453 pass / tsc clean / build OK / Playwright 目視（.kamox/screenshots/s1-shell.png）
 - 2026-11-23 S2 完了: `SessionMark`（important/decision・時間帯 start/end）・`SessionMeta`（title/memo/marks + 任意キー）・`mergeSessionMeta` を session.ts に追加。`SessionUpdateRequest.meta` で sessions:update IPC 経由の永続化を開通（sessionStore.updateSession が meta をマージ）。`shared/conversation.ts` 新設 — `mergeConversation`（複数ソース transcript を時刻順に1本へ・microphone=自分/desktop=相手/mixed,不明=null・空テキスト除去）・`legacyToConversationLines`（旧 .trans.txt→speaker=null 行）・`markForLine`/`isLineMarked`（時間帯重なりで印対応）。`shared/prompts.ts` 新設 — 解説（選択≤80字＋前2後1発言）/案を出す（直近6発言）/まとめる（全発言・印は【決定】【重要】接頭辞）の3関数＋PROMPT_TEXT 集約・ヘッダー（タイトル/日時/話者構成/メモ）。新規テスト conversation 7件・prompts 9件・mergeSessionMeta 3件・updateSession meta 2件（計+21件）。npm test 474 pass / tsc clean / build OK。画面変更なしのため KamoX 確認は S3 以降に合わせる
-- 次: S3 左ペイン会話一覧（セッション＋旧ファイルの統合リスト・日付グループ・検索・状態表示）
+- 2026-11-23 S3 完了: `shared/conversationList.ts` 新設 — `ConversationListItem` ビューモデル・`listItemFromSession`（meta.title or 「M/D HH:mm の会話」生成・状態=recording/interrupted/finalizing・実行中transcript→文字起こし中）・`listItemFromLegacyFile`（音声＋trans.txt ペアのみ対象・拡張子なしファイル名がタイトル）・`filterConversationItems`（タイトル/ファイル名部分一致）・`groupConversationItemsByDay`（今日/昨日/M/D・新しい順）・`formatDurationClock`。`useConversationList` フック（sessions:list＋getFileList(saveFolder) 統合読込・listRefreshKey で再読込）と `ConversationList` 実装（選択で WorkspaceContext.select）。MockElectronAPI を新UI向けに実データ化（ペア付き旧ファイル2件・セッション2件・非ペア除外確認用1件）。新規テスト8件。npm test 482 pass / tsc clean / build OK / Playwright 目視（.kamox/screenshots/s3-list.png）
+- 次: S4 中央ペイン会話後ビュー（ヘッダー・メモ・帯・本文・再生・選択ツールバー・解説/印コピー・印の永続化）

@@ -20,6 +20,9 @@ interface WorkspaceContextType {
   /** ▾ で選んだマイクデバイス（null = 設定の既定値を使う） */
   micDeviceId: string | null
   setMicDeviceId: (deviceId: string | null) => void
+  /** 会話一覧の再読込トリガー（録音開始・終了・メタ更新で bump する） */
+  listRefreshKey: number
+  refreshConversations: () => void
 }
 
 const WorkspaceContext = createContext<WorkspaceContextType | null>(null)
@@ -28,14 +31,28 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [selection, setSelection] = useState<ConversationSelection | null>(null)
   const [sourceChoice, setSourceChoice] = useState<SourceChoice>('microphone')
   const [micDeviceId, setMicDeviceId] = useState<string | null>(null)
+  const [listRefreshKey, setListRefreshKey] = useState(0)
 
   const select = useCallback((next: ConversationSelection | null) => {
     setSelection(next)
   }, [])
 
+  const refreshConversations = useCallback(() => {
+    setListRefreshKey((key) => key + 1)
+  }, [])
+
   return (
     <WorkspaceContext.Provider
-      value={{ selection, select, sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId }}
+      value={{
+        selection,
+        select,
+        sourceChoice,
+        setSourceChoice,
+        micDeviceId,
+        setMicDeviceId,
+        listRefreshKey,
+        refreshConversations
+      }}
     >
       {children}
     </WorkspaceContext.Provider>
