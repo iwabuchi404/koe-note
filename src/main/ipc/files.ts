@@ -3,7 +3,7 @@
  *
  * すべてのハンドラは workspaceRoot() 配下に限定される（core/paths のパスガード）。
  */
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import { exec } from 'child_process'
 import fs from 'fs'
 import path from 'path'
@@ -119,6 +119,20 @@ export function registerFileIpc(): void {
       return true;
     } catch (error) {
       throw toAppError(error, 'ファイルの削除に失敗しました');
+    }
+  });
+
+  // ファイル・フォルダを OS のファイルマネージャで表示
+  handle('file:reveal', async (event, filePath: string): Promise<boolean> => {
+    try {
+      const target = resolveWithinRoot(workspaceRoot(), filePath);
+      if (!fs.existsSync(target)) {
+        throw new AppError('NOT_FOUND', `ファイルが見つかりません: ${filePath}`);
+      }
+      shell.showItemInFolder(target);
+      return true;
+    } catch (error) {
+      throw toAppError(error, 'ファイルの場所を開けませんでした');
     }
   });
 

@@ -78,6 +78,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     saveTextFile: vi.fn().mockResolvedValue(true),
     getFileList: vi.fn().mockResolvedValue([]),
     deleteFile: vi.fn().mockResolvedValue(true),
+    revealPath: vi.fn().mockResolvedValue(true),
     loadAudioFile: vi.fn().mockResolvedValue(SILENT_WAV_DATA_URL),
     readFile: vi.fn().mockResolvedValue(new Uint8Array(0)),
     getWorkingDirectory: vi.fn().mockResolvedValue('/mock/save-folder'),
@@ -127,6 +128,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     sessionList: vi.fn().mockResolvedValue([]),
     sessionLoad: vi.fn().mockRejectedValue(new Error('セッションが見つかりません')),
     sessionLoadTranscript: vi.fn().mockRejectedValue(new Error('transcript が見つかりません')),
+    sessionDelete: vi.fn().mockResolvedValue(undefined),
     sessionExportAudio: vi.fn().mockResolvedValue(0),
 
     // ---- ライブ文字起こし ----

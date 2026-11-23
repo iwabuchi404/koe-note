@@ -230,6 +230,11 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     console.log('Mock deleteFile:', filePath)
     return true
   },
+
+  revealPath: async (filePath: string) => {
+    console.log('Mock revealPath:', filePath)
+    return true
+  },
   
   loadAudioFile: async (filePath: string, sourceId?: string) => {
     console.log('Mock loadAudioFile:', filePath, sourceId)

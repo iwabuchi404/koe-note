@@ -126,4 +126,78 @@ describe('タイトルのインラインリネーム', () => {
 
     expect(screen.queryByTestId('rename-input')).toBeNull()
   })
+
+  it('行メニューの「編集」でも入力欄に切り替わる', async () => {
+    renderList()
+    await screen.findByText('朝会メモ')
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+
+    fireEvent.click(screen.getByTestId('item-rename'))
+    expect(screen.getByTestId('rename-input')).toBeTruthy()
+    expect(screen.queryByTestId('item-menu')).toBeNull()
+  })
+})
+
+describe('行メニューの操作', () => {
+  it('セッション行の「ファイルの場所を開く」で sessions/<id> を開く', async () => {
+    renderList()
+    await screen.findByText('朝会メモ')
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+    fireEvent.click(screen.getByTestId('item-reveal'))
+
+    await waitFor(() =>
+      expect(api.revealPath).toHaveBeenCalledWith(`sessions/${SESSION_ID}`)
+    )
+  })
+
+  it('旧形式行の「ファイルの場所を開く」で音声ファイルを開く', async () => {
+    renderList([], [LEGACY_FILE])
+    await screen.findByText('recording_20261122')
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+    fireEvent.click(screen.getByTestId('item-reveal'))
+
+    await waitFor(() =>
+      expect(api.revealPath).toHaveBeenCalledWith('recording_20261122.mp3')
+    )
+    // 旧形式は「編集」が出ない
+    expect(screen.queryByTestId('item-rename')).toBeNull()
+  })
+
+  it('セッション行の削除は確認後に sessionDelete → 一覧再読込', async () => {
+    renderList()
+    await screen.findByText('朝会メモ')
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+
+    fireEvent.click(screen.getByTestId('item-delete'))
+    expect(screen.getByText('削除しますか？')).toBeTruthy()
+    expect(api.sessionDelete).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('item-delete-go'))
+    await waitFor(() => expect(api.sessionDelete).toHaveBeenCalledWith(SESSION_ID))
+    await waitFor(() => expect(vi.mocked(api.sessionList).mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('削除のキャンセルは sessionDelete しない', async () => {
+    renderList()
+    await screen.findByText('朝会メモ')
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+    fireEvent.click(screen.getByTestId('item-delete'))
+
+    fireEvent.click(screen.getByText('キャンセル'))
+    expect(screen.queryByText('削除しますか？')).toBeNull()
+    expect(api.sessionDelete).not.toHaveBeenCalled()
+  })
+
+  it('旧形式行の削除は音声＋文字起こしの両方を消す', async () => {
+    renderList([], [LEGACY_FILE])
+    await screen.findByText('recording_20261122')
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+    fireEvent.click(screen.getByTestId('item-delete'))
+    fireEvent.click(screen.getByTestId('item-delete-go'))
+
+    await waitFor(() =>
+      expect(api.deleteFile).toHaveBeenCalledWith('recording_20261122.mp3')
+    )
+    expect(api.deleteFile).toHaveBeenCalledWith('recording_20261122.trans.txt')
+  })
 })

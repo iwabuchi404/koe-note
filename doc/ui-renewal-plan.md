@@ -248,3 +248,10 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
   3. メモのマウスリサイズ — `.memo` を `resize: none`→`resize: vertical`＋max-height 240px＋overflow-y auto。autoGrow は `height` ではなく `minHeight` に scrollHeight を反映する方式に変更し、手動 resize と競合しないようにした
   - 新規テスト: ConversationList.test.tsx 5件（placeholder・リネーム確定/取消/空入力・旧形式不可）
   - npm run test:unit **580 pass** / tsc clean / build OK
+- 2026-11-24 狭幅崩れ修正＋タイトル鉛筆ボタン＋一覧行メニュー:
+  1. 狭幅ヘッダー崩れ修正 — `.trow` に flex-wrap を追加しタイトルを1行省略（ellipsis）に。meta/play は nowrap でまとまって折り返す
+  2. タイトル編集鉛筆アイコン — `TitleField` に `title-edit-btn`（SVG 鉛筆、readOnly 時は非表示）を追加。タイトルクリック編集も維持
+  3. 一覧行メニュー — 各行右に ⋯ ボタン（`.sess-act`）＋ドロップダウン（`.itemmenu`）で「編集（セッションのみ）/ ファイルの場所を開く / 削除（行内インライン確認）」。行は `.sess-row` > `.sess`+`.sess-actions` 構造に変更
+  4. `file:reveal` IPC 新設 — `shell.showItemInFolder`（workspaceRoot 配下にパスガード）。セッションは `sessions/<id>`、旧形式は音声ファイルを開く。削除はセッション `sessionDelete` / 旧形式は音声+transcript の `deleteFile`、選択中なら選択解除＋一覧再読込
+  - 新規テスト: ConversationList +6（メニュー編集・reveal 両形式・削除確認/取消・旧形式2ファイル削除）・ConversationHeaderMeta +2（鉛筆で編集開始・readOnly 非表示）
+  - npm run test:unit **596 pass**（whisper 稼働中のため ttsAccuracy 8件も実行済み）/ tsc clean / build OK

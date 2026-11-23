@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   formatDurationClock,
   type ConversationListItem,
@@ -29,6 +29,22 @@ const ConversationList: React.FC = () => {
   const { groups, query, setQuery } = useConversationList()
   // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
+  // 行メニュー開閉・削除確認の対象（'kind:key' で一意化）
+  const [menuKey, setMenuKey] = useState<string | null>(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  // メニュー外クリックで閉じる
+  useEffect(() => {
+    if (!menuKey) return
+    const onDown = (e: MouseEvent): void => {
+      if (!(e.target as HTMLElement).closest('.sess-actions')) {
+        setMenuKey(null)
+        setConfirmingDelete(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [menuKey])
 
   const isSelected = (item: ConversationListItem): boolean =>
     (selection?.kind === 'session' && item.kind === 'session' && selection.sessionId === item.key) ||
@@ -60,6 +76,38 @@ const ConversationList: React.FC = () => {
     }
   }
 
+  // ファイルの場所を開く: セッションは sessions/<id>、旧形式は音声ファイル
+  const revealItem = async (item: ConversationListItem): Promise<void> => {
+    setMenuKey(null)
+    try {
+      await window.electronAPI.revealPath(
+        item.kind === 'session' ? `sessions/${item.key}` : (item.filePath ?? item.key)
+      )
+    } catch {
+      // 見つからない場合は何もしない
+    }
+  }
+
+  // 削除: 選択中の行を消した場合は選択も解除する
+  const deleteItem = async (item: ConversationListItem): Promise<void> => {
+    setMenuKey(null)
+    setConfirmingDelete(false)
+    try {
+      if (item.kind === 'session') {
+        await window.electronAPI.sessionDelete(item.key)
+      } else {
+        await window.electronAPI.deleteFile(item.filePath ?? item.key)
+        if (item.transcriptionPath) {
+          await window.electronAPI.deleteFile(item.transcriptionPath)
+        }
+      }
+      if (isSelected(item)) select(null)
+      refreshConversations()
+    } catch {
+      // 失敗時は一覧をそのまま
+    }
+  }
+
   return (
     <>
       <div className="search" data-testid="conversation-search">
@@ -77,8 +125,8 @@ const ConversationList: React.FC = () => {
           <React.Fragment key={group.label}>
             <div className="day">{group.label}</div>
             {group.items.map((item) => (
+              <div key={`${item.kind}:${item.key}`} className="sess-row">
               <button
-                key={`${item.kind}:${item.key}`}
                 type="button"
                 className={`sess${isSelected(item) ? ' sel' : ''}`}
                 data-testid="conversation-item"
@@ -127,6 +175,80 @@ const ConversationList: React.FC = () => {
                   )}
                 </span>
               </button>
+              <div className="sess-actions">
+                <button
+                  type="button"
+                  className="sess-act"
+                  data-testid="item-menu-btn"
+                  aria-label="会話メニュー"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setConfirmingDelete(false)
+                    setMenuKey(
+                      menuKey === `${item.kind}:${item.key}`
+                        ? null
+                        : `${item.kind}:${item.key}`
+                    )
+                  }}
+                >
+                  ⋯
+                </button>
+                {menuKey === `${item.kind}:${item.key}` && (
+                  <div className="itemmenu" data-testid="item-menu">
+                    {item.kind === 'session' && (
+                      <button
+                        type="button"
+                        className="itemmenu-item"
+                        data-testid="item-rename"
+                        onClick={() => {
+                          setMenuKey(null)
+                          setRenamingKey(item.key)
+                        }}
+                      >
+                        編集
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="itemmenu-item"
+                      data-testid="item-reveal"
+                      onClick={() => void revealItem(item)}
+                    >
+                      ファイルの場所を開く
+                    </button>
+                    {confirmingDelete ? (
+                      <div className="itemmenu-confirm">
+                        <span>削除しますか？</span>
+                        <button
+                          type="button"
+                          className="itemmenu-item"
+                          onClick={() => setConfirmingDelete(false)}
+                        >
+                          キャンセル
+                        </button>
+                        <button
+                          type="button"
+                          className="itemmenu-item danger"
+                          data-testid="item-delete-go"
+                          onClick={() => void deleteItem(item)}
+                        >
+                          削除
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="itemmenu-item danger"
+                        data-testid="item-delete"
+                        onClick={() => setConfirmingDelete(true)}
+                      >
+                        削除
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+              </div>
             ))}
           </React.Fragment>
         ))}
