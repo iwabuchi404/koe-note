@@ -26,6 +26,7 @@ import type {
 import type {
   CreateSessionParams,
   Session,
+  SessionMeta,
   SessionState,
   SessionTranscriptRef
 } from './session'
@@ -186,6 +187,8 @@ export interface SessionUpdateRequest {
   durationSeconds?: number
   /** transcript 参照の部分更新（status/error のみ） */
   transcriptRef?: { id: string } & Partial<Pick<SessionTranscriptRef, 'status' | 'error'>>
+  /** meta の部分更新（title/memo/marks を既存 meta にマージ。他キーは保持） */
+  meta?: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>
 }
 
 /** push イベントチャンネル → ペイロード */

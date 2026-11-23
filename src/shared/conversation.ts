@@ -1,0 +1,88 @@
+/**
+ * conversation - 会話表示用の純粋関数
+ *
+ * 複数ソース（microphone/desktop/mixed）の transcript を時刻順に
+ * マージして 1 本の会話にする（doc/ui-renewal-plan.md §4）。
+ * - microphone = 自分 / desktop = 相手 / mixed・不明 = null（話者表示なし）
+ * - 無音行などの空テキストは除く（P4: AI が読みやすい形）
+ * - 旧形式（.trans.txt）も同じ行構造に変換して会話画面で共通に扱う
+ * - 純粋関数のみ（fs・Electron に触れない）
+ */
+
+import type { SessionSource, SessionMark } from './session'
+import type { TranscriptResult } from './transcript'
+import type { TranscriptionFile } from './types'
+
+/** 話者。microphone=自分 / desktop=相手 / 不明=null */
+export type ConversationSpeaker = 'me' | 'other' | null
+
+/** 会話本文の1行（1発言） */
+export interface ConversationLine {
+  /** セッション開始からの開始位置（秒） */
+  start: number
+  /** セッション開始からの終了位置（秒） */
+  end: number
+  text: string
+  speaker: ConversationSpeaker
+  /** 行が属する音声ソース（microphone/desktop/…） */
+  sourceId: string
+}
+
+/** セッションの transcript 群を時刻順にマージして会話行にする */
+export function mergeConversation(
+  transcripts: TranscriptResult[],
+  sources: SessionSource[]
+): ConversationLine[] {
+  const kindById = new Map(sources.map((s) => [s.id, s.kind]))
+  const lines: ConversationLine[] = []
+
+  for (const transcript of transcripts) {
+    const kind = kindById.get(transcript.sourceId)
+    const speaker: ConversationSpeaker =
+      kind === 'microphone' ? 'me' : kind === 'desktop' ? 'other' : null
+    for (const segment of transcript.segments) {
+      if (segment.text.trim().length === 0) continue
+      lines.push({
+        start: segment.start,
+        end: segment.end,
+        text: segment.text,
+        speaker,
+        sourceId: transcript.sourceId
+      })
+    }
+  }
+
+  // 時刻順。同時刻は sourceId で安定させる
+  lines.sort((a, b) => a.start - b.start || a.sourceId.localeCompare(b.sourceId))
+  return lines
+}
+
+/**
+ * 旧形式（.trans.txt）を会話行に変換する
+ *
+ * 話者情報はないため speaker は常に null（見出しを出さない）。
+ */
+export function legacyToConversationLines(file: TranscriptionFile): ConversationLine[] {
+  return file.segments
+    .filter((s) => s.text.trim().length > 0)
+    .map((s) => ({ start: s.start, end: s.end, text: s.text, speaker: null, sourceId: 'legacy' }))
+    .sort((a, b) => a.start - b.start)
+}
+
+/**
+ * 行に付いている印を返す
+ *
+ * 印の [start,end] と発言の [start,end] が重なれば印付きとみなす
+ * （doc/ui-renewal-plan.md §4「印の対応付け」）。
+ */
+export function markForLine(
+  line: ConversationLine,
+  marks: SessionMark[]
+): SessionMark | undefined {
+  return marks.find((m) => m.start < line.end && m.end > line.start)
+}
+
+/** 行がいずれかの印と重なるか */
+export function isLineMarked(line: ConversationLine, marks: SessionMark[]): boolean {
+  return markForLine(line, marks) !== undefined
+}

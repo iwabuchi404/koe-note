@@ -15,6 +15,7 @@ import {
   findSource,
   formatSession,
   generateSessionId,
+  mergeSessionMeta,
   parseSession,
   presentChunkNumbers,
   sessionChunkFileName,
@@ -372,5 +373,39 @@ describe('presentChunkNumbers', () => {
 
   it('空配列は空配列', () => {
     expect(presentChunkNumbers([])).toEqual([])
+  })
+})
+
+describe('mergeSessionMeta', () => {
+  const base = createSession({
+    sources: [
+      { id: 'microphone', kind: 'microphone', format: 'wav', encoding: DEFAULT_ENCODING }
+    ],
+    meta: { title: '元タイトル', custom: '残す値' }
+  })
+
+  it('既知キーをマージし任意キーは保持する', () => {
+    const next = mergeSessionMeta(base, {
+      memo: '自分用メモ',
+      marks: [{ id: 'm1', kind: 'decision', start: 5, end: 8 }]
+    })
+    expect(next.meta?.title).toBe('元タイトル')
+    expect(next.meta?.memo).toBe('自分用メモ')
+    expect(next.meta?.marks).toEqual([{ id: 'm1', kind: 'decision', start: 5, end: 8 }])
+    expect(next.meta?.custom).toBe('残す値')
+  })
+
+  it('undefined のキーは上書きしない / marks は空配列で消せる', () => {
+    const withMarks = mergeSessionMeta(base, {
+      marks: [{ id: 'm1', kind: 'important', start: 1, end: 2 }]
+    })
+    const cleared = mergeSessionMeta(withMarks, { marks: [] })
+    expect(cleared.meta?.marks).toEqual([])
+    expect(cleared.meta?.title).toBe('元タイトル')
+  })
+
+  it('元の session を変更しない', () => {
+    mergeSessionMeta(base, { memo: 'x' })
+    expect(base.meta?.memo).toBeUndefined()
   })
 })

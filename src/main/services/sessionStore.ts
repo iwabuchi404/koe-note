@@ -17,6 +17,7 @@ import {
   appendChunkToSource,
   createSession,
   formatSession,
+  mergeSessionMeta,
   parseSession,
   transcriptFilePath,
   updateTranscriptRef,
@@ -217,6 +218,10 @@ export function updateSession(
       status: patch.transcriptRef.status,
       error: patch.transcriptRef.error
     })
+  }
+  if (patch.meta) {
+    // title/memo/marks を既存 meta にマージする（他の任意キーは保持）
+    session = mergeSessionMeta(session, patch.meta)
   }
 
   writeJsonAtomic(sessionFilePath(rootDir, sessionId), formatSession(session))
