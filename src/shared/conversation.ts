@@ -72,14 +72,22 @@ export function legacyToConversationLines(file: TranscriptionFile): Conversation
 /**
  * 行に付いている印を返す
  *
- * 印の [start,end] と発言の [start,end] が重なれば印付きとみなす
+ * 隣接する発言の境界は微小に重なることがあるため、単純な区間の重なり
+ * 判定だと印が前後の行に波及する。次のいずれかで対応付ける:
+ *   - 行の中心時刻が印の範囲内
+ *   - 印の中心時刻が行の範囲内（行より小さい印）
  * （doc/ui-renewal-plan.md §4「印の対応付け」）。
  */
 export function markForLine(
   line: ConversationLine,
   marks: SessionMark[]
 ): SessionMark | undefined {
-  return marks.find((m) => m.start < line.end && m.end > line.start)
+  const lineCenter = (line.start + line.end) / 2
+  return marks.find((m) => {
+    if (m.start <= lineCenter && lineCenter <= m.end) return true
+    const markCenter = (m.start + m.end) / 2
+    return line.start <= markCenter && markCenter <= line.end
+  })
 }
 
 /** 行がいずれかの印と重なるか */

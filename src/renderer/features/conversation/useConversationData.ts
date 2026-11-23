@@ -3,6 +3,7 @@ import type { Session, SessionMark, SessionMeta } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import { legacyToConversationLines, mergeConversation } from '@shared/conversation'
+import { defaultConversationTitle } from '@shared/conversationList'
 import type { ConversationSelection } from '@renderer/features/workspace/WorkspaceContext'
 
 /** 会話後ビューに必要なデータ一式（session/legacy を揃えた形） */
@@ -12,6 +13,8 @@ export interface ConversationData {
   /** 旧形式は true（メモ・印の変更不可） */
   readOnly: boolean
   title: string
+  /** タイトル未設定時の表示用タイトル（一覧と同じ「M/D HH:mm の会話」） */
+  displayTitle: string
   startedAt: Date
   durationSeconds: number
   lines: ConversationLine[]
@@ -92,10 +95,12 @@ export function useConversationData(selection: ConversationSelection | null): {
         } else {
           const file = await window.electronAPI.loadTranscriptionFile(selection.transcriptionPath)
           if (cancelled) return
+          const title = selection.filename.replace(/\.[^.]+$/, '')
           setLegacyLines({
             session: null,
             readOnly: true,
-            title: selection.filename.replace(/\.[^.]+$/, ''),
+            title,
+            displayTitle: title,
             startedAt: toIsoDate(file.metadata?.transcribedAt ?? ''),
             durationSeconds: file.metadata?.duration ?? 0,
             lines: legacyToConversationLines(file),
@@ -124,11 +129,14 @@ export function useConversationData(selection: ConversationSelection | null): {
     const shown = activeTranscriptId
       ? transcripts.filter((t) => t.id === activeTranscriptId)
       : transcripts
+    const title = session.meta?.title?.trim() || ''
+    const startedAt = toIsoDate(session.recording.startedAt || session.createdAt)
     return {
       session,
       readOnly: false,
-      title: session.meta?.title?.trim() || '',
-      startedAt: toIsoDate(session.recording.startedAt || session.createdAt),
+      title,
+      displayTitle: title || defaultConversationTitle(startedAt.getTime()),
+      startedAt,
       durationSeconds: session.recording.durationSeconds,
       lines: mergeConversation(shown, session.sources),
       marks: session.meta?.marks ?? [],

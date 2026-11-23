@@ -37,6 +37,22 @@ const mockFiles = [
     transcriptionPath: '/mock/path/memo_20261117.trans.txt'
   },
   {
+    // v2 セッションは sessionList 側で出すため file 側では重複対象外（S10）
+    id: 'mock-session-file',
+    filename: '20261123_103000_mock',
+    filepath: 'sessions/20261123_103000_mock',
+    format: 'wav' as const,
+    size: 4096000,
+    createdAt: new Date(Date.now() - 3 * 3600 * 1000),
+    duration: 1100,
+    isAudioFile: true,
+    isPairedFile: true,
+    hasTranscriptionFile: true,
+    transcriptionPath: 'sessions/20261123_103000_mock/transcripts/live-001.json',
+    isSession: true,
+    sessionId: '20261123_103000_mock'
+  },
+  {
     // ペアでない音声は一覧対象外
     id: 'mock-3',
     filename: 'test_audio.webm',

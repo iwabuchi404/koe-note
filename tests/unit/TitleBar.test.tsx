@@ -1,0 +1,80 @@
+/**
+ * TitleBar - ▾ 音源選択メニュー（S10）
+ *
+ * 固定する挙動:
+ *   - マイクデバイス未選択（micDeviceId=null）のとき
+ *     「Default」項目が選択中（✓）として表示される
+ *   - デバイスを選ぶと Default の選択は外れる
+ */
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
+import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
+import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import TitleBar from '@renderer/app/components/TitleBar/TitleBar'
+import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import React from 'react'
+
+const micDevices = [
+  { deviceId: 'mic-a', kind: 'audioinput', label: 'マイクA', groupId: 'g1', toJSON: () => ({}) },
+  { deviceId: 'mic-b', kind: 'audioinput', label: 'マイクB', groupId: 'g1', toJSON: () => ({}) }
+]
+
+describe('TitleBar（S10: 音源メニュー）', () => {
+  beforeEach(() => {
+    window.electronAPI = createMockElectronAPI()
+    // tests/setup.ts が用意する enumerateDevices モックを今回のデバイスに差し替える
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue(
+      micDevices as MediaDeviceInfo[]
+    )
+  })
+
+  const renderBar = async () => {
+    await act(async () => {
+      render(
+        <SettingsProvider>
+          <WorkspaceProvider>
+            <RecordingProvider>
+              <TitleBar />
+            </RecordingProvider>
+          </WorkspaceProvider>
+        </SettingsProvider>
+      )
+    })
+  }
+
+  const openMenu = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('new-conversation-menu'))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Default')).toBeTruthy()
+    })
+  }
+
+  const defaultItem = (): HTMLElement =>
+    screen.getByText('Default').closest('button') as HTMLElement
+
+  it('デバイス未選択時は Default が選択中として表示される', async () => {
+    await renderBar()
+    await openMenu()
+    // micDeviceId=null → Default に ✓
+    expect(defaultItem().getAttribute('aria-checked')).toBe('true')
+    // 列挙されたデバイスも並ぶ
+    expect(screen.getByText('マイクA')).toBeTruthy()
+  })
+
+  it('デバイスを選ぶと Default の選択が外れる', async () => {
+    await renderBar()
+    await openMenu()
+    await act(async () => {
+      fireEvent.click(screen.getByText('マイクA'))
+    })
+    // メニューは閉じる → 開き直す
+    await openMenu()
+    expect(defaultItem().getAttribute('aria-checked')).toBe('false')
+    expect(
+      (screen.getByText('マイクA').closest('button') as HTMLElement).getAttribute('aria-checked')
+    ).toBe('true')
+  })
+})

@@ -69,6 +69,8 @@
   top: calc(100% + 6px);
   right: 0;
   min-width: 200px;
+  max-height: 320px;
+  overflow-y: auto;
   background: var(--surface-main);
   border-radius: var(--radius-main);
   box-shadow: var(--shadow-float);
@@ -135,7 +137,8 @@
 }
 .search-input::placeholder { color: var(--text-faint); }
 .list {
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -162,7 +165,13 @@
 }
 .sess:hover { background: var(--surface-hover); }
 .sess.sel { background: var(--surface-main); box-shadow: 0 1px 3px rgba(70, 55, 25, .10); }
-.sess .t { font-weight: var(--font-weight-medium); font-size: var(--font-size-md); }
+.sess .t {
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-md);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sess .m {
   font-size: 11px;
   color: var(--text-secondary);

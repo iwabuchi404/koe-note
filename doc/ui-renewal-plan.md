@@ -177,6 +177,7 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 | S7 | 「⋯」メニュー（旧 PlayerCard 機能の移設） | 再文字起こし・欠け補完・書き出しが新 UI から動く | ✅ 2026-11-23 |
 | S8 | StatusBar の状態表示・SettingsModal / モデル管理の再スタイル | サーバー状態・キュー・エラーが表示される | ✅ 2026-11-23 |
 | S9 | 旧 UI 撤去・KamoX E2E を新 UI のセレクタに更新・CLAUDE.md/ドキュメント更新 | `npm run e2e` 通過、未使用コード削除 | ✅ 2026-11-23 |
+| S10 | 実機確認の修正（一覧重複・既定タイトル・印波及・CSS 系・音源メニュー・日付グループ・transcript ラベル） | 指摘7件の修正＋ユニットテスト、npm test/build/e2e 通過 | ✅ 2026-11-23 |
 
 ## 7. 対象外
 - 左右パネル折りたたみ、ミニウィンドウ、グローバルホットキー
@@ -197,3 +198,14 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
 - 2026-11-23 S8 完了: `useTranscriptionStatus` 新設（features/transcription）— speechGetServerStatus+onSpeechServerStatus（ライブエンジンは faster-whisper 固定）・getInstalledModels・transcriptionListJobs+onTranscriptionJobUpdate を集約し health（ok/server-stopped/model-missing/checking）・キュー進捗・直近失敗ジョブ error を返す。キューはバッチ総数を保持し「文字起こし中 n/m」（running が無い全 queued 時は 1 始まりにクランプ）。StatusBar を実装 — 状態テキスト（●準備OK=緑/サーバー停止・モデル未インストール=赤・異常時クリックで SettingsModal のモデル管理タブを開く）＋キュー＋エラー短文＋⚙設定。SettingsModal に initialTab prop 追加。録音エラーは StatusBar から外し仕様どおり LiveConversationView ヘッダー直下 `.liveerr` に移動。CSS 再スタイル — SettingsModal の未定義変数修正（--color-primary→--accent・--color-accent-rgb→実値）、global.css の .btn フォーカス影をアクント色へ、ModelStatus.css をフル書換（#333/#666/#007bff/#28a745→新トークン）、ModelDownloader/ModelManager の accent-hover fallback 旧青・danger hover を整理。MockElectronAPI の getInstalledModels を small+kotoba-whisper-v2.0-faster に。新規テスト StatusBar.test.tsx 4件（準備OK・未導入→モデル管理タブ・キュー n/m・失敗エラー）。npm test 497 pass / tsc clean / build OK / Playwright 目視（s8-settings-models.png）
 - 2026-11-23 S9 完了: 旧 UI を全撤去 — tabs/（TabContext/TabBar/TabContent/TabTypes）・MainControlPanel・library の LeftPanel/SimpleFileList/LibraryContext・player/（PlayerCard/RecordingChunksPanel）・recording/components（AdvancedRecordingCard/ChunkViews）・shared/components/TextDisplay 全体を削除。`RecordingState` は `features/recording/types.ts`、チャンク窓ロジックは `features/recording/services/chunkWindow.ts` へ移設（ロジックとテストは保持）。`global.css` を 966→222 行に削減（旧クラス群を除去）。`App.tsx` から LibraryProvider を除去し Settings/Recording/Workspace のみに。KamoX E2E を新 UI セレクタへ全面書換 — 録音は「● 新しい会話」＋▾ の .srcmenu-item、停止は `stop-recording`、セッション操作は会話一覧検索（placeholder「会話を検索」→ .sess）＋「⋯」メニュー（menu-retranscribe/engine-select/model-select/retranscribe-go・menu-fill・menu-export/export-source/export-go）。チャンク詳細パネル検証と WAV 録音フローは新 UI に経路が無いため削除、外部サーバー使用時にサーバー stdout が拾えない問題は `transcript 保存:` ログ（saved カウント）で代替判定に修正。`useTranscriptionStatus` の onSpeechServerStatus で `external` を稼働扱いに修正（E2E で発見した実バグ）。空状態ボタンの testid 重複を `new-conversation-empty` に解消。CLAUDE.md の renderer 構成・状態管理を新構成に更新。npm test 497 pass / build OK / `npm run e2e` **39 pass / 0 fail**
 - UI リニューアル全フェーズ（S-1〜S9）完了。残課題: G2（AI 応答のセッション保存）・G3（LLM 連携）は対象外。WAV 録音は新 UI から選択不可（パイプライン自体は残存・設定項目は spec 未指定）
+- 2026-11-23 S10 完了（実機確認の修正7件）:
+  1. 一覧重複 — `getFileList` は sessions/<id> を音声+transcript ペア扱いでも返すため `listItemFromLegacyFile` に `file.isSession` 除外を追加。MockElectronAPI に isSession 項目を追加し再現を担保
+  2. 既定タイトル — 未設定時の中央ヘッダーを一覧と同じ `defaultConversationTitle`（M/D HH:mm の会話）に統一。`ConversationData.displayTitle` を新設しヘッダー表示・編集初期値・プロンプトヘッダー（解説/案を出す/まとめる、context.title 経由で会話中も同関数）を共通利用。タイトルクリックでそのまま編集可
+  3. 印の波及 — `markForLine` を区間重なり判定から「行の中心が印の範囲内 または 印の中心が行の範囲内」に変更。隣接セグメント境界の微小な重なりで前後行に波及しなくなった。広い印（複数行選択）・行より小さい印も正しく対応
+  4. 左一覧の横スクロール — `.sess .t` を nowrap+ellipsis、`.list` を overflow-x:hidden
+  5. 音源メニュー — `.srcmenu` に max-height:320px+縦スクロール。マイクデバイス未選択（micDeviceId=null）は「Default」項目を選択中（✓）表示、選択で null に戻せる
+  6. 日付グループ — ラベルではなく日付キーでグループ化し年違い同月同日を分離。今年以外のラベルは `Y/M/D`
+  7. transcript 切替ラベル — `ライブ / マイク / small` のように音源（マイク/PC音声）を挟んで区別
+  - 新規テスト TitleBar.test.tsx 2件（Default 選択表示・切替）。conversationList +3件（isSession 除外・Mock再現・年グループ）・conversation +2件（境界波及しない・大小印対応）・ConversationPane +1件（生成タイトル表示/編集/プロンプト）＋transcript ラベル音源の検証を S7 テストに追記
+  - npm test **505 pass（8 skip）** / tsc clean / build OK / `npm run e2e` **40 pass / 0 fail**
+  - 別途: dev-server 停止中のブラウザタブ由来の WebSocket 再接続スパム報告を受け、`process.memoryUsage` が renderer の process シムに無い問題を `safeMemoryUsage()` ガードで解消（別コミット 4351d0c）

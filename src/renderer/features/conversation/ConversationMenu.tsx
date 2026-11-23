@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
 import { TRANSCRIPTION_ENGINES, SPEECH_CPP_MODELS } from '@shared/speechCpp'
 import { presentChunkNumbers } from '@shared/session'
+import type { SessionTranscriptRef } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
 import { formatConversationLine } from '@shared/prompts'
 import { enqueueSessionFill, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
@@ -202,8 +203,17 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
     }
   }
 
-  const transcriptLabel = (ref: { id: string; mode: string; model: string; status: string }): string =>
-    `${ref.mode === 'live' ? 'ライブ' : '後処理'} / ${ref.model}${ref.status !== 'completed' ? ` / ${ref.status}` : ''}`
+  // 「ライブ / マイク / small」のように音源を区別できるラベルにする
+  const transcriptLabel = (ref: SessionTranscriptRef): string => {
+    const source = session?.sources.find((s) => s.id === ref.sourceId)
+    const sourceLabel = source ? (source.kind === 'microphone' ? 'マイク' : 'PC音声') : null
+    return [
+      ref.mode === 'live' ? 'ライブ' : '後処理',
+      ...(sourceLabel ? [sourceLabel] : []),
+      ref.model,
+      ...(ref.status !== 'completed' ? [ref.status] : [])
+    ].join(' / ')
+  }
 
   return (
     <div className="ovf" ref={rootRef}>

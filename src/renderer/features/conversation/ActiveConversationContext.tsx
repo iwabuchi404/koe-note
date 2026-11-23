@@ -1,16 +1,12 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import type { SessionMark, SessionMarkKind } from '@shared/session'
 import type { ConversationLine } from '@shared/conversation'
+import { defaultConversationTitle } from '@shared/conversationList'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useConversationData } from './useConversationData'
 import type { ConversationData } from './useConversationData'
 import { useSessionMarks } from './useSessionMarks'
-
-const pad2 = (n: number): string => String(n).padStart(2, '0')
-
-const formatTitleDate = (date: Date): string =>
-  `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 
 const overlaps = (m: SessionMark, range: { start: number; end: number }): boolean =>
   range.start < m.end && m.start < range.end
@@ -155,7 +151,8 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     error: live ? null : post.error,
     lines,
     marks,
-    title: live ? formatTitleDate(recordingData.startTime) : data?.title ?? '',
+    // 未設定タイトルは一覧と同じ生成値を使う（ヘッダー・プロンプト共通）
+    title: live ? defaultConversationTitle(recordingData.startTime.getTime()) : data?.displayTitle ?? '',
     memo: live ? undefined : data?.memo,
     startedAt: live ? recordingData.startTime : data?.startedAt ?? null,
     readOnly,

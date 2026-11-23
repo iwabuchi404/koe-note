@@ -110,6 +110,35 @@ describe('listItemFromLegacyFile', () => {
     expect(listItemFromLegacyFile(buildLegacyFile({ hasTranscriptionFile: false }))).toBeNull()
     expect(listItemFromLegacyFile(buildLegacyFile({ isAudioFile: false }))).toBeNull()
   })
+
+  it('isSession の項目は除外する（sessionList との重複防止）', () => {
+    // getFileList は sessions/<id> を 音声+transcript のペア扱いで返すことがある
+    expect(
+      listItemFromLegacyFile(
+        buildLegacyFile({
+          filename: '20261123_103000_mock',
+          filepath: 'sessions/20261123_103000_mock',
+          isSession: true,
+          sessionId: '20261123_103000_mock'
+        })
+      )
+    ).toBeNull()
+  })
+
+  it('MockElectronAPI の getFileList でも isSession が混ざる', async () => {
+    const { createMockElectronAPI } = await import(
+      '../../src/renderer/shared/utils/MockElectronAPI'
+    )
+    const files = await createMockElectronAPI().getFileList('/mock')
+    // 再現条件: mock に isSession 項目が入っていること
+    expect(files.some((f) => f.isSession)).toBe(true)
+    const items = files
+      .map(listItemFromLegacyFile)
+      .filter((i): i is ConversationListItem => i !== null)
+    // isSession が弾かれ、ペアファイルのみ残る
+    expect(items).toHaveLength(2)
+    expect(items.every((i) => i.kind === 'legacy')).toBe(true)
+  })
 })
 
 describe('filterConversationItems', () => {
@@ -168,6 +197,24 @@ describe('groupConversationItemsByDay', () => {
     expect(groups[0].items.map((i) => i.key)).toEqual([
       '2026-11-23T14:00:00',
       '2026-11-23T10:00:00'
+    ])
+  })
+
+  it('年が違う同月同日は別グループになり、今年以外は年付きラベル', () => {
+    const groups = groupConversationItemsByDay(
+      [
+        at('2026-10-01T10:00:00'),
+        at('2025-10-01T10:00:00'),
+        at('2025-10-01T15:00:00'),
+        at('2024-11-23T10:00:00')
+      ],
+      now // 2026-11-23
+    )
+    expect(groups.map((g) => g.label)).toEqual(['10/1', '2025/10/1', '2024/11/23'])
+    // 2025/10/1 の2件は同じグループにまとまる
+    expect(groups[1].items.map((i) => i.key)).toEqual([
+      '2025-10-01T15:00:00',
+      '2025-10-01T10:00:00'
     ])
   })
 })

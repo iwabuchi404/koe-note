@@ -19,6 +19,7 @@ import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import { ActiveConversationProvider } from '@renderer/features/conversation/ActiveConversationContext'
 import ConversationPane from '@renderer/features/conversation/ConversationPane'
 import RecordsPane from '@renderer/features/conversation/RecordsPane'
+import { defaultConversationTitle } from '@shared/conversationList'
 import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
 import type { Session } from '@shared/session'
 import React from 'react'
@@ -321,6 +322,9 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       screen.getByTestId('conversation-menu').click()
     })
     expect(screen.getByTestId('transcript-all')).toBeTruthy()
+    // S10: ラベルに音源が含まれる（tr-1/tr-2 は microphone ソース）
+    expect(screen.getByTestId('transcript-tr-1').textContent).toContain('マイク')
+    expect(screen.getByTestId('transcript-tr-2').textContent).toContain('マイク')
     // tr-2 だけを表示
     await act(async () => {
       screen.getByTestId('transcript-tr-2').click()
@@ -357,6 +361,48 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(api.sessionDelete).toHaveBeenCalledWith(SESSION_ID)
     })
     expect(probe.ws!.selection).toBeNull()
+  })
+
+  it('S10: タイトル未設定のセッションは生成タイトルを表示・編集でき、プロンプトにも使われる', async () => {
+    const startedAt = '2026-11-20T09:30:00'
+    const untitled: Session = {
+      ...markedSession,
+      recording: { startedAt, endedAt: '2026-11-20T09:40:00', durationSeconds: 600 },
+      meta: {}
+    }
+    api.sessionLoad = vi.fn().mockResolvedValue(untitled)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+
+    // 一覧と同じ「M/D HH:mm の会話」をヘッダーに表示
+    const expected = defaultConversationTitle(new Date(startedAt).getTime())
+    const titleEl = screen.getByTestId('conversation-title')
+    expect(titleEl.textContent).toBe(expected)
+
+    // クリックで編集モードに入れる（初期値は表示タイトル）
+    await act(async () => {
+      titleEl.click()
+    })
+    const input = screen.getByTestId('title-input') as HTMLInputElement
+    expect(input.value).toBe(expected)
+
+    // プロンプト（まとめる）のヘッダーにも同じ値を使う
+    await act(async () => {
+      screen.getByTestId('summarize').click()
+    })
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalled()
+    })
+    expect(writeText.mock.calls[0][0]).toContain(`会議「${expected}」`)
   })
 
   it('S6: 印が決定→重要の順で記録パネルに並び、まとめるでコピー', async () => {

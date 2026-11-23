@@ -75,7 +75,9 @@ export function listItemFromSession(session: Session): ConversationListItem {
  * ペアでない音声・孤立テキストは null を返して対象外にする。
  */
 export function listItemFromLegacyFile(file: AudioFile): ConversationListItem | null {
-  if (!file.isAudioFile || !file.isPairedFile || !file.hasTranscriptionFile) {
+  // isSession: getFileList は sessions/ の項目も返すが、
+  // セッションは sessionList 側で1件ずつ出すため重複を防ぐ
+  if (file.isSession || !file.isAudioFile || !file.isPairedFile || !file.hasTranscriptionFile) {
     return null
   }
   const name = file.filename.replace(/\.[^.]+$/, '')
@@ -113,7 +115,7 @@ export interface ConversationDayGroup {
 
 const dayKey = (d: Date): string => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 
-/** 日付グループ化（今日 / 昨日 / M/D、各グループ内は新しい順） */
+/** 日付グループ化（今日 / 昨日 / M/D ※今年以外は Y/M/D、各グループ内は新しい順） */
 export function groupConversationItemsByDay(
   items: ConversationListItem[],
   now: Date = new Date()
@@ -123,9 +125,11 @@ export function groupConversationItemsByDay(
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
   const yesterdayKey = dayKey(yesterday)
+  const thisYear = now.getFullYear()
 
+  // ラベルではなく日付キーで分ける（年違いの同月同日を別グループにする）
   const groups: ConversationDayGroup[] = []
-  const byLabel = new Map<string, ConversationDayGroup>()
+  const byKey = new Map<string, ConversationDayGroup>()
   for (const item of sorted) {
     const d = new Date(item.startedAt)
     const key = dayKey(d)
@@ -134,11 +138,13 @@ export function groupConversationItemsByDay(
         ? '今日'
         : key === yesterdayKey
           ? '昨日'
-          : `${d.getMonth() + 1}/${d.getDate()}`
-    let group = byLabel.get(label)
+          : d.getFullYear() === thisYear
+            ? `${d.getMonth() + 1}/${d.getDate()}`
+            : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
+    let group = byKey.get(key)
     if (!group) {
       group = { label, items: [] }
-      byLabel.set(label, group)
+      byKey.set(key, group)
       groups.push(group)
     }
     group.items.push(item)

@@ -151,4 +151,28 @@ describe('markForLine / isLineMarked', () => {
     expect(markForLine({ start: 12, end: 13, text: '', speaker: null, sourceId: 's' }, marks)).toBeUndefined()
     expect(isLineMarked({ start: 15, end: 18, text: '', speaker: null, sourceId: 's' }, marks)).toBe(false)
   })
+
+  it('隣接行との微小な境界重なりでは印が波及しない（S10）', () => {
+    // 行A[4,7] に付けた印が、境界が微小に重なる隣の行B[6.98,12] には波及しない
+    const markOnA: SessionMark[] = [{ id: 'mA', kind: 'important', start: 4, end: 7 }]
+    const lineA = { start: 4, end: 7, text: '', speaker: null, sourceId: 's' }
+    const lineB = { start: 6.98, end: 12, text: '', speaker: null, sourceId: 's' }
+    const lineC = { start: 11.99, end: 15, text: '', speaker: null, sourceId: 's' }
+    expect(markForLine(lineA, markOnA)?.id).toBe('mA')
+    expect(markForLine(lineB, markOnA)).toBeUndefined()
+    expect(markForLine(lineC, markOnA)).toBeUndefined()
+  })
+
+  it('行を内包する大きな印・行より小さい印にも対応する（S10）', () => {
+    // 行より大きい印（複数行にまたがる選択）は対象行すべてに効く
+    const wide: SessionMark[] = [{ id: 'w', kind: 'decision', start: 0, end: 100 }]
+    const middle = { start: 40, end: 50, text: '', speaker: null, sourceId: 's' }
+    expect(markForLine(middle, wide)?.id).toBe('w')
+    // ただし外側の行は対象外（中心が印の外）
+    const outside = { start: 100, end: 110, text: '', speaker: null, sourceId: 's' }
+    expect(markForLine(outside, wide)).toBeUndefined()
+    // 行より小さい印もその行に対応する（印の中心が行の範囲内）
+    const small: SessionMark[] = [{ id: 's', kind: 'important', start: 41, end: 42 }]
+    expect(markForLine(middle, small)?.id).toBe('s')
+  })
 })

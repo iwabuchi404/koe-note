@@ -53,7 +53,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
   )
 
   const promptInput = {
-    title: data.title,
+    title: data.displayTitle,
     memo: data.memo,
     startedAt: data.startedAt,
     lines,
@@ -106,13 +106,13 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
               data-testid="conversation-title"
               onClick={() => !readOnly && setEditingTitle(true)}
             >
-              {data.title}
+              {data.displayTitle}
             </span>
           ) : (
             <input
               className="title-edit"
               data-testid="title-input"
-              defaultValue={data.title}
+              defaultValue={data.displayTitle}
               autoFocus
               onBlur={(e) => commitTitle(e.target.value)}
               onKeyDown={(e) => {

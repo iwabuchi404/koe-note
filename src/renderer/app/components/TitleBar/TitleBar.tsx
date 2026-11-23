@@ -134,7 +134,17 @@ const TitleBar: React.FC = () => {
                   {opt.label}
                 </button>
               ))}
-              {micDevices.length > 0 && <div className="srcmenu-sep" />}
+              <div className="srcmenu-sep" />
+              {/* 未選択（null）は「Default」= 設定の既定値を使う状態として選択中に見せる */}
+              <button
+                className="srcmenu-item"
+                role="menuitemradio"
+                aria-checked={micDeviceId === null}
+                onClick={() => { setMicDeviceId(null); setIsMenuOpen(false) }}
+              >
+                <span className="srcmenu-check">{micDeviceId === null ? '✓' : ''}</span>
+                Default
+              </button>
               {micDevices.map((d) => (
                 <button
                   key={d.deviceId}
