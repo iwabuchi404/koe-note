@@ -14,9 +14,11 @@ import {
   useRecordingContext,
   type AdvancedRecordingConfig
 } from '@renderer/features/recording/RecordingContext'
-import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
+import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import { ActiveConversationProvider } from '@renderer/features/conversation/ActiveConversationContext'
 import ConversationPane from '@renderer/features/conversation/ConversationPane'
+import RecordsPane from '@renderer/features/conversation/RecordsPane'
 import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
 import type { Session } from '@shared/session'
 import React from 'react'
@@ -112,9 +114,56 @@ const finishedSession: Session = {
   meta: {}
 }
 
-const probe: { ctx: ReturnType<typeof useRecordingContext> | null } = { ctx: null }
+// 印付きセッション（S6 記録パネル用）
+const markedSession: Session = {
+  ...finishedSession,
+  transcripts: [
+    {
+      id: 'tr-1',
+      file: 'transcripts/tr-1.json',
+      mode: 'post',
+      engine: 'faster-whisper',
+      model: 'small',
+      sourceId: 'microphone',
+      language: 'ja',
+      status: 'completed',
+      createdAt: new Date().toISOString()
+    }
+  ],
+  meta: {
+    marks: [
+      { id: 'm1', kind: 'decision', start: 4, end: 7 },
+      { id: 'm2', kind: 'important', start: 8, end: 11 }
+    ]
+  }
+}
+
+const markedTranscript = {
+  version: 1 as const,
+  id: 'tr-1',
+  sessionId: SESSION_ID,
+  mode: 'post' as const,
+  engine: 'faster-whisper',
+  model: 'small',
+  sourceId: 'microphone',
+  language: 'ja',
+  status: 'completed' as const,
+  createdAt: new Date().toISOString(),
+  edited: false,
+  segments: [
+    { start: 0, end: 3, text: '最初の発言です' },
+    { start: 4, end: 7, text: 'これが決定事項です' },
+    { start: 8, end: 11, text: 'これは重要な話です' }
+  ]
+}
+
+const probe: {
+  ctx: ReturnType<typeof useRecordingContext> | null
+  ws: ReturnType<typeof useWorkspace> | null
+} = { ctx: null, ws: null }
 const Probe: React.FC = () => {
   probe.ctx = useRecordingContext()
+  probe.ws = useWorkspace()
   return null
 }
 
@@ -166,6 +215,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     sessionStore.updateSession.mockResolvedValue(undefined)
     sessionStore.saveTranscript.mockResolvedValue(undefined)
     probe.ctx = null
+    probe.ws = null
 
     api = createMockElectronAPI()
     api.sessionLoad = vi.fn().mockResolvedValue(finishedSession)
@@ -194,8 +244,11 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
         <SettingsProvider>
           <WorkspaceProvider>
             <RecordingProvider>
-              <Probe />
-              <ConversationPane />
+              <ActiveConversationProvider>
+                <Probe />
+                <ConversationPane />
+                <RecordsPane />
+              </ActiveConversationProvider>
             </RecordingProvider>
           </WorkspaceProvider>
         </SettingsProvider>
@@ -235,5 +288,42 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     // 会話中 UI は消える
     expect(screen.queryByTestId('rec-badge')).toBeNull()
     expect(screen.queryByTestId('ideas-button')).toBeNull()
+  })
+
+  it('S6: 印が決定→重要の順で記録パネルに並び、まとめるでコピー', async () => {
+    api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+
+    // 件数と並び順（決定→重要）
+    await waitFor(() => {
+      expect(screen.getByTestId('record-count').textContent).toBe('2')
+    })
+    const body = screen.getByTestId('record-item-1').closest('.rbody')!
+    const groupNames = [...body.querySelectorAll('.gh')].map((el) => el.textContent)
+    expect(groupNames).toEqual(['決定', '重要'])
+    expect(screen.getByTestId('record-item-1').textContent).toContain('これが決定事項です')
+    expect(screen.getByTestId('record-item-2').textContent).toContain('これは重要な話です')
+
+    // まとめる → 印接頭辞つきプロンプトをコピー
+    await act(async () => {
+      screen.getByTestId('summarize').click()
+    })
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalled()
+    })
+    const copied = writeText.mock.calls[0][0] as string
+    expect(copied).toContain('【決定】')
+    expect(copied).toContain('【重要】')
+    expect(copied).toContain('これが決定事項です')
   })
 })

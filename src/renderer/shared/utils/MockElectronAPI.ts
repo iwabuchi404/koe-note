@@ -110,7 +110,13 @@ const mockSessions: Session[] = [
         createdAt: todayIso(14, 0)
       }
     ],
-    meta: { title: '定例ミーティング' }
+    meta: {
+      title: '定例ミーティング',
+      marks: [
+        { id: 'mk1', kind: 'decision', start: 300, end: 312 },
+        { id: 'mk2', kind: 'important', start: 24, end: 40 }
+      ]
+    }
   },
   {
     version: 2,

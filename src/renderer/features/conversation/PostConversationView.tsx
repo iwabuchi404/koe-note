@@ -1,10 +1,11 @@
-import React, { useCallback, useRef, useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
 import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
 import ConversationBody from './ConversationBody'
 import { useSelectionToolbar } from './useSelectionToolbar'
+import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
 import { useAudioPlayback } from './useAudioPlayback'
 
@@ -33,17 +34,10 @@ interface PostConversationViewProps {
 const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updateSessionMeta }) => {
   const { lines, marks, readOnly } = data
   const { ready, playing, position, duration, toggle, seek } = useAudioPlayback(data.audioPath)
+  const { showToast } = useActiveConversation()
 
   const [editingTitle, setEditingTitle] = useState(false)
   const [memoOpen, setMemoOpen] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), 2000)
-  }, [])
 
   const copyText = useCallback(
     async (text: string, label: string) => {
@@ -200,11 +194,6 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         onMouseUp={handleBodyMouseUp}
       />
       {toolbar}
-      {toast && (
-        <div className="toast" data-testid="toast">
-          {toast}
-        </div>
-      )}
     </>
   )
 }
