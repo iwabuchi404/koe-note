@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session, SessionMark, SessionMeta } from '@shared/session'
+import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import { legacyToConversationLines, mergeConversation } from '@shared/conversation'
 import type { ConversationSelection } from '@renderer/features/workspace/WorkspaceContext'
@@ -18,6 +19,10 @@ export interface ConversationData {
   memo: string | undefined
   /** loadAudioFile に渡す音声の相対パス */
   audioPath: string | null
+  /** 読み込み済みの transcript（欠け補完の判定に使う。旧形式は空） */
+  loadedTranscripts: TranscriptResult[]
+  /** 表示対象の transcript（null=すべてマージ。旧形式は常に null） */
+  activeTranscriptId: string | null
 }
 
 const toIsoDate = (iso: string): Date => {
@@ -25,10 +30,17 @@ const toIsoDate = (iso: string): Date => {
   return Number.isNaN(d.getTime()) ? new Date(0) : d
 }
 
+/** セッションの読み込み結果（lines は activeTranscriptId から導出するため持たない） */
+interface LoadedSession {
+  session: Session
+  transcripts: TranscriptResult[]
+}
+
 /**
  * 選択中の会話データを読み込む
  *
  * session: sessions:load → 各 transcript を sessions:loadTranscript → mergeConversation
+ * （activeTranscriptId を選ぶとその transcript のみを表示）
  * legacy:  transcription:load → legacyToConversationLines（閲覧専用）
  */
 export function useConversationData(selection: ConversationSelection | null): {
@@ -36,18 +48,29 @@ export function useConversationData(selection: ConversationSelection | null): {
   error: string | null
   /** meta（title/memo/marks）更新後に session を再反映する */
   updateSessionMeta: (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>) => Promise<void>
+  /** transcript / セッション更新後に読み直す（再文字起こし・欠け補完の完了時） */
+  reload: () => Promise<void>
+  /** 表示する transcript を切り替える（null=すべて） */
+  selectTranscript: (transcriptId: string | null) => void
 } {
-  const [data, setData] = useState<ConversationData | null>(null)
+  const [loadedSession, setLoadedSession] = useState<LoadedSession | null>(null)
+  const [legacyLines, setLegacyLines] = useState<ConversationData | null>(null)
+  const [activeTranscriptId, setActiveTranscriptId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // reload() で読み直すためのキー
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
+    setActiveTranscriptId(null)
     if (!selection) {
-      setData(null)
+      setLoadedSession(null)
+      setLegacyLines(null)
       setError(null)
       return
     }
     let cancelled = false
-    setData(null)
+    setLoadedSession(null)
+    setLegacyLines(null)
     setError(null)
 
     const load = async (): Promise<void> => {
@@ -61,37 +84,26 @@ export function useConversationData(selection: ConversationSelection | null): {
                 .catch(() => null)
             )
           )
-          const lines = mergeConversation(
-            transcripts.filter((t) => t !== null),
-            session.sources
-          )
           if (cancelled) return
-          const startedAt = toIsoDate(session.recording.startedAt || session.createdAt)
-          setData({
+          setLoadedSession({
             session,
-            readOnly: false,
-            title: session.meta?.title?.trim() || '',
-            startedAt,
-            durationSeconds: session.recording.durationSeconds,
-            lines,
-            marks: session.meta?.marks ?? [],
-            memo: session.meta?.memo,
-            audioPath: `sessions/${session.id}`
+            transcripts: transcripts.filter((t): t is TranscriptResult => t !== null)
           })
         } else {
           const file = await window.electronAPI.loadTranscriptionFile(selection.transcriptionPath)
           if (cancelled) return
-          const legacyTitle = selection.filename.replace(/\.[^.]+$/, '')
-          setData({
+          setLegacyLines({
             session: null,
             readOnly: true,
-            title: legacyTitle,
+            title: selection.filename.replace(/\.[^.]+$/, ''),
             startedAt: toIsoDate(file.metadata?.transcribedAt ?? ''),
             durationSeconds: file.metadata?.duration ?? 0,
             lines: legacyToConversationLines(file),
             marks: [],
             memo: undefined,
-            audioPath: selection.filePath
+            audioPath: selection.filePath,
+            loadedTranscripts: [],
+            activeTranscriptId: null
           })
         }
       } catch (e) {
@@ -102,27 +114,44 @@ export function useConversationData(selection: ConversationSelection | null): {
     return () => {
       cancelled = true
     }
-  }, [selection])
+  }, [selection, reloadKey])
+
+  // session データ + 選択 transcript → 表示用データ
+  const data = useMemo<ConversationData | null>(() => {
+    if (legacyLines) return legacyLines
+    if (!loadedSession) return null
+    const { session, transcripts } = loadedSession
+    const shown = activeTranscriptId
+      ? transcripts.filter((t) => t.id === activeTranscriptId)
+      : transcripts
+    return {
+      session,
+      readOnly: false,
+      title: session.meta?.title?.trim() || '',
+      startedAt: toIsoDate(session.recording.startedAt || session.createdAt),
+      durationSeconds: session.recording.durationSeconds,
+      lines: mergeConversation(shown, session.sources),
+      marks: session.meta?.marks ?? [],
+      memo: session.meta?.memo,
+      audioPath: `sessions/${session.id}`,
+      loadedTranscripts: transcripts,
+      activeTranscriptId
+    }
+  }, [loadedSession, legacyLines, activeTranscriptId])
 
   const updateSessionMeta = useCallback(
     async (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>) => {
       if (!selection || selection.kind !== 'session') return
       await window.electronAPI.sessionUpdate(selection.sessionId, { meta })
       const session = await window.electronAPI.sessionLoad(selection.sessionId)
-      setData((prev) =>
-        prev && prev.session
-          ? {
-              ...prev,
-              session,
-              title: session.meta?.title?.trim() ?? '',
-              memo: session.meta?.memo,
-              marks: session.meta?.marks ?? []
-            }
-          : prev
-      )
+      setLoadedSession((prev) => (prev ? { ...prev, session } : prev))
     },
     [selection]
   )
 
-  return { data, error, updateSessionMeta }
+  const reload = useCallback(async () => {
+    setReloadKey((k) => k + 1)
+  }, [])
+
+  return { data, error, updateSessionMeta, reload, selectTranscript: setActiveTranscriptId }
 }

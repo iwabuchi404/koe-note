@@ -414,6 +414,7 @@ export interface ElectronAPI {
   sessionList: () => Promise<Session[]>
   sessionLoad: (sessionId: string) => Promise<Session>
   sessionLoadTranscript: (sessionId: string, transcriptId: string) => Promise<TranscriptResult>
+  sessionDelete: (sessionId: string) => Promise<void>
   /** セッション音声をチャンクから単一ファイルへ書き出す（戻り値はバイト数） */
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) => Promise<number>
 

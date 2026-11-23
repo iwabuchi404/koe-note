@@ -4,6 +4,7 @@ import { markForLine } from '@shared/conversation'
 import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
 import ConversationBody from './ConversationBody'
+import ConversationMenu from './ConversationMenu'
 import { useSelectionToolbar } from './useSelectionToolbar'
 import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
@@ -140,6 +141,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
               </span>
             </div>
           )}
+          <ConversationMenu data={data} />
         </div>
         {!readOnly && (
           <div>

@@ -113,6 +113,8 @@ export interface IpcContract {
   'sessions:list': { req: []; res: Session[] }
   'sessions:load': { req: [sessionId: string]; res: Session }
   'sessions:loadTranscript': { req: [sessionId: string, transcriptId: string]; res: TranscriptResult }
+  /** セッションをディレクトリごと削除する */
+  'sessions:delete': { req: [sessionId: string]; res: void }
   /** F3: セッション音声をチャンクから単一ファイルへ書き出す。戻り値は書き込みバイト数 */
   'sessions:exportAudio': { req: [sessionId: string, sourceId: string | undefined, destPath: string]; res: number }
 

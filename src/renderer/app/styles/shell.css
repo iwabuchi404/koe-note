@@ -329,6 +329,71 @@
 .fbar .ai, .livebar .ai { background: var(--accent); color: #fff; font-weight: var(--font-weight-medium); }
 .fbar .ai:hover, .livebar .ai:hover { background: var(--accent); filter: brightness(1.1); }
 .fbar .sep, .livebar .sep { width: 1px; height: 16px; background: rgba(127, 127, 127, .45); margin: 0 4px; }
+/* 「⋯」メニュー */
+.ovf { position: relative; display: flex; align-items: center; }
+.ovfbtn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ovfbtn:hover { background: var(--surface-hover); }
+.cmenu {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  min-width: 200px;
+  background: var(--surface-main);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-float);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 7;
+}
+.cmenu-grp { display: flex; flex-direction: column; gap: 2px; padding-bottom: 4px; border-bottom: 1px solid var(--surface-hover); margin-bottom: 4px; }
+.cmenu-label { font-size: 10px; color: var(--text-faint); padding: 2px 8px; }
+.cmenu-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.cmenu-item:hover { background: var(--surface-hover); }
+.cmenu-item:disabled { color: var(--text-faint); cursor: default; }
+.cmenu-item.danger { color: var(--rec); }
+.cmenu-form { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+.cmenu-field { display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-sm); color: var(--text-secondary); }
+.cmenu-field select {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface-base);
+  border: 1px solid var(--text-faint);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.cmenu-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.cmenu-cancel, .cmenu-go {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.cmenu-cancel { background: var(--surface-hover); color: var(--text-primary); }
+.cmenu-go { background: var(--accent); color: #fff; }
+.cmenu-go.danger { background: var(--rec); }
+
 .toast {
   position: absolute;
   left: 50%;

@@ -15,6 +15,7 @@ import { writeLog } from '../services/appLog'
 import {
   appendSessionChunk,
   createSessionOnDisk,
+  deleteSession,
   exportSessionAudio,
   listSessions,
   loadSession,
@@ -111,6 +112,16 @@ export function registerSessionsIpc(): void {
       }
     }
   )
+
+  // セッション削除（sessions/<id>/ ごと）
+  handle('sessions:delete', async (event, sessionId: string): Promise<void> => {
+    try {
+      deleteSession(sessionsRoot(), sessionId)
+      writeLog(`セッション削除: ${sessionId}`)
+    } catch (error) {
+      throw toAppError(error, 'セッションの削除に失敗しました')
+    }
+  })
 
   // セッション音声の書き出し（F3: チャンク → 単一ファイル再構成）
   // destPath はユーザーが保存ダイアログで選んだ絶対パス（workspace 外を許可）

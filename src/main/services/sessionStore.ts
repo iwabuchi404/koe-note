@@ -391,3 +391,17 @@ export function listSessions(rootDir: string): Session[] {
   sessions.sort((a, b) => b.id.localeCompare(a.id))
   return sessions
 }
+
+/**
+ * セッションをディレクトリごと削除する
+ *
+ * assertSafeId で sessions/ 直下の1段に限定し、rootDir 外への脱出を防ぐ。
+ */
+export function deleteSession(rootDir: string, sessionId: string): void {
+  assertSafeId(sessionId, 'sessionId')
+  const dir = sessionDir(rootDir, sessionId)
+  if (!fs.existsSync(path.join(dir, 'session.json'))) {
+    throw new Error(`セッションが見つかりません: ${sessionId}`)
+  }
+  fs.rmSync(dir, { recursive: true })
+}

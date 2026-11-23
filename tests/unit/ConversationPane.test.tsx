@@ -234,6 +234,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       segments: []
     })
     api.sessionUpdate = vi.fn().mockResolvedValue(undefined)
+    api.sessionDelete = vi.fn().mockResolvedValue(undefined)
     api.loadAudioFile = vi.fn().mockResolvedValue('data:audio/mpeg;base64,AAAA')
     window.electronAPI = api
   })
@@ -288,6 +289,74 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     // 会話中 UI は消える
     expect(screen.queryByTestId('rec-badge')).toBeNull()
     expect(screen.queryByTestId('ideas-button')).toBeNull()
+  })
+
+  it('S7: 「⋯」メニュー — transcript 切替・全文コピー・削除', async () => {
+    // 2 transcript のセッション（切替が出る条件）
+    const session2: Session = {
+      ...markedSession,
+      transcripts: [
+        ...markedSession.transcripts,
+        { ...markedSession.transcripts[0], id: 'tr-2', file: 'transcripts/tr-2.json', mode: 'post', model: 'large' }
+      ]
+    }
+    api.sessionLoad = vi.fn().mockResolvedValue(session2)
+    const tr2 = { ...markedTranscript, id: 'tr-2', segments: [{ start: 0, end: 3, text: '別エンジンの結果' }] }
+    api.sessionLoadTranscript = vi.fn().mockImplementation((_sid: string, tid: string) =>
+      Promise.resolve(tid === 'tr-2' ? tr2 : markedTranscript)
+    )
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+
+    await renderPane()
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+
+    // メニューを開く → transcript 切替が出る
+    await act(async () => {
+      screen.getByTestId('conversation-menu').click()
+    })
+    expect(screen.getByTestId('transcript-all')).toBeTruthy()
+    // tr-2 だけを表示
+    await act(async () => {
+      screen.getByTestId('transcript-tr-2').click()
+    })
+    await waitFor(() => {
+      expect(screen.getByText('別エンジンの結果')).toBeTruthy()
+    })
+    expect(screen.queryByText('最初の発言です')).toBeNull()
+
+    // 全文コピー（表示中の transcript のみ）
+    await act(async () => {
+      screen.getByTestId('conversation-menu').click()
+    })
+    await act(async () => {
+      screen.getByTestId('menu-copy').click()
+    })
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalled()
+    })
+    expect(writeText.mock.calls[0][0]).toContain('別エンジンの結果')
+    expect(writeText.mock.calls[0][0]).not.toContain('最初の発言です')
+
+    // 削除 → 確認パネル → sessionDelete + 選択解除
+    await act(async () => {
+      screen.getByTestId('conversation-menu').click()
+    })
+    await act(async () => {
+      screen.getByTestId('menu-delete').click()
+    })
+    await act(async () => {
+      screen.getByTestId('delete-go').click()
+    })
+    await waitFor(() => {
+      expect(api.sessionDelete).toHaveBeenCalledWith(SESSION_ID)
+    })
+    expect(probe.ws!.selection).toBeNull()
   })
 
   it('S6: 印が決定→重要の順で記録パネルに並び、まとめるでコピー', async () => {

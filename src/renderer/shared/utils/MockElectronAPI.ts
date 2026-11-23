@@ -418,6 +418,10 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     if (!t) throw new Error(`transcript が見つかりません: ${sessionId}/${transcriptId}`)
     return t
   },
+  sessionDelete: async (sessionId) => {
+    const i = mockSessions.findIndex((s) => s.id === sessionId)
+    if (i >= 0) mockSessions.splice(i, 1)
+  },
   sessionExportAudio: async (sessionId, sourceId, destPath) => {
     console.log('Mock sessionExportAudio:', sessionId, sourceId, destPath)
     return 0

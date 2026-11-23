@@ -44,6 +44,10 @@ export interface ActiveConversationValue {
   /** コピー結果のトースト（中央ペイン上部に2秒表示） */
   toast: string | null
   showToast: (message: string) => void
+  /** 表示する transcript を切り替える（null=すべて。セッションのみ） */
+  selectTranscript: (transcriptId: string | null) => void
+  /** 選択中の会話を読み直す（再文字起こし・欠け補完の反映用） */
+  reloadConversation: () => Promise<void>
 }
 
 const ActiveConversationContext = createContext<ActiveConversationValue | null>(null)
@@ -160,7 +164,9 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     removeMarks,
     scrollToLine,
     toast,
-    showToast
+    showToast,
+    selectTranscript: post.selectTranscript,
+    reloadConversation: post.reload
   }
 
   return (
