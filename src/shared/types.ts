@@ -365,7 +365,7 @@ export interface ElectronAPI {
   getFileList: (folderPath: string) => Promise<AudioFile[]>
   deleteFile: (filePath: string) => Promise<boolean>
   /** 音声ファイルを data URL として読む。存在しない場合は NOT_FOUND */
-  loadAudioFile: (filePath: string) => Promise<string>
+  loadAudioFile: (filePath: string, sourceId?: string) => Promise<string>
   /**
    * ファイル全体を読み込む
    *

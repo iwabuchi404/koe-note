@@ -231,8 +231,8 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     return true
   },
   
-  loadAudioFile: async (filePath: string) => {
-    console.log('Mock loadAudioFile:', filePath)
+  loadAudioFile: async (filePath: string, sourceId?: string) => {
+    console.log('Mock loadAudioFile:', filePath, sourceId)
     // データURLを返す（実際のテストでは空のオーディオファイル）
     return 'data:audio/webm;base64,GkXfo0AgQoaBAUL3gQFC8oEEQvOBCEKCQAR3ZWJtQoeBAkKFgQIYU4BnQI0VSalmQCgq17FAAw9CQE2AQAZ3aGFtbXlXQUAGd2hhbW15RIlACECPQAAAAAAAFlSua0AxrkAu14EBY8WBAZyBACK1nEADdW5khkAFVl9WUDglhohAA1ZQOiWETkvOhEHNtsqAAlxDQ0xUREZEBEQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEQ=='
   },

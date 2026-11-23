@@ -127,6 +127,20 @@ export function missingLiveChunkNumbers(
 }
 
 /**
+ * 再生する音声ソースを選ぶ（表示中の transcript 群から）
+ *
+ * separate 録音ではトラックごとに音声が分かれる。表示している発言が
+ * 載っているトラックを優先するため、セグメントのある最初の transcript の
+ * sourceId を返す。全て空なら先頭 transcript の sourceId にフォールバック。
+ */
+export function audioSourceIdForPlayback(
+  transcripts: Array<Pick<TranscriptResult, 'sourceId' | 'segments'>>
+): string | undefined {
+  const withSpeech = transcripts.find((t) => t.segments.length > 0)
+  return (withSpeech ?? transcripts[0])?.sourceId
+}
+
+/**
  * transcript にセグメントをマージし、開始位置順に並べ替えて id を採番し直す
  *
  * 途中の欠けチャンクを後から埋める（session-fill）用途。

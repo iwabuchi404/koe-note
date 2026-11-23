@@ -64,7 +64,7 @@ export const api: ElectronAPI = {
 
   deleteFile: (filePath: string) => invoke('file:delete', filePath),
 
-  loadAudioFile: (filePath: string) => invoke('file:loadAudio', filePath),
+  loadAudioFile: (filePath: string, sourceId?: string) => invoke('file:loadAudio', filePath, sourceId),
 
   readFile: async (filePath: string): Promise<Uint8Array> => {
     const buffer = await invoke('file:read', filePath)

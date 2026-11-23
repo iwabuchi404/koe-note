@@ -68,7 +68,7 @@ export interface IpcContract {
   'file:read': { req: [filePath: string]; res: Uint8Array }
   'file:getList': { req: [folderPath: string]; res: AudioFile[] }
   'file:delete': { req: [filePath: string]; res: boolean }
-  'file:loadAudio': { req: [filePath: string]; res: string }
+  'file:loadAudio': { req: [filePath: string, sourceId?: string]; res: string }
   'file:saveText': { req: [filePath: string, content: string]; res: boolean }
   'file:saveToPath': { req: [filePath: string, data: Uint8Array]; res: boolean }
   'file:getWorkingDirectory': { req: []; res: string }

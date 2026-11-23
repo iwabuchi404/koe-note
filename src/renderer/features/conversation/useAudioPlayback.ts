@@ -5,7 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  *
  * audioPath が変わるたびに読み直す。position は帯（track）表示に使う。
  */
-export function useAudioPlayback(audioPath: string | null): {
+export function useAudioPlayback(
+  audioPath: string | null,
+  sourceId?: string
+): {
   ready: boolean
   playing: boolean
   position: number
@@ -38,7 +41,7 @@ export function useAudioPlayback(audioPath: string | null): {
     audio.addEventListener('ended', onEnd)
 
     void window.electronAPI
-      .loadAudioFile(audioPath)
+      .loadAudioFile(audioPath, sourceId)
       .then((dataUrl) => {
         if (cancelled) return
         audio.src = dataUrl
@@ -57,7 +60,7 @@ export function useAudioPlayback(audioPath: string | null): {
       audio.removeEventListener('ended', onEnd)
       audioRef.current = null
     }
-  }, [audioPath])
+  }, [audioPath, sourceId])
 
   const toggle = useCallback(() => {
     const audio = audioRef.current

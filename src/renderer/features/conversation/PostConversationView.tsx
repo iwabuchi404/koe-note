@@ -34,7 +34,10 @@ interface PostConversationViewProps {
  */
 const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updateSessionMeta }) => {
   const { lines, marks, readOnly } = data
-  const { ready, playing, position, duration, toggle, seek } = useAudioPlayback(data.audioPath)
+  const { ready, playing, position, duration, toggle, seek } = useAudioPlayback(
+    data.audioPath,
+    data.audioSourceId
+  )
   const { showToast } = useActiveConversation()
 
   const [editingTitle, setEditingTitle] = useState(false)

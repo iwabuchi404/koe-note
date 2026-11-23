@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import {
   TRANSCRIPT_VERSION,
   appendTranscriptSegment,
+  audioSourceIdForPlayback,
   createTranscript,
   formatTranscript,
   markTranscriptEdited,
@@ -39,6 +40,36 @@ describe('createTranscript', () => {
     expect(t.edited).toBe(false)
     expect(t.sessionId).toBe('20261115_134200_x4f2')
     expect(t.mode).toBe('live')
+  })
+})
+
+describe('audioSourceIdForPlayback', () => {
+  const t = (sourceId: string, count: number) => ({
+    sourceId,
+    segments: Array.from({ length: count }, (_, i) => ({
+      id: `seg-${i}`,
+      start: i,
+      end: i + 1,
+      text: 'x'
+    }))
+  })
+
+  it('セグメントのある transcript のソースを返す', () => {
+    // マイク無音・デスクトップに発言がある separate 録音では
+    // desktop を再生する（以前は常に先頭ソース=無音になっていた）
+    expect(audioSourceIdForPlayback([t('microphone', 0), t('desktop', 3)])).toBe('desktop')
+  })
+
+  it('単一 transcript はそのソースを返す', () => {
+    expect(audioSourceIdForPlayback([t('desktop', 2)])).toBe('desktop')
+  })
+
+  it('全て空なら先頭 transcript のソースにフォールバック', () => {
+    expect(audioSourceIdForPlayback([t('microphone', 0), t('desktop', 0)])).toBe('microphone')
+  })
+
+  it('transcript 0件なら undefined', () => {
+    expect(audioSourceIdForPlayback([])).toBeUndefined()
   })
 })
 

@@ -226,3 +226,8 @@ StatusBar     ● 文字起こし状態 / 処理キュー / エラー           
   - テスト: recordingSession +2件（重複結果・ペンディング重複）、RecordingContext +2件（開始中二重呼び出し・失敗後リトライ）
   - npm test **530 pass** / tsc clean / build OK / `npm run e2e` **40 pass / 0 fail**
   - 副作用として `state=recording` のまま残る空セッション（混入前の置き去り）が発生し得る。既存の混入セッションは自動修復しない
+- 2026-11-23 実機バグ修正（再生が無音）:
+  - 実データ調査で判明: separate 録音の再生が常に「最初の enabled ソース（=microphone）」のトラック固定だった。`file:loadAudio` が `readSessionAudio(target)` を sourceId 無しで呼んでおり、実音声が desktop 側にしかないセッションでは無音のマイクトラックを再生していた
+  - 修正: `file:loadAudio` の IPC 契約に `sourceId?` を追加し preload・ElectronAPI 型・Mock を貫通。`ConversationData.audioSourceId` を新設し、再生ソースは「表示中の transcript 群」から選ぶ — shared/transcript.ts の `audioSourceIdForPlayback`（セグメントのある最初の transcript の sourceId、全て空なら先頭にフォールバック）。…メニューで transcript を切り替えると対応トラックの音声が再生される（UI 追加なし・既存の transcript 選択に追従）
+  - テスト: transcript.test.ts +4件（セグメント有り優先・単一・全空フォールバック・0件で undefined）
+  - npm test **526 pass（8 skip）** / tsc clean / build OK / `npm run e2e` **41 pass / 0 fail**

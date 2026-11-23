@@ -123,7 +123,7 @@ export function registerFileIpc(): void {
   });
 
   // 音声ファイル読み込み（再生用）
-  handle('file:loadAudio', async (event, filePath: string): Promise<string> => {
+  handle('file:loadAudio', async (event, filePath: string, sourceId?: string): Promise<string> => {
     try {
       writeLog(`Audio File Loading Started: ${filePath}`);
 
@@ -135,7 +135,7 @@ export function registerFileIpc(): void {
 
       // v2 セッション（ディレクトリ）はチャンクを結合して返す
       if (fs.statSync(target).isDirectory()) {
-        const sessionAudio = readSessionAudio(target);
+        const sessionAudio = readSessionAudio(target, sourceId);
         const dataUrl = `data:${sessionAudio.mimeType};base64,${sessionAudio.data.toString('base64')}`;
         writeLog(`Session Audio Loading Completed: ${filePath} (${sessionAudio.data.length} bytes)`);
         return dataUrl;
