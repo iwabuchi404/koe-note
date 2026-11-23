@@ -21,6 +21,10 @@ interface ConversationBodyProps {
   onLineClick?: (index: number, event: React.MouseEvent) => void
   /** 本文の選択終了検知（選択ツールバー用） */
   onMouseUp?: (event: React.MouseEvent) => void
+  /** 会話中: 末尾行に点滅カーソルを付ける */
+  live?: boolean
+  /** 会話中: 行が増えたら末尾へ自動スクロール */
+  autoScroll?: boolean
 }
 
 /**
@@ -29,7 +33,17 @@ interface ConversationBodyProps {
  * 話者不明（null）の行は見出しなし。
  */
 const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
-  ({ lines, marks, startedAt, onLineClick, onMouseUp }, ref) => {
+  ({ lines, marks, startedAt, onLineClick, onMouseUp, live, autoScroll }, ref) => {
+    const innerRef = React.useRef<HTMLDivElement | null>(null)
+    React.useImperativeHandle(ref, () => innerRef.current as HTMLDivElement)
+
+    // 会話中は最新行へ追従
+    React.useEffect(() => {
+      if (autoScroll && innerRef.current) {
+        innerRef.current.scrollTop = innerRef.current.scrollHeight
+      }
+    }, [autoScroll, lines.length])
+
     // 連続する同話者の行を .turn にまとめる（話者が変わった時だけ見出し）
     const turns: Array<{ speaker: ConversationLine['speaker']; head: number; items: number[] }> = []
     lines.forEach((line, index) => {
@@ -42,7 +56,7 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
     })
 
     return (
-      <div className="body" ref={ref} data-testid="conversation-body" onMouseUp={onMouseUp}>
+      <div className="body" ref={innerRef} data-testid="conversation-body" onMouseUp={onMouseUp}>
         {turns.map((turn) => {
           const label = speakerLabel(turn.speaker)
           return (
@@ -58,7 +72,7 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                 const mark = markForLine(line, marks)
                 return (
                   <p
-                    className="ln"
+                    className={`ln${live && index === lines.length - 1 ? ' new' : ''}`}
                     key={index}
                     data-i={index}
                     onClick={(e) => onLineClick?.(index, e)}

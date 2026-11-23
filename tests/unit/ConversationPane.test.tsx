@@ -1,0 +1,239 @@
+/**
+ * ConversationPane - 会話中→会話後の遷移（S5 完了条件）
+ *
+ * - 録音開始で会話中ビュー（経過時間・終了・案を出す・音量メーター）
+ * - 文字起こし結果がライブ本文に並ぶ
+ * - 終了すると同じセッションが会話後ビューで開く
+ */
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import type { ChunkReadyEvent, RecordingStats } from '@renderer/features/recording/services/AudioWorkletRecordingService'
+import type { ChunkTranscriptionResult } from '@shared/types'
+import {
+  RecordingProvider,
+  useRecordingContext,
+  type AdvancedRecordingConfig
+} from '@renderer/features/recording/RecordingContext'
+import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
+import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import ConversationPane from '@renderer/features/conversation/ConversationPane'
+import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import type { Session } from '@shared/session'
+import React from 'react'
+
+// ---- AudioWorkletRecordingService のモック ----
+const serviceState = vi.hoisted(() => ({
+  instances: [] as Array<{
+    onChunkReady: (event: ChunkReadyEvent) => Promise<void>
+    onError: (error: Error) => void
+    onStatsUpdate: (stats: RecordingStats) => void
+    onTranscriptionResult: (result: ChunkTranscriptionResult) => Promise<void>
+    onTranscriptionProgress: (progress: unknown) => void
+    setTranscriptionConfig: ReturnType<typeof vi.fn>
+    setChunkSizeThreshold: ReturnType<typeof vi.fn>
+    setOutputFormat: ReturnType<typeof vi.fn>
+    startWithConfig: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
+  }>
+}))
+
+vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', () => ({
+  AudioWorkletRecordingService: class {
+    onChunkReady: (event: ChunkReadyEvent) => Promise<void>
+    onError: (error: Error) => void
+    onStatsUpdate: (stats: RecordingStats) => void
+    onTranscriptionResult: (result: ChunkTranscriptionResult) => Promise<void>
+    onTranscriptionProgress: (progress: unknown) => void
+    setTranscriptionConfig = vi.fn()
+    setChunkSizeThreshold = vi.fn()
+    setOutputFormat = vi.fn()
+    startWithConfig = vi.fn().mockResolvedValue(undefined)
+    stop = vi.fn().mockResolvedValue(new Blob(['final']))
+
+    constructor(
+      onChunkReady: (event: ChunkReadyEvent) => Promise<void>,
+      onError: (error: Error) => void,
+      onStatsUpdate: (stats: RecordingStats) => void,
+      onTranscriptionResult: (result: ChunkTranscriptionResult) => Promise<void>,
+      onTranscriptionProgress: (progress: unknown) => void
+    ) {
+      this.onChunkReady = onChunkReady
+      this.onError = onError
+      this.onStatsUpdate = onStatsUpdate
+      this.onTranscriptionResult = onTranscriptionResult
+      this.onTranscriptionProgress = onTranscriptionProgress
+      serviceState.instances.push(this)
+    }
+  }
+}))
+
+const sessionStore = vi.hoisted(() => ({
+  createSession: vi.fn(),
+  appendChunk: vi.fn(),
+  updateSession: vi.fn(),
+  saveTranscript: vi.fn()
+}))
+
+vi.mock('@renderer/features/recording/services/IpcSessionStore', () => ({
+  IpcSessionStore: class {
+    createSession = sessionStore.createSession
+    appendChunk = sessionStore.appendChunk
+    updateSession = sessionStore.updateSession
+    saveTranscript = sessionStore.saveTranscript
+  }
+}))
+
+const SESSION_ID = '20261115_134200_x4f2'
+
+const finishedSession: Session = {
+  version: 2,
+  id: SESSION_ID,
+  createdAt: new Date().toISOString(),
+  state: 'completed',
+  recording: {
+    startedAt: new Date().toISOString(),
+    endedAt: new Date().toISOString(),
+    durationSeconds: 10
+  },
+  sources: [
+    {
+      id: 'microphone',
+      kind: 'microphone',
+      enabled: true,
+      audio: {
+        dir: 'audio/microphone',
+        format: 'mp3',
+        encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
+        chunks: []
+      }
+    }
+  ],
+  transcripts: [],
+  meta: {}
+}
+
+const probe: { ctx: ReturnType<typeof useRecordingContext> | null } = { ctx: null }
+const Probe: React.FC = () => {
+  probe.ctx = useRecordingContext()
+  return null
+}
+
+const makeConfig = (): AdvancedRecordingConfig => ({
+  recordingSettings: {
+    source: 'microphone',
+    chunkSize: 64,
+    chunkDuration: 3.0,
+    chunkSizeMode: 'duration',
+    format: 'mp3'
+  },
+  transcriptionSettings: {
+    enabled: true,
+    serverUrl: 'ws://localhost:8770',
+    language: 'ja',
+    model: 'small'
+  }
+})
+
+const lastService = () => serviceState.instances[serviceState.instances.length - 1]
+
+const emitChunkAndTranscription = async (text: string) => {
+  await act(async () => {
+    await lastService().onChunkReady({
+      chunk: new Blob([new Uint8Array(100)]),
+      chunkNumber: 1,
+      timestamp: Date.now(),
+      size: 100
+    })
+  })
+  await act(async () => {
+    await lastService().onTranscriptionResult({
+      chunkNumber: 1,
+      text,
+      segments: [],
+      timestamp: Date.now()
+    })
+  })
+}
+
+let api: ReturnType<typeof createMockElectronAPI>
+
+describe('ConversationPane（S5: 会話中→会話後）', () => {
+  beforeEach(() => {
+    serviceState.instances = []
+    vi.clearAllMocks()
+    sessionStore.createSession.mockResolvedValue({ id: SESSION_ID })
+    sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.mp3' })
+    sessionStore.updateSession.mockResolvedValue(undefined)
+    sessionStore.saveTranscript.mockResolvedValue(undefined)
+    probe.ctx = null
+
+    api = createMockElectronAPI()
+    api.sessionLoad = vi.fn().mockResolvedValue(finishedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue({
+      version: 1,
+      id: 'live-001',
+      sessionId: SESSION_ID,
+      mode: 'live',
+      engine: 'faster-whisper',
+      model: 'small',
+      sourceId: 'microphone',
+      language: 'ja',
+      status: 'completed',
+      createdAt: new Date().toISOString(),
+      edited: false,
+      segments: []
+    })
+    api.sessionUpdate = vi.fn().mockResolvedValue(undefined)
+    api.loadAudioFile = vi.fn().mockResolvedValue('data:audio/mpeg;base64,AAAA')
+    window.electronAPI = api
+  })
+
+  const renderPane = async () => {
+    await act(async () => {
+      render(
+        <SettingsProvider>
+          <WorkspaceProvider>
+            <RecordingProvider>
+              <Probe />
+              <ConversationPane />
+            </RecordingProvider>
+          </WorkspaceProvider>
+        </SettingsProvider>
+      )
+    })
+  }
+
+  it('録音開始→ライブ表示→終了で同じ会話が会話後で開く', async () => {
+    await renderPane()
+
+    // 空状態
+    expect(screen.getByTestId('new-conversation')).toBeTruthy()
+
+    // 録音開始 → 会話中ビュー
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(screen.getByTestId('rec-badge')).toBeTruthy()
+    expect(screen.getByTestId('stop-recording')).toBeTruthy()
+    expect(screen.getByTestId('volume-meter')).toBeTruthy()
+    expect(screen.getByTestId('ideas-button')).toBeTruthy()
+
+    // 文字起こし結果がライブ本文に出る
+    await emitChunkAndTranscription('ライブの発言です')
+    await waitFor(() => {
+      expect(screen.getByText('ライブの発言です')).toBeTruthy()
+    })
+
+    // 終了 → 会話後ビューで同じセッションが開く
+    await act(async () => {
+      screen.getByTestId('stop-recording').click()
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+    expect(api.sessionLoad).toHaveBeenCalledWith(SESSION_ID)
+    // 会話中 UI は消える
+    expect(screen.queryByTestId('rec-badge')).toBeNull()
+    expect(screen.queryByTestId('ideas-button')).toBeNull()
+  })
+})

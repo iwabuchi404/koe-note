@@ -234,6 +234,14 @@
   place-items: center;
 }
 .recinfo { display: flex; align-items: center; gap: 10px; }
+.volmeter {
+  width: 42px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+.volmeter i { display: block; height: 100%; background: var(--accent); transition: width .12s; }
 .recbadge { color: var(--recording); font-weight: var(--font-weight-medium); font-size: var(--font-size-md); font-variant-numeric: tabular-nums; }
 .stopbtn {
   border: 1px solid var(--text-faint);
