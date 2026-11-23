@@ -1,15 +1,15 @@
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
-import { useWorkspace, SourceChoice } from '@renderer/features/workspace/WorkspaceContext'
+import { useWorkspace, SourceChoice, SOURCE_LABELS } from '@renderer/features/workspace/WorkspaceContext'
 import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
 
 const logger = LoggerFactory.getLogger(LogCategories.APP)
 
 const SOURCE_OPTIONS: Array<{ value: SourceChoice; label: string }> = [
-  { value: 'microphone', label: 'マイク' },
-  { value: 'desktop', label: 'PC 音声' },
-  { value: 'both', label: '両方' }
+  { value: 'microphone', label: SOURCE_LABELS.microphone },
+  { value: 'desktop', label: SOURCE_LABELS.desktop },
+  { value: 'both', label: SOURCE_LABELS.both }
 ]
 
 /**
@@ -115,7 +115,7 @@ const TitleBar: React.FC = () => {
                 <span className="spin" /> 開始中…
               </>
             ) : (
-              '● 新しい会話'
+              `● 新しい会話 · ${SOURCE_LABELS[sourceChoice]}`
             )}
           </button>
           <button

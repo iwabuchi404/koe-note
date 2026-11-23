@@ -26,6 +26,8 @@ import React from 'react'
 
 // ---- AudioWorkletRecordingService のモック ----
 const serviceState = vi.hoisted(() => ({
+  /** true の間 startWithConfig を失敗させる（開始失敗バナーの検証用） */
+  failStart: false,
   instances: [] as Array<{
     onChunkReady: (event: ChunkReadyEvent) => Promise<void>
     onError: (error: Error) => void
@@ -50,7 +52,11 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
     setTranscriptionConfig = vi.fn()
     setChunkSizeThreshold = vi.fn()
     setOutputFormat = vi.fn()
-    startWithConfig = vi.fn().mockResolvedValue(undefined)
+    startWithConfig = vi.fn().mockImplementation(() =>
+      serviceState.failStart
+        ? Promise.reject(new Error('start failed'))
+        : Promise.resolve(undefined)
+    )
     stop = vi.fn().mockResolvedValue(new Blob(['final']))
 
     constructor(
@@ -210,6 +216,8 @@ let api: ReturnType<typeof createMockElectronAPI>
 describe('ConversationPane（S5: 会話中→会話後）', () => {
   beforeEach(() => {
     serviceState.instances = []
+    serviceState.failStart = false
+    window.localStorage.clear()
     vi.clearAllMocks()
     sessionStore.createSession.mockResolvedValue({ id: SESSION_ID })
     sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.mp3' })
@@ -290,6 +298,31 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     // 会話中 UI は消える
     expect(screen.queryByTestId('rec-badge')).toBeNull()
     expect(screen.queryByTestId('ideas-button')).toBeNull()
+  })
+
+  it('ST-1: 空状態の開始ボタンに音源ラベルが出る（保存済み選択を反映）', async () => {
+    window.localStorage.setItem('koeNote_sourceChoice', 'both')
+    await renderPane()
+    expect(screen.getByTestId('new-conversation-empty').textContent).toBe('● 新しい会話 · 両方')
+  })
+
+  it('ST-1: 開始失敗でエラーバナーが出て × で閉じられる', async () => {
+    serviceState.failStart = true
+    await renderPane()
+
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow()
+    })
+
+    // ライブビューは開かず、代わりにエラーバナーが出る
+    expect(screen.queryByTestId('rec-badge')).toBeNull()
+    const banner = screen.getByTestId('start-error')
+    expect(banner.textContent).toContain('[microphone] 録音開始失敗')
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
+    })
+    expect(screen.queryByTestId('start-error')).toBeNull()
   })
 
   it('S7: 「⋯」メニュー — transcript 切替・全文コピー・削除', async () => {

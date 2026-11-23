@@ -256,6 +256,26 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   display: grid;
   place-items: center;
 }
+.start-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(200, 70, 61, .08);
+  border-bottom: 1px solid rgba(200, 70, 61, .25);
+  color: var(--recording);
+  font-size: var(--font-size-sm);
+}
+.start-error span { flex: 1; }
+.start-error__close {
+  border: 0;
+  background: none;
+  color: var(--recording);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+}
 .mhead {
   padding: 16px 28px 0;
   display: flex;

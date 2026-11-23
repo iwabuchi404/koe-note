@@ -10,6 +10,26 @@ export type ConversationSelection =
 /** 「新しい会話」▾ の音源選択（両方 = separate 録音） */
 export type SourceChoice = 'microphone' | 'desktop' | 'both'
 
+/** 音源選択の表示ラベル（開始ボタン・▾ メニューで共通） */
+export const SOURCE_LABELS: Record<SourceChoice, string> = {
+  microphone: 'マイク',
+  desktop: 'PC 音声',
+  both: '両方'
+}
+
+const SOURCE_CHOICE_KEY = 'koeNote_sourceChoice'
+const MIC_DEVICE_KEY = 'koeNote_micDeviceId'
+
+const readSourceChoice = (): SourceChoice => {
+  const value = window.localStorage.getItem(SOURCE_CHOICE_KEY)
+  return value === 'desktop' || value === 'both' ? value : 'microphone'
+}
+
+const readMicDeviceId = (): string | null => {
+  const value = window.localStorage.getItem(MIC_DEVICE_KEY)
+  return value ? value : null
+}
+
 interface WorkspaceContextType {
   /** 選択中の会話（未選択 = null。空状態を表示する） */
   selection: ConversationSelection | null
@@ -29,12 +49,27 @@ const WorkspaceContext = createContext<WorkspaceContextType | null>(null)
 
 export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [selection, setSelection] = useState<ConversationSelection | null>(null)
-  const [sourceChoice, setSourceChoice] = useState<SourceChoice>('microphone')
-  const [micDeviceId, setMicDeviceId] = useState<string | null>(null)
+  // 音源・マイク選択は再起動しても残す（録り逃し防止）
+  const [sourceChoice, setSourceChoiceState] = useState<SourceChoice>(readSourceChoice)
+  const [micDeviceId, setMicDeviceIdState] = useState<string | null>(readMicDeviceId)
   const [listRefreshKey, setListRefreshKey] = useState(0)
 
   const select = useCallback((next: ConversationSelection | null) => {
     setSelection(next)
+  }, [])
+
+  const setSourceChoice = useCallback((choice: SourceChoice) => {
+    window.localStorage.setItem(SOURCE_CHOICE_KEY, choice)
+    setSourceChoiceState(choice)
+  }, [])
+
+  const setMicDeviceId = useCallback((deviceId: string | null) => {
+    if (deviceId) {
+      window.localStorage.setItem(MIC_DEVICE_KEY, deviceId)
+    } else {
+      window.localStorage.removeItem(MIC_DEVICE_KEY)
+    }
+    setMicDeviceIdState(deviceId)
   }, [])
 
   const refreshConversations = useCallback(() => {

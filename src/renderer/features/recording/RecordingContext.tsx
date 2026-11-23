@@ -51,6 +51,9 @@ interface RecordingContextType {
   isRecording: boolean
   /** 開始処理中（デバイス取得・エンジン接続待ち）。録音開始まで数秒かかる */
   isStarting: boolean
+  /** 直近の開始失敗メッセージ（非録音時にエラーバナーで表示する） */
+  startError: string | null
+  clearStartError: () => void
   /** 現在録音中のファイル情報（ライブラリの「録音中」表示用） */
   recordingFile: AudioFile | null
   
@@ -124,6 +127,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // サービスは録音を続け、後続セッションへチャンク・結果を混入させる）
   const startingRef = useRef(false)
   const [isStarting, setIsStarting] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
+  const clearStartError = useCallback(() => setStartError(null), [])
   // v2 セッション永続化
   const recordingSessionRef = useRef<RecordingSession | null>(null)
 
@@ -263,6 +268,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     startingRef.current = true
     setIsStarting(true)
+    setStartError(null)
     try {
       logger.info('グローバル録音システム開始', { config })
 
@@ -328,7 +334,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           : DEFAULT_ENCODING.sampleRate
       }
 
-      // v2 セッション開始（失敗しても録音は継続する）
+      // v2 セッションは全ソースの起動成功後に作成する（開始失敗で
+      // ゴミセッションが sessions/ に残らないようにするため）
       recordingSessionRef.current = null
 
       // 残存サービスの後始末。停止漏れ（二重開始や停止失敗）で残った
@@ -342,37 +349,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
-      try {
-        const session = new RecordingSession(new IpcSessionStore())
-        await session.start({
-          sources: pipelines.map((pipeline) => ({
-            id: pipeline.sourceId,
-            kind: pipeline.kind,
-            device: pipeline.audioConfig.deviceId,
-            format: config.recordingSettings.format,
-            encoding: { ...recordingEncoding },
-            transcription: config.transcriptionSettings.enabled
-              ? {
-                  engine: config.transcriptionSettings.engine ?? 'faster-whisper',
-                  model: config.transcriptionSettings.model,
-                  language: config.transcriptionSettings.language
-                }
-              : undefined
-          })),
-          meta: { displayName: baseFileNameRef.current }
-        })
-        recordingSessionRef.current = session
-        logger.info('v2 セッション開始', { sessionId: session.id })
-      } catch (error) {
-        const errorMessage = `セッション作成失敗: ${error instanceof Error ? error.message : String(error)}`
-        addError('recording', errorMessage)
-      }
-
       // ソースごとの AudioWorkletRecordingService を作成して開始する。
-      // 1ソースの開始失敗は他ソースの録音を止めない（全滅した場合のみ例外）
+      // 1つでも失敗したら開始済みのサービスも全て止めて例外を投げる
+      // （「両方」指定時の片肺録音を禁止する）
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
-      let startedCount = 0
+      const startedServices: AudioWorkletRecordingService[] = []
       for (const pipeline of pipelines) {
         const service = new AudioWorkletRecordingService(
           handleChunkReady(pipeline.sourceId),
@@ -410,17 +392,49 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         try {
           await service.startWithConfig(pipeline.audioConfig)
           audioWorkletServicesRef.current.set(pipeline.sourceId, service)
-          startedCount++
+          startedServices.push(service)
         } catch (error) {
-          const errorMessage = `[${pipeline.sourceId}] 録音開始失敗: ${error instanceof Error ? error.message : String(error)}`
-          addError('recording', errorMessage)
           service.stop().catch(() => undefined)
+          for (const started of startedServices) {
+            try {
+              await started.stop()
+            } catch (stopError) {
+              logger.warn('開始失敗時のサービス停止に失敗:', stopError)
+            }
+          }
+          audioWorkletServicesRef.current = new Map()
+          const detail = error instanceof Error ? error.message : String(error)
+          throw new Error(`[${pipeline.sourceId}] 録音開始失敗: ${detail}`)
         }
       }
-      if (startedCount === 0) {
-        throw new Error('すべての録音ソースの開始に失敗しました')
+
+      // v2 セッション開始（失敗しても録音は継続する）
+      try {
+        const session = new RecordingSession(new IpcSessionStore())
+        await session.start({
+          sources: pipelines.map((pipeline) => ({
+            id: pipeline.sourceId,
+            kind: pipeline.kind,
+            device: pipeline.audioConfig.deviceId,
+            format: config.recordingSettings.format,
+            encoding: { ...recordingEncoding },
+            transcription: config.transcriptionSettings.enabled
+              ? {
+                  engine: config.transcriptionSettings.engine ?? 'faster-whisper',
+                  model: config.transcriptionSettings.model,
+                  language: config.transcriptionSettings.language
+                }
+              : undefined
+          })),
+          meta: { displayName: baseFileNameRef.current }
+        })
+        recordingSessionRef.current = session
+        logger.info('v2 セッション開始', { sessionId: session.id })
+      } catch (error) {
+        const errorMessage = `セッション作成失敗: ${error instanceof Error ? error.message : String(error)}`
+        addError('recording', errorMessage)
       }
-      
+
       recordingStartTimeRef.current = Date.now()
       const now = new Date()
       setRecordingData(prev => ({
@@ -461,6 +475,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
       addError('recording', `録音開始失敗: ${errorMessage}`)
+      // ライブビューが開かないため、非録音画面のバナーで失敗を知らせる
+      setStartError(errorMessage)
       throw error
     } finally {
       startingRef.current = false
@@ -656,6 +672,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     recordingData,
     isRecording: recordingData.isRecording,
     isStarting,
+    startError,
+    clearStartError,
     recordingFile,
 
     // アクション

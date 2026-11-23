@@ -23,6 +23,8 @@ import React from 'react'
 const serviceState = vi.hoisted(() => ({
   /** true の間 startWithConfig を失敗させる（開始失敗→リトライ検証用） */
   failStart: false,
+  /** このリストに含まれるソース種別の startWithConfig のみ失敗させる */
+  failTypes: [] as string[],
   instances: [] as Array<{
     onChunkReady: (event: ChunkReadyEvent) => Promise<void>
     onError: (error: Error) => void
@@ -47,8 +49,8 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
     setTranscriptionConfig = vi.fn()
     setChunkSizeThreshold = vi.fn()
     setOutputFormat = vi.fn()
-    startWithConfig = vi.fn().mockImplementation(() =>
-      serviceState.failStart
+    startWithConfig = vi.fn().mockImplementation((config: { type: string }) =>
+      serviceState.failStart || serviceState.failTypes.includes(config.type)
         ? Promise.reject(new Error('start failed'))
         : Promise.resolve(undefined)
     )
@@ -152,6 +154,7 @@ describe('RecordingContext', () => {
   beforeEach(() => {
     serviceState.instances = []
     serviceState.failStart = false
+    serviceState.failTypes = []
     vi.clearAllMocks()
     sessionStore.createSession.mockResolvedValue({ id: '20261115_134200_x4f2' })
     sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.wav' })
@@ -208,6 +211,9 @@ describe('RecordingContext', () => {
     await act(async () => {
       const first = probe.ctx!.startRecording(makeConfig())
       const second = probe.ctx!.startRecording(makeConfig())
+      // 開始処理はサービス起動 → セッション作成の順なので、
+      // createSession が呼ばれるまでマイクロタスクを回す
+      await new Promise((r) => setTimeout(r, 0))
       resolveCreate!({ id: '20261115_134200_x4f2' })
       await Promise.all([first, second])
     })
@@ -223,7 +229,7 @@ describe('RecordingContext', () => {
 
     await act(async () => {
       await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow(
-        'すべての録音ソースの開始に失敗しました'
+        '[microphone] 録音開始失敗'
       )
     })
 
@@ -235,6 +241,53 @@ describe('RecordingContext', () => {
 
     expect(probe.ctx!.isRecording).toBe(true)
     expect(serviceState.instances).toHaveLength(2)
+  })
+
+  it('separate で片方の開始に失敗: 開始済みサービスも停止・セッション未作成・startError 設定', async () => {
+    // desktop だけ失敗させる（「両方」指定時の片肺録音禁止の検証）
+    serviceState.failTypes = ['desktop']
+    await renderProvider()
+
+    await act(async () => {
+      await expect(
+        probe.ctx!.startRecording(
+          makeConfig({
+            recordingSettings: { ...makeConfig().recordingSettings, source: 'separate' }
+          })
+        )
+      ).rejects.toThrow('[desktop] 録音開始失敗')
+    })
+
+    // 開始済みの microphone サービスも停止される
+    expect(serviceState.instances).toHaveLength(2)
+    expect(serviceState.instances[0].stop).toHaveBeenCalled()
+    expect(serviceState.instances[1].stop).toHaveBeenCalled()
+    // ゴミセッションが残らないようセッションは未作成
+    expect(sessionStore.createSession).not.toHaveBeenCalled()
+    expect(probe.ctx!.isRecording).toBe(false)
+    // 失敗はバナー表示用に保持される
+    expect(probe.ctx!.startError).toContain('[desktop]')
+
+    // 次回開始でクリアされる
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(probe.ctx!.startError).toBeNull()
+    expect(probe.ctx!.isRecording).toBe(true)
+  })
+
+  it('clearStartError で startError を消せる', async () => {
+    serviceState.failStart = true
+    await renderProvider()
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow()
+    })
+    expect(probe.ctx!.startError).not.toBeNull()
+
+    act(() => {
+      probe.ctx!.clearStartError()
+    })
+    expect(probe.ctx!.startError).toBeNull()
   })
 
   it('チャンク到着でセッションに保存され、一覧に追加される', async () => {

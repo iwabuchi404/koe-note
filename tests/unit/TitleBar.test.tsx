@@ -58,6 +58,7 @@ const makeConfig = (): AdvancedRecordingConfig => ({
 describe('TitleBar（S10: 音源メニュー）', () => {
   beforeEach(() => {
     window.electronAPI = createMockElectronAPI()
+    window.localStorage.clear()
     resetMockAudioWorklet()
     probe.ctx = null
     // tests/setup.ts が用意する enumerateDevices モックを今回のデバイスに差し替える
@@ -140,5 +141,37 @@ describe('TitleBar（S10: 音源メニュー）', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('new-conversation')).toBeNull()
     })
+  })
+
+  it('ST-1: 開始ボタンに現在の音源ラベルが表示される', async () => {
+    await renderBar()
+    expect(screen.getByTestId('new-conversation').textContent).toBe('● 新しい会話 · マイク')
+
+    // 「両方」を選ぶとラベルが変わり localStorage に残る
+    await openMenu()
+    await act(async () => {
+      fireEvent.click(screen.getByText('両方'))
+    })
+    expect(screen.getByTestId('new-conversation').textContent).toBe('● 新しい会話 · 両方')
+    expect(window.localStorage.getItem('koeNote_sourceChoice')).toBe('both')
+  })
+
+  it('ST-1: 保存済みの音源・マイク選択が起動時に復元される', async () => {
+    window.localStorage.setItem('koeNote_sourceChoice', 'desktop')
+    window.localStorage.setItem('koeNote_micDeviceId', 'mic-b')
+    await renderBar()
+
+    expect(screen.getByTestId('new-conversation').textContent).toBe('● 新しい会話 · PC 音声')
+    await openMenu()
+    expect(
+      (screen.getByText('マイクB').closest('button') as HTMLElement).getAttribute('aria-checked')
+    ).toBe('true')
+    expect(defaultItem().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('ST-1: 不正な保存値はマイクにフォールバックする', async () => {
+    window.localStorage.setItem('koeNote_sourceChoice', 'invalid')
+    await renderBar()
+    expect(screen.getByTestId('new-conversation').textContent).toBe('● 新しい会話 · マイク')
   })
 })

@@ -54,7 +54,13 @@ export const useStartConversation = (): (() => Promise<void>) => {
   const { sourceChoice, micDeviceId } = useWorkspace()
 
   return useCallback(
-    () => startRecording(buildStartConfig(settings, sourceChoice, micDeviceId)),
+    async () => {
+      try {
+        await startRecording(buildStartConfig(settings, sourceChoice, micDeviceId))
+      } catch {
+        // 失敗メッセージは RecordingContext.startError に格納済み（バナー表示）
+      }
+    },
     [settings, startRecording, sourceChoice, micDeviceId]
   )
 }

@@ -1,5 +1,5 @@
 import React from 'react'
-import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
+import { useWorkspace, SOURCE_LABELS } from '@renderer/features/workspace/WorkspaceContext'
 import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useActiveConversation } from './ActiveConversationContext'
@@ -12,9 +12,9 @@ import LiveConversationView from './LiveConversationView'
  * コピー結果のトーストはここで中央上部に出す。
  */
 const ConversationPane: React.FC = () => {
-  const { selection } = useWorkspace()
+  const { selection, sourceChoice } = useWorkspace()
   const startConversation = useStartConversation()
-  const { isRecording, isStarting } = useRecordingContext()
+  const { isRecording, isStarting, startError, clearStartError } = useRecordingContext()
   const { data, error, updateSessionMeta, toast } = useActiveConversation()
 
   let content: React.ReactNode
@@ -34,7 +34,7 @@ const ConversationPane: React.FC = () => {
     content = (
       <div className="main-empty">
         <button className="newbtn" data-testid="new-conversation-empty" onClick={() => { void startConversation() }}>
-          ● 新しい会話
+          {`● 新しい会話 · ${SOURCE_LABELS[sourceChoice]}`}
         </button>
       </div>
     )
@@ -58,6 +58,14 @@ const ConversationPane: React.FC = () => {
 
   return (
     <>
+      {!isRecording && startError && (
+        <div className="start-error" data-testid="start-error" role="alert">
+          <span>{startError}</span>
+          <button className="start-error__close" onClick={clearStartError} aria-label="閉じる">
+            ✕
+          </button>
+        </div>
+      )}
       {content}
       {toast && (
         <div className="toast" data-testid="toast">

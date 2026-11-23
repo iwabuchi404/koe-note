@@ -241,7 +241,7 @@ UI リニューアル（`doc/ui-renewal-plan.md` S-1〜S11）により、「AI �
 
 | # | 内容 | 完了条件 | 進捗 |
 |---|---|---|---|
-| ST-1 | 録音開始の事故防止（音源記憶・ボタン表示・片肺防止・開始エラー表示） | ユニットテスト追加・通過、ビルド通過 | 未着手 |
+| ST-1 | 録音開始の事故防止（音源記憶・ボタン表示・片肺防止・開始エラー表示） | ユニットテスト追加・通過、ビルド通過 | 完了（541 pass） |
 | ST-2 | 録音終了時の末尾チャンク自動補完＋ジョブ完了自動リロード | ユニットテスト追加・通過、ビルド通過 | 未着手 |
 | ST-3 | 2トラック同期再生・行クリック即再生・印行再生・現在行ハイライト・倍速・ショートカット | ユニットテスト追加・通過、ビルド通過 | 未着手 |
 | ST-4 | ライブ中のスマート自動スクロール・会話中タイトル/複数行メモ・「案を出す」時間窓化 | ユニットテスト追加・通過、ビルド通過 | 未着手 |
@@ -267,3 +267,4 @@ UI リニューアル（`doc/ui-renewal-plan.md` S-1〜S11）により、「AI �
 ## 6. 作業ログ
 
 - 2026-11-23 計画作成（短期 ST-1〜ST-6 の詳細仕様・中期/長期ロードマップを策定）
+- 2026-11-23 ST-1 完了: `sourceChoice`/`micDeviceId` を localStorage 永続化（`koeNote_sourceChoice`/`koeNote_micDeviceId`、不正値はマイクへフォールバック）。`SOURCE_LABELS` を WorkspaceContext に切り出し、開始ボタン2箇所を「● 新しい会話 · {音源}」に。`startRecording` を全パイプラインの `startWithConfig` 先行・1件失敗で全停止＋例外に厳格化し、セッション作成を全成功後へ移動（ゴミセッション防止）。`startError`/`clearStartError` を追加し `ConversationPane` に `data-testid="start-error"` バナー表示、`useStartConversation` は rejection を握り潰さず catch。テスト: RecordingContext +3・TitleBar +3・ConversationPane +2（`npm run test:unit` 541 pass / build OK）
