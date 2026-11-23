@@ -13,6 +13,8 @@ const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
 interface SettingsModalProps {
   isOpen: boolean
   onClose: () => void
+  /** 開いたときに表示するタブ（StatusBar からモデル管理を直接開く用途） */
+  initialTab?: 'general' | 'models'
 }
 
 // 型安全な設定インターフェース（後方互換性のため既存インターフェースを保持しつつ、型を強化）
@@ -61,7 +63,7 @@ interface SettingsError {
  * 統合設定モーダルコンポーネント
  * アプリケーション全体の設定を集約管理
  */
-const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialTab }) => {
   // モーダル内のモデル選択状態（AppContext からローカルへ降格）
   const [currentModel, setCurrentModel] = useState<string>('small')
   const { 
@@ -94,7 +96,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false)
   
   // タブ管理
-  const [activeTab, setActiveTab] = useState<'general' | 'models'>('general')
+  const [activeTab, setActiveTab] = useState<'general' | 'models'>(initialTab ?? 'general')
   
   // ダウンロード状態監視
   const [hasActiveDownloads, setHasActiveDownloads] = useState(false)
@@ -181,8 +183,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
       })
       setLocalFileSettings(settings.file)
       setLocalDetailedSettings(settings.detailed)
+      setActiveTab(initialTab ?? 'general')
     }
-  }, [isOpen, settings, currentModel])
+  }, [isOpen, settings, currentModel, initialTab])
 
   // 型安全な設定バリデーション
   const validateSettings = (): SettingsError[] => {

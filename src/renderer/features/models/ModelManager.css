@@ -62,7 +62,7 @@
 }
 
 .tab-button.active:hover {
-  background: var(--color-accent-hover, #1177bb);
+  background: #15655a;
 }
 
 .error-banner {

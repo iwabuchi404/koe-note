@@ -71,6 +71,7 @@ const LiveConversationView: React.FC = () => {
 
   const elapsed = (now - recordingData.startTime.getTime()) / 1000
   const level = Math.min(1, Math.max(0, recordingData.audioLevel))
+  const lastError = recordingData.errors[recordingData.errors.length - 1]
 
   return (
     <>
@@ -91,6 +92,11 @@ const LiveConversationView: React.FC = () => {
           </div>
         </div>
       </div>
+      {lastError && (
+        <div className="liveerr" data-testid="recording-error" title={lastError.message}>
+          {lastError.message}
+        </div>
+      )}
       <div className="track">
         <div className="pos" style={{ width: '100%' }} />
       </div>

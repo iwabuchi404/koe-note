@@ -138,8 +138,8 @@
 }
 
 .btn-primary:hover {
-  background-color: var(--color-accent-hover, #1177bb);
-  border-color: var(--color-accent-hover, #1177bb);
+  background-color: #15655a;
+  border-color: #15655a;
 }
 
 .btn-secondary {
@@ -160,8 +160,8 @@
 }
 
 .btn-danger:hover {
-  background-color: #e51400;
-  border-color: #e51400;
+  background-color: #a93a33;
+  border-color: #a93a33;
 }
 
 .installed-status {

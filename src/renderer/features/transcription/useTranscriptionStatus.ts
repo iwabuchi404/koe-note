@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from 'react'
+import type { TranscriptionJob } from '@shared/transcriptionJob'
+
+/** 文字起こしの健全性（StatusBar 左端の状態表示用） */
+export type TranscriptionHealth =
+  | 'checking'
+  | 'ok'
+  | 'server-stopped'
+  | 'model-missing'
+
+export interface QueueProgress {
+  /** 処理中のジョブが全体の何番目か（1始まり） */
+  current: number
+  /** このバッチのジョブ総数 */
+  total: number
+}
+
+export interface TranscriptionStatus {
+  health: TranscriptionHealth
+  /** 実行待ちを含むアクティブな後処理ジョブがあるときだけ値を持つ */
+  queue: QueueProgress | null
+  /** 直近で失敗した後処理ジョブのエラー短文 */
+  jobError: string | null
+}
+
+const ACTIVE: ReadonlySet<TranscriptionJob['status']> = new Set(['queued', 'running'])
+
+/**
+ * StatusBar の左側表示に必要な状態を集約する。
+ * サーバー状態（faster-whisper ライブエンジン）・選択モデルの導入有無・
+ * 後処理キューを1箇所で監視する。
+ */
+export const useTranscriptionStatus = (selectedModel: string): TranscriptionStatus => {
+  const [serverRunning, setServerRunning] = useState<boolean | null>(null)
+  const [installedModels, setInstalledModels] = useState<string[] | null>(null)
+  const [jobs, setJobs] = useState<TranscriptionJob[]>([])
+  const batchTotalRef = useRef(0)
+
+  useEffect(() => {
+    let disposed = false
+
+    void window.electronAPI.speechGetServerStatus?.().then((s) => {
+      if (!disposed) setServerRunning(Boolean(s?.isRunning))
+    }).catch(() => {
+      if (!disposed) setServerRunning(false)
+    })
+    void window.electronAPI.getInstalledModels().then((ids) => {
+      if (!disposed) setInstalledModels(ids)
+    }).catch(() => {
+      if (!disposed) setInstalledModels([])
+    })
+    void window.electronAPI.transcriptionListJobs().then((list) => {
+      if (!disposed) setJobs(list)
+    }).catch(() => undefined)
+
+    const unsubServer = window.electronAPI.onSpeechServerStatus((ev) => {
+      setServerRunning(ev.status === 'running')
+    })
+    const unsubJob = window.electronAPI.onTranscriptionJobUpdate((updated) => {
+      setJobs((prev) => {
+        const idx = prev.findIndex((j) => j.id === updated.id)
+        if (idx < 0) return [...prev, updated]
+        const next = prev.slice()
+        next[idx] = updated
+        return next
+      })
+    })
+    return () => {
+      disposed = true
+      unsubServer()
+      unsubJob()
+    }
+  }, [])
+
+  const active = jobs.filter((j) => ACTIVE.has(j.status))
+  let queue: QueueProgress | null = null
+  if (active.length > 0) {
+    batchTotalRef.current = Math.max(batchTotalRef.current, active.length)
+    const running = active.some((j) => j.status === 'running')
+    queue = {
+      // まだ running が無い（全部 queued）場合でも表示は 1 始まりにする
+      current: Math.max(1, batchTotalRef.current - active.length + (running ? 1 : 0)),
+      total: batchTotalRef.current
+    }
+  } else {
+    batchTotalRef.current = 0
+  }
+
+  const jobError = [...jobs].reverse().find((j) => j.status === 'failed')?.error ?? null
+
+  let health: TranscriptionHealth = 'checking'
+  if (serverRunning !== null && installedModels !== null) {
+    if (!installedModels.includes(selectedModel)) {
+      health = 'model-missing'
+    } else if (!serverRunning) {
+      health = 'server-stopped'
+    } else {
+      health = 'ok'
+    }
+  }
+
+  return { health, queue, jobError }
+}

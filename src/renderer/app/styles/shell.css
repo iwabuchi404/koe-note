@@ -461,7 +461,40 @@
   color: var(--text-secondary);
 }
 .statusbar .dot { color: var(--success); }
-.statusbar__error { color: var(--recording); }
+.statusbar__status {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+.statusbar__status[data-health="server-stopped"],
+.statusbar__status[data-health="model-missing"] {
+  cursor: pointer;
+}
+.statusbar__status[data-health="server-stopped"] .dot,
+.statusbar__status[data-health="model-missing"] .dot {
+  color: var(--recording);
+}
+.statusbar__status[data-health="server-stopped"]:hover,
+.statusbar__status[data-health="model-missing"]:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.statusbar__error {
+  color: var(--recording);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.liveerr {
+  padding: 4px var(--spacing-lg);
+  font-size: 11px;
+  color: var(--recording);
+  border-bottom: 1px solid var(--color-border);
+}
 .statusbar__settings {
   border: 0;
   background: transparent;

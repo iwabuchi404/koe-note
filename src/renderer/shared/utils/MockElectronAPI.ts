@@ -344,7 +344,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
 
   // モデル管理
   getModelsPath: async () => '/mock/models',
-  getInstalledModels: async () => [],
+  getInstalledModels: async () => ['small', 'kotoba-whisper-v2.0-faster'],
   downloadWhisperModel: async () => {
     console.log('Mock downloadWhisperModel')
   },

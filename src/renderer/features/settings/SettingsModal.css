@@ -116,8 +116,8 @@
 }
 
 .settings-tab.active {
-  color: var(--color-primary);
-  border-bottom-color: var(--color-primary);
+  color: var(--accent);
+  border-bottom-color: var(--accent);
   background: var(--color-bg-primary);
 }
 
@@ -182,7 +182,7 @@
 .settings-item input[type="text"]:focus {
   outline: none;
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.2);
+  box-shadow: 0 0 0 2px rgba(29, 128, 112, 0.18);
 }
 
 .folder-input {

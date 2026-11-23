@@ -315,7 +315,7 @@ html, body {
 
 .btn:focus {
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.3);
+  box-shadow: 0 0 0 2px rgba(29, 128, 112, 0.25);
 }
 
 .btn:active {
@@ -329,8 +329,8 @@ html, body {
 }
 
 .btn--primary:hover {
-  background-color: #005a9e;
-  border-color: #005a9e;
+  background-color: #15655a;
+  border-color: #15655a;
 }
 
 .btn--success {
