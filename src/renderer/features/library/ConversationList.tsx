@@ -36,7 +36,12 @@ const ConversationList: React.FC = () => {
     select(
       item.kind === 'session'
         ? { kind: 'session', sessionId: item.key }
-        : { kind: 'legacy', filename: item.key }
+        : {
+            kind: 'legacy',
+            filename: item.key,
+            filePath: item.filePath ?? item.key,
+            transcriptionPath: item.transcriptionPath ?? ''
+          }
     )
   }
 

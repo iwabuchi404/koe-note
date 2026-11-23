@@ -6,6 +6,7 @@
  */
 import type { ElectronAPI } from '@shared/types';
 import type { Session } from '@shared/session';
+import type { TranscriptResult } from '@shared/transcript';
 
 // モックファイルデータ
 const mockFiles = [
@@ -72,9 +73,43 @@ const mockSessions: Session[] = [
           encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
           chunks: []
         }
+      },
+      {
+        id: 'desktop',
+        kind: 'desktop',
+        enabled: true,
+        audio: {
+          dir: 'audio/desktop',
+          format: 'mp3',
+          encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
+          chunks: []
+        }
       }
     ],
-    transcripts: [],
+    transcripts: [
+      {
+        id: 'tr-mock-mic',
+        file: 'transcripts/tr-mock-mic.json',
+        mode: 'live',
+        engine: 'faster-whisper',
+        model: 'small',
+        sourceId: 'microphone',
+        language: 'ja',
+        status: 'completed',
+        createdAt: todayIso(14, 0)
+      },
+      {
+        id: 'tr-mock-pc',
+        file: 'transcripts/tr-mock-pc.json',
+        mode: 'live',
+        engine: 'faster-whisper',
+        model: 'small',
+        sourceId: 'desktop',
+        language: 'ja',
+        status: 'completed',
+        createdAt: todayIso(14, 0)
+      }
+    ],
     meta: { title: '定例ミーティング' }
   },
   {
@@ -99,6 +134,49 @@ const mockSessions: Session[] = [
     transcripts: []
   }
 ]
+
+const seg = (id: string, start: number, end: number, text: string) => ({ id, start, end, text })
+
+const mockTranscripts: Record<string, TranscriptResult> = {
+  'tr-mock-mic': {
+    version: 1,
+    id: 'tr-mock-mic',
+    sessionId: 'mock',
+    mode: 'live',
+    engine: 'faster-whisper',
+    model: 'small',
+    sourceId: 'microphone',
+    language: 'ja',
+    status: 'completed',
+    createdAt: todayIso(14, 0),
+    edited: false,
+    segments: [
+      seg('s1', 0, 4, '定例始めます。今日は次期リリースの優先度を決めたいと思います。'),
+      seg('s2', 14, 22, '前回からの持ち越しはUI刷新と書き出し対応の2件です。'),
+      seg('s3', 95, 105, '設定が分散しているという指摘は前々からありますね。'),
+      seg('s4', 300, 312, 'UI刷新を先にやりましょう。書き出しは並行でも進められます。')
+    ]
+  },
+  'tr-mock-pc': {
+    version: 1,
+    id: 'tr-mock-pc',
+    sessionId: 'mock',
+    mode: 'live',
+    engine: 'faster-whisper',
+    model: 'small',
+    sourceId: 'desktop',
+    language: 'ja',
+    status: 'completed',
+    createdAt: todayIso(14, 0),
+    edited: false,
+    segments: [
+      seg('s1', 5, 13, 'お願いします。まず先週のヒアリング結果から共有します。'),
+      seg('s2', 24, 40, '「設定がどこにあるか分からない」「書き出しまでの手順が多い」という声が多かったです。'),
+      seg('s3', 106, 120, 'あと、録音と文字起こしが別の画面に分かれているのも分かりにくいと。'),
+      seg('s4', 313, 330, '了解です。刷新の方は私が来週見積もりを出します。')
+    ]
+  }
+}
 
 const mockSettings = {
   saveFolder: '/mock/recordings',
@@ -314,16 +392,25 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   },
   sessionUpdate: async (sessionId, patch) => {
     console.log('Mock sessionUpdate:', sessionId, patch)
+    // meta のみ擬似マージ（dev プレビューで印・メモが残るようにする）
+    const session = mockSessions.find((s) => s.id === sessionId)
+    if (session && patch.meta) {
+      session.meta = { ...session.meta, ...patch.meta }
+    }
   },
   sessionSaveTranscript: async (sessionId, transcript) => {
     console.log('Mock sessionSaveTranscript:', sessionId, transcript.id)
   },
   sessionList: async () => mockSessions,
   sessionLoad: async (sessionId) => {
-    throw new Error(`セッションが見つかりません: ${sessionId}`)
+    const session = mockSessions.find((s) => s.id === sessionId)
+    if (!session) throw new Error(`セッションが見つかりません: ${sessionId}`)
+    return session
   },
   sessionLoadTranscript: async (sessionId, transcriptId) => {
-    throw new Error(`transcript が見つかりません: ${sessionId}/${transcriptId}`)
+    const t = mockTranscripts[transcriptId]
+    if (!t) throw new Error(`transcript が見つかりません: ${sessionId}/${transcriptId}`)
+    return t
   },
   sessionExportAudio: async (sessionId, sourceId, destPath) => {
     console.log('Mock sessionExportAudio:', sessionId, sourceId, destPath)

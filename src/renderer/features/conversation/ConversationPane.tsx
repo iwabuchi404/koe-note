@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
+import { useConversationData } from './useConversationData'
+import PostConversationView from './PostConversationView'
 
 const formatElapsed = (seconds: number): string => {
   const s = Math.max(0, Math.floor(seconds))
@@ -22,6 +24,7 @@ const ConversationPane: React.FC = () => {
   const { selection } = useWorkspace()
   const startConversation = useStartConversation()
   const { isRecording, recordingData, stopRecording } = useRecordingContext()
+  const { data, error, updateSessionMeta } = useConversationData(selection)
   const [now, setNow] = useState(() => Date.now())
 
   // 会話中の経過時間表示
@@ -65,17 +68,20 @@ const ConversationPane: React.FC = () => {
     )
   }
 
-  // 会話後（S4 で実装）
-  return (
-    <>
-      <div className="mhead">
-        <div className="trow">
-          <span className="title">会話</span>
-        </div>
+  // 会話後: 選択中の会話を読み込んで表示
+  if (error) {
+    return (
+      <div className="main-empty">
+        <span className="meta" data-testid="conversation-error">
+          {error}
+        </span>
       </div>
-      <div className="body" />
-    </>
-  )
+    )
+  }
+  if (!data) {
+    return <div className="main-empty" />
+  }
+  return <PostConversationView data={data} updateSessionMeta={updateSessionMeta} />
 }
 
 export default ConversationPane

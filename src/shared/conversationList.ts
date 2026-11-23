@@ -27,6 +27,10 @@ export interface ConversationListItem {
   durationSeconds: number | null
   /** 状態表示。null = 通常 */
   status: ConversationStatus | null
+  /** 旧形式のみ: 音声ファイルの相対パス（再生用） */
+  filePath?: string
+  /** 旧形式のみ: 文字起こしファイルの相対パス（本文読込用） */
+  transcriptionPath?: string
 }
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
@@ -83,7 +87,9 @@ export function listItemFromLegacyFile(file: AudioFile): ConversationListItem | 
     fileName: file.filename,
     startedAt: Number.isNaN(created.getTime()) ? 0 : created.getTime(),
     durationSeconds: file.duration && file.duration > 0 ? file.duration : null,
-    status: null
+    status: null,
+    filePath: file.filepath,
+    transcriptionPath: file.transcriptionPath
   }
 }
 

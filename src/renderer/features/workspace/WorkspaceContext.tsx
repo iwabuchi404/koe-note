@@ -5,7 +5,7 @@ import React, { createContext, useCallback, useContext, useState, ReactNode } fr
  */
 export type ConversationSelection =
   | { kind: 'session'; sessionId: string }
-  | { kind: 'legacy'; filename: string }
+  | { kind: 'legacy'; filename: string; filePath: string; transcriptionPath: string }
 
 /** 「新しい会話」▾ の音源選択（両方 = separate 録音） */
 export type SourceChoice = 'microphone' | 'desktop' | 'both'

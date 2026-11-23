@@ -270,6 +270,20 @@
 .who .tm { color: var(--text-faint); font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
 .ln { font-size: 15px; line-height: 1.85; margin: 0; max-width: 66ch; }
 .ln mark { color: inherit; border-radius: 3px; padding: 2px 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ln mark.mki { background: var(--mark-important-bg); }
+.ln mark.mkd { background: var(--mark-decision-bg); }
+.title-edit {
+  font: inherit;
+  font-size: 18px;
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+  border: 0;
+  background: var(--surface-hover);
+  border-radius: var(--radius-sm);
+  padding: 0 6px;
+  margin-left: -6px;
+  min-width: 16ch;
+}
 .ln.new::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .ln.new::after { animation: none } }
