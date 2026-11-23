@@ -54,7 +54,8 @@ export const useTranscriptionStatus = (selectedModel: string): TranscriptionStat
     }).catch(() => undefined)
 
     const unsubServer = window.electronAPI.onSpeechServerStatus((ev) => {
-      setServerRunning(ev.status === 'running')
+      // external は既存の外部サーバーに接続した状態（利用可能）
+      setServerRunning(ev.status === 'running' || ev.status === 'external')
     })
     const unsubJob = window.electronAPI.onTranscriptionJobUpdate((updated) => {
       setJobs((prev) => {

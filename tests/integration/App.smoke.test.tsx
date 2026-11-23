@@ -33,7 +33,7 @@ describe('App スモークテスト', () => {
     expect(within(container).getByTestId('conversation-list')).toBeInTheDocument()
     expect(within(container).getByTestId('statusbar')).toBeInTheDocument()
     // 空状態の中央は「新しい会話」ボタンのみ
-    expect(within(container).getAllByTestId('new-conversation').length).toBeGreaterThan(0)
+    expect(within(container).getAllByTestId('new-conversation-empty').length).toBeGreaterThan(0)
     expect(within(container).queryByText(/エラーが発生/)).not.toBeInTheDocument()
   })
 

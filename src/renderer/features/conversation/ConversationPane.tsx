@@ -23,7 +23,7 @@ const ConversationPane: React.FC = () => {
   if (!selection && !isRecording) {
     content = (
       <div className="main-empty">
-        <button className="newbtn" data-testid="new-conversation" onClick={() => { void startConversation() }}>
+        <button className="newbtn" data-testid="new-conversation-empty" onClick={() => { void startConversation() }}>
           ● 新しい会話
         </button>
       </div>

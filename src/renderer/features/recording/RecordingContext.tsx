@@ -14,7 +14,7 @@ import { RecordingSession } from './usecases/RecordingSession'
 import { IpcSessionStore } from './services/IpcSessionStore'
 import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration, mergeWavParts } from '@shared/audioFormat'
 import type { SessionSourceKind } from '@shared/session'
-import { AdvancedRecordingTabData } from '@renderer/features/tabs/TabTypes'
+import { RecordingState } from './types'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
@@ -45,7 +45,7 @@ export interface AdvancedRecordingConfig {
 
 interface RecordingContextType {
   // 状態
-  recordingData: AdvancedRecordingTabData
+  recordingData: RecordingState
   isRecording: boolean
   /** 現在録音中のファイル情報（ライブラリの「録音中」表示用） */
   recordingFile: AudioFile | null
@@ -56,7 +56,7 @@ interface RecordingContextType {
   updateConfig: (newConfig: Partial<AdvancedRecordingConfig>) => void
   
   // ヘルパー
-  getChunkById: (id: number) => AdvancedRecordingTabData['chunks'][0] | undefined
+  getChunkById: (id: number) => RecordingState['chunks'][0] | undefined
   getTotalDuration: () => number
   getTotalDataSize: () => number
   getChunksCount: () => number
@@ -93,7 +93,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   })
 
   // 録音データ状態（グローバル）
-  const [recordingData, setRecordingData] = useState<AdvancedRecordingTabData>({
+  const [recordingData, setRecordingData] = useState<RecordingState>({
     startTime: new Date(),
     duration: 0,
     audioLevel: 0,

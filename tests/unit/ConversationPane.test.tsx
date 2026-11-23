@@ -261,7 +261,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     await renderPane()
 
     // 空状態
-    expect(screen.getByTestId('new-conversation')).toBeTruthy()
+    expect(screen.getByTestId('new-conversation-empty')).toBeTruthy()
 
     // 録音開始 → 会話中ビュー
     await act(async () => {

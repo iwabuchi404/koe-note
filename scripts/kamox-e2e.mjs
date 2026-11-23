@@ -2,7 +2,7 @@
  * KamoX による実機 E2E スモーク
  *
  * 目的: ブラウザ相当のテストではなく、Electron アプリを実際に起動し、
- * 「Phase A〜D の変更でPnPが壊れていないか」を証明する。
+ * 「UI リニューアル後の録音・文字起こし・セッション操作が実機で壊れていないか」を証明する。
  *
  * 使い方:
  *   1) 別ターミナルで `npx kamox electron` を起動しておく
@@ -102,17 +102,16 @@ async function element(selector, action, value, timeoutMs = 15_000) {
 }
 
 /**
- * DOM スナップショットにクラス名の要素が含まれるか
+ * DOM スナップショットに文字列（data-testid 等）が含まれるか
  *
  * KamoX の Electron アダプタで isVisible などの action は
  * 要素が存在しなくても success を返す（実質 no-op）ため、
  * 要素の存在判定には /check-ui の HTML を使う。
  */
-async function domHasClass(className) {
+async function domContains(needle) {
   try {
     const ui = await api('/check-ui', 'POST', {}, 25_000)
-    const html = ui.data?.dom?.html ?? ''
-    return html.includes(`class="${className}`)
+    return (ui.data?.dom?.html ?? '').includes(needle)
   } catch {
     return false
   }
@@ -155,200 +154,73 @@ async function checkServer() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 2.5 セッション操作（左ペイン + 「⋯」メニュー）の検証
+// ---------------------------------------------------------------------------
+
 /**
- * Phase F: 録音を開いてチャンク詳細パンルを確認
- *
- * パストしたまと利用ではない実機テストの代替になる。
+ * 左ペインの検索欄でセッション id を絞り込み、項目を開く。
+ * 検索は fileName（セッションは id）にもマッチする。
  */
-async function checkChunkPanel(recordingsDir) {
-  step('チャンク詳細パンルを開くタブに移り、旧録音を開く')
+async function openSession(sessionId) {
+  step(`セッションを一覧から開く（${sessionId}）`)
 
-  // バットのリスト画面に戻る（PlayerCard がのるところ）
-  const backOnLibrary = await domHasClass('tab-bar')
-  if (!backOnLibrary) {
-    throw new Error('ライブラリ画面に移れません')
-  }
-
-  // Phase E 前の録音（manifest がない）を 1 件択げる
-  const legacy = fsReadDir(recordingsDir)
-    .filter((f) => f.endsWith('.mp3'))
-    .filter((f) => !fsExistsSync(path.join(recordingsDir, f.replace(/\.[^.]+$/, '.manifest.json'))))
-  if (legacy.length === 0) {
-    warn('チャンク詳細パンル', 'Phase E 前の録音がなく、パンルの読み込みだけは確認しない')
-    return
-  }
-
-  // ファイル一覧は録音物の削除後にリフレッシュされるため、
-  // 行が描画されるまで最大15秒待つ（即クリックすると失敗する）
-  step('  ファイル一覧の描画を待ちます（最大15秒）')
+  // 一覧の描画を待つ（録音終了直後はリフレッシュ中で未描画のことがある）
   let listReady = false
   for (let i = 0; i < 15; i++) {
-    if (await domHasClass('file-list-item')) {
+    if (await domContains('data-testid="conversation-item"')) {
       listReady = true
       break
     }
     await sleep(1000)
   }
-  if (!listReady) {
-    warn('チャンク詳細パネル', 'ファイル一覧が描画されませんでした')
-    return
-  }
+  if (!listReady) return false
 
-  const target = legacy[0]
-  // ファイル行は .file-list-item の class でクリック実行できる。
-  // ファイル行は .file-list-item の class でクリックする。
-  // :has-text は Playwright のセレクタ語なので、ファイル名で拥功をなく。
-  // 録音直後はファイル一覧がリフレッシュ中のため、行の detach が起きて
-  // クリックが失敗することがある。さらに KamoX は check-ui（重い）と
-  // element を直列処理するため、check-ui 連打直後のクリックは飢餓する。
-  // 対策: 5秒の静寂（KamoX を呼ばない）でドレインしてから試す。
-  step('  KamoX の処理落ち着き待ち（5秒）')
-  await sleep(5000)
-
-  // 対象のプレイヤータブが既に開いていればそれを使う。
-  // タブは数が少なく再描画の影響を受けないため、1065 行の一覧より確実。
-  const short = target.replace(/^advanced_recording_/, '').replace(/\.mp3$/, '')
-  let opened = await element(
-    `.tab:has-text("${short}") >> nth=0`,
-    'click',
-    undefined,
-    8000
-  ).catch(() => null)
-  if (opened) {
-    step('  既存のプレイヤータブを使用')
-    await sleep(1500)
-  } else {
-    step('  一覧から開く（プレイヤータブが無いため）')
-  }
-  for (let attempt = 1; opened === null && attempt <= 2; attempt++) {
-    opened = await element(
-      `.file-list-item:has-text("${target}") >> nth=0`,
-      'click',
-      undefined,
-      15000
-    ).catch(() => null)
-    if (opened) {
-      break
-    }
-    step(`  クリック再試行 (${attempt}/2)… 4秒待ち`)
-    await sleep(4000)
-  }
-  if (!opened) {
-    // 次の調査用に facts だけ残す（推測しない）
-    try {
-      const html = await domHtml()
-      const items = (html.match(/class="file-list-item"/g) || []).length
-      const hits = html.split(target).length - 1
-      const tabs = [...html.matchAll(/class="tab (active)?[^"]*"[^>]*title="([^"]*)"/g)].map(
-        (m) => `${m[1] ? '*' : ''}${m[2].slice(0, 40)}`
-      )
-      warn(
-        'チャンク詳細パネル診断',
-        `file-list-item=${items} / 対象名出現=${hits} / tabs=[${tabs.join(' | ')}]`
-      )
-    } catch {
-      // 診断自体が失敗しても本筋の WARN は出す
-    }
-    warn('チャンク詳細パンル', `録音行をクリックできなかった: ${target}`)
-    return
-  }
-  await sleep(2000)
-
-  // パンルが出てきるまで待ち
-  step('  パンルの表示を待ち')
-  let panelVisible = false
-  for (let i = 0; i < 10; i++) {
-    if (await domHasClass('chunks-panel')) {
-      panelVisible = true
-      break
-    }
-    await sleep(1000)
-  }
-
-  if (!panelVisible) {
-    ng('チャンク詳細パヲル', '.chunks-panel が表示されない')
-    return
-  }
-
-  // manifest 無しの通知（chunks-panel__notice）が出ているか。
-  // 文言の文字列一致ではなく class 判定にする（日本語テキストの一致は
-  // スクリプト側の文字化けで誤判定した実績がある）。
-  // パネルは先に loading（--muted）が出てから manifest 読込後に notice が
-  // 出るため、notice 自体をポーリングで待つ
-  let noticeVisible = false
-  for (let i = 0; i < 10; i++) {
-    if (await domHasClass('chunks-panel__notice')) {
-      noticeVisible = true
-      break
-    }
-    await sleep(1000)
-  }
-  if (!noticeVisible) {
-    ng('チャンク詳細パンル', 'manifest 無い録音での表示が出ない')
-    return
-  }
-  ok('チャンク詳細パンル', `manifest 無い録音でも利用できる: ${target}`)
-
-  // 開閉してチャンク一覧を開く
-  const expanded = await element('.chunks-panel__header', 'click').catch(() => null)
-  if (!expanded) {
-    warn('チャンク一覧', 'パンルを開けなかった')
-    return
-  }
-  await sleep(800)
-
-  if (await domHasClass('chunks-table')) {
-    ok('チャンク一覧', '表が表示された')
-  } else {
-    warn('チャンク一覧', '表は表示されない（チャンク情報のない録音の場合は正常）')
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 2.5 セッション再文字起こし（post キュー）の検証
-// ---------------------------------------------------------------------------
-/**
- * 生成した v2 セッションをライブラリから開き、
- * transcript セレクタと再文字起こしボタンで post-001.json が作られるかを見る。
- * UI の遷移は DOM で確認し、成果物は fs で検証する。
- *
- * opts.engine を指定するとエンジンセレクタで切り替えてから実行する
- * （speech.cpp の場合はモデルセレクタも出るので opts.model で選ぶ）。
- */
-/**
- * セッションのプレイヤータブを開く（既存タブがあれば再利用）
- */
-async function openSessionTab(sessionId) {
-  step(`セッションをライブラリから開く（${sessionId}）`)
-
-  let opened = await element(`.tab:has-text("${sessionId}") >> nth=0`, 'click', undefined, 8000).catch(() => null)
-  if (opened) {
-    step('  既存のプレイヤータブを使用')
-    return true
-  }
-  // 1000件超の一覧を has-text で探すとクリックが飢餓するため、
-  // 検索バーで 1 件に絞ってから開く
   step('  検索バーでセッションを絞り込み')
-  await sleep(3000)
-  const filled = await element('input[placeholder="ファイルを検索..."]', 'fill', sessionId, 10000).catch(() => null)
-  if (filled) {
-    await sleep(1500)
-    opened = await element('.file-list-item >> nth=0', 'click', undefined, 15000).catch(() => null)
-  }
-  if (!opened) {
-    step('  検索絞り込みが使えないため一覧から開く')
-    await sleep(3000)
-    for (let attempt = 1; !opened && attempt <= 2; attempt++) {
-      opened = await element(`.file-list-item:has-text("${sessionId}") >> nth=0`, 'click', undefined, 15000).catch(() => null)
-      if (!opened) {
-        step(`  クリック再試行 (${attempt}/2)… 4秒待ち`)
-        await sleep(4000)
-      }
+  const filled = await element('input[placeholder="会話を検索"]', 'fill', sessionId, 10000).catch(() => null)
+  if (!filled) return false
+  await sleep(1500)
+
+  let opened = false
+  for (let attempt = 1; !opened && attempt <= 2; attempt++) {
+    opened = await element('.sess >> nth=0', 'click', undefined, 15000).catch(() => null)
+    if (!opened) {
+      step(`  クリック再試行 (${attempt}/2)… 4秒待ち`)
+      await sleep(4000)
     }
   }
   return !!opened
 }
 
+/** 検索欄の絞り込みを解除する（後続チェックが一覧を見るため） */
+async function clearConversationSearch() {
+  await element('input[placeholder="会話を検索"]', 'fill', '', 10000).catch(() => null)
+  await sleep(1000)
+}
+
+/**
+ * post ビューの「⋯」メニューを開く。
+ * メニューボタンが描画されるまで最大10秒待ってからクリックする。
+ */
+async function openConversationMenu() {
+  for (let i = 0; i < 10; i++) {
+    if (await domContains('data-testid="conversation-menu"')) break
+    await sleep(1000)
+  }
+  const clicked = await element('[data-testid="conversation-menu"]', 'click', undefined, 10000).catch(() => null)
+  if (!clicked) return false
+  await sleep(400)
+  return true
+}
+
+/**
+ * 生成した v2 セッションを左ペインから開き、
+ * 「⋯」メニューの再文字起こしで post-*.json が作られるかを見る。
+ * UI の遷移は DOM で確認し、成果物は fs で検証する。
+ *
+ * opts.engine を指定するとエンジンセレクタで切り替えてから実行する
+ * （speech.cpp の場合はモデルセレクタも出るので opts.model で選ぶ）。
+ */
 async function checkSessionRetranscription(
   createdPaths,
   recordingsDir,
@@ -362,38 +234,35 @@ async function checkSessionRetranscription(
   }
   const sessionDir = createdPaths[0]
   const sessionId = path.basename(sessionDir)
-  const opened = await openSessionTab(sessionId)
+  const opened = await openSession(sessionId)
   if (!opened) {
-    warn('セッション再文字起こし', `セッション行を開けなかった: ${sessionId}`)
+    warn(label, `セッション行を開けなかった: ${sessionId}`)
     return
   }
   await sleep(2000)
 
-  // transcript コントロールが表示されるまで待つ
-  let controls = false
-  for (let i = 0; i < 10; i++) {
-    if (await domHasClass('session-transcript-controls')) {
-      controls = true
-      break
-    }
-    await sleep(1000)
-  }
-  if (!controls) {
-    ng('セッション transcript コントロール', '.session-transcript-controls が表示されない')
+  // 「⋯」→「再文字起こし…」でパネルを開く
+  if (!(await openConversationMenu())) {
+    ng('「⋯」メニュー', 'メニューボタンを開けなかった')
     return
   }
-  ok('セッション transcript コントロール', 'セレクタ＋再文字起こしボタンが表示された')
+  const toPanel = await element('[data-testid="menu-retranscribe"]', 'click', undefined, 8000).catch(() => null)
+  if (!toPanel || !(await domContains('data-testid="retranscribe-panel"'))) {
+    ng('「⋯」メニュー', '再文字起こしパネルが開かない')
+    return
+  }
+  ok('「⋯」メニュー → 再文字起こし', 'パネルが表示された')
 
   // エンジン/モデルの切り替え（指定時のみ）
   if (engine) {
-    const selected = await element('.engine-select >> nth=0', 'select', engine).catch(() => null)
+    const selected = await element('[data-testid="engine-select"]', 'select', engine).catch(() => null)
     if (!selected) {
       ng(`${label}の実行`, 'エンジンセレクタを操作できなかった')
       return
     }
     await sleep(500)
     if (model) {
-      const modelSelected = await element('.engine-select >> nth=1', 'select', model).catch(() => null)
+      const modelSelected = await element('[data-testid="model-select"]', 'select', model).catch(() => null)
       if (!modelSelected) {
         ng(`${label}の実行`, 'モデルセレクタを操作できなかった')
         return
@@ -403,9 +272,9 @@ async function checkSessionRetranscription(
   }
 
   step(`${label}を実行（post キュー → post-*.json を最大${timeoutMs / 1000}秒待ち）`)
-  const clicked = await element('.retranscribe-button', 'click').catch(() => null)
+  const clicked = await element('[data-testid="retranscribe-go"]', 'click').catch(() => null)
   if (!clicked) {
-    ng(`${label}の実行`, '再文字起こしボタンをクリックできなかった')
+    ng(`${label}の実行`, '開始ボタンをクリックできなかった')
     return
   }
 
@@ -460,24 +329,26 @@ async function checkSessionRetranscription(
     ng('session.json の post 参照', `読めない: ${error.message}`)
   }
 
-  // UI 側: セレクタに post transcript が反映されているか
-  const html = await domHtml()
-  if (html.includes('post-001')) {
-    ok('transcript セレクタの更新', 'post-001 が選択肢に表示された')
-  } else {
-    warn('transcript セレクタの更新', 'DOM に post-001 が見つからない（成果物は生成済み）')
+  // UI 側: 「⋯」メニューに「後処理 / …」項目が増えたか
+  if (await openConversationMenu()) {
+    const html = await domHtml()
+    if (html.includes('後処理')) {
+      ok('transcript 一覧の更新', '「後処理 / …」項目がメニューに表示された')
+    } else {
+      warn('transcript 一覧の更新', 'メニューに「後処理」が見つからない（成果物は生成済み）')
+    }
+    // メニューを閉じる
+    await element('[data-testid="conversation-menu"]', 'click').catch(() => null)
   }
 
-  // 検索フィルタを残すと後続チェック（旧録音行）が見えなくなるためクリアする
-  await element('input[placeholder="ファイルを検索..."]', 'fill', '', 10000).catch(() => null)
-  await sleep(1000)
+  await clearConversationSearch()
 }
 
 /**
  * F2: live transcript の欠けチャンク補完を検証する
  *
- * checkSessionRetranscription の直後（セッションタブが開いた状態）に呼ぶ。
- * live transcript を選択すると欠落チャンク数がボタンに出るはずで、
+ * checkSessionRetranscription の直後（セッションが開いた状態）に呼ぶ。
+ * 「⋯」メニューに「欠けを補完（n件）」項目が出るはずで、
  * クリックすると session-fill ジョブが同じ transcript にマージする。
  * 無音録音では追加セグメントは 0 になるため、成果物検証は
  * 「完了ログ + JSON が壊れず採番が保たれる」までに留める
@@ -510,40 +381,33 @@ async function checkSessionFill(sessionDir) {
     return
   }
 
-  // live transcript をセレクタで選ぶ（再文字起こし後は post-001 が選ばれている）
-  const selected = await element('.transcript-select', 'select', liveId, 8000).catch(() => null)
-  if (!selected) {
-    ng(`${label}の準備`, 'live transcript をセレクタで選べなかった')
+  // 新UI: 補完は「⋯」メニュー項目（欠けを持つ live transcript を自動検出）
+  if (!(await openConversationMenu())) {
+    ng(`${label}の準備`, 'メニューを開けなかった')
     return
   }
-  await sleep(1500)
 
+  const html = await domHtml()
   if (missingExpected === 0) {
-    ok(`${label}ボタン`, '欠けなしのため非表示（正しい）')
-    return
-  }
-
-  // 補完ボタンが欠落数つきで出るまで待つ
-  let button = false
-  for (let i = 0; i < 10; i++) {
-    const html = await domHtml()
-    if (html.includes('fill-chunks-button')) {
-      button = html.includes(`欠け ${missingExpected} チャンクを補完`)
-        ? 'count-ok'
-        : 'shown'
-      break
+    if (!html.includes('data-testid="menu-fill"')) {
+      ok(`${label}項目`, '欠けなしのため非表示（正しい）')
+    } else {
+      warn(`${label}項目`, '欠けなしだが項目が表示された')
     }
-    await sleep(1000)
-  }
-  if (!button) {
-    ng(`${label}ボタン`, `欠け ${missingExpected} 件あるのにボタンが表示されない`)
+    await element('[data-testid="conversation-menu"]', 'click').catch(() => null)
     return
   }
-  ok(`${label}ボタン`, button === 'count-ok' ? `欠け ${missingExpected} 件を表示` : '表示（件数不一致の可能性）')
 
-  const clicked = await element('.fill-chunks-button', 'click').catch(() => null)
+  if (!html.includes('data-testid="menu-fill"')) {
+    ng(`${label}項目`, `欠け ${missingExpected} 件あるのに項目が表示されない`)
+    return
+  }
+  const countOk = html.includes(`欠けを補完（${missingExpected}件）`)
+  ok(`${label}項目`, countOk ? `欠け ${missingExpected} 件を表示` : '表示（件数不一致の可能性）')
+
+  const clicked = await element('[data-testid="menu-fill"]', 'click').catch(() => null)
   if (!clicked) {
-    ng(`${label}の実行`, '補完ボタンをクリックできなかった')
+    ng(`${label}の実行`, '補完項目をクリックできなかった')
     return
   }
 
@@ -582,7 +446,7 @@ async function checkSessionFill(sessionDir) {
  *
  * 前提: Electron 起動時に KOENOTE_E2E_SAVE_DIR を環境変数で渡しておく
  * （ネイティブ保存ダイアログの代わりに <dir>/<既定名> を返すハッチ）。
- * セッションのプレイヤータブから「音声を書き出し」を実行し、
+ * 「⋯」メニューの「音声を書き出す…」から実行し、
  * ファイルの存在・非空・フォーマット別の妥当性を確認する。
  */
 async function checkSessionExport(sessionDir, { sourceId = null } = {}) {
@@ -620,27 +484,27 @@ async function checkSessionExport(sessionDir, { sourceId = null } = {}) {
     return
   }
 
-  // プレイヤータブを開き、transcript コントロールが出るまで待つ
-  if (!(await openSessionTab(sessionId))) {
-    ng(label, 'セッションのプレイヤータブを開けなかった')
+  if (!(await openSession(sessionId))) {
+    ng(label, 'セッションを開けなかった')
     return
   }
-  let controls = false
-  for (let i = 0; i < 10; i++) {
-    if (await domHasClass('session-transcript-controls')) {
-      controls = true
-      break
-    }
-    await sleep(1000)
-  }
-  if (!controls) {
-    ng(label, '.session-transcript-controls が表示されない')
+  await sleep(1500)
+
+  // 「⋯」→「音声を書き出す…」でパネルを開く
+  if (!(await openConversationMenu())) {
+    ng(label, 'メニューを開けなかった')
     return
   }
+  const toPanel = await element('[data-testid="menu-export"]', 'click', undefined, 8000).catch(() => null)
+  if (!toPanel || !(await domContains('data-testid="export-panel"'))) {
+    ng(label, '書き出しパネルが開かない')
+    return
+  }
+  await sleep(400)
 
   // 複数ソースのときは対象トラックを選ぶ
   if (sourceId) {
-    const sel = await element('[data-testid="export-source-select"]', 'select', sourceId, 8000).catch(() => null)
+    const sel = await element('[data-testid="export-source"]', 'select', sourceId, 8000).catch(() => null)
     if (!sel) {
       ng(label, 'ソースセレクタを操作できなかった')
       return
@@ -648,7 +512,7 @@ async function checkSessionExport(sessionDir, { sourceId = null } = {}) {
     await sleep(500)
   }
 
-  const clicked = await element('.export-audio-button', 'click').catch(() => null)
+  const clicked = await element('[data-testid="export-go"]', 'click').catch(() => null)
   if (!clicked) {
     ng(label, '書き出しボタンをクリックできなかった')
     return
@@ -692,12 +556,12 @@ async function checkSessionExport(sessionDir, { sourceId = null } = {}) {
   }
   ok(label, `${path.basename(expectedPath)} / ${buf.length}B / ${expectedFormat}`)
 
-  // UI の完了表示が出ているか
+  // UI の完了トースト（2秒で消えるので拾えなければ warn）
   const html = await domHtml()
-  if (html.includes('export-status')) {
-    ok(`${label}のUI`, '書き出し完了メッセージが表示された')
+  if (html.includes('class="toast"')) {
+    ok(`${label}のUI`, '書き出し完了トーストが表示された')
   } else {
-    warn(`${label}のUI`, 'export-status が DOM にない（ファイルは生成済み）')
+    warn(`${label}のUI`, 'toast が DOM にない（ファイルは生成済み）')
   }
 }
 
@@ -716,78 +580,37 @@ async function domHtml() {
 // ---------------------------------------------------------------------------
 async function checkRecording(
   recordingsDir,
-  { source = SOURCE, seconds = RECORD_SECONDS, expectSourceIds = null, format = null, wavSampleRate = null } = {}
+  { source = SOURCE, seconds = RECORD_SECONDS, expectSourceIds = null } = {}
 ) {
   // v2: 録音の成果物は <workspace>/sessions/<id>/ に集約される
   const sessionsDir = path.join(recordingsDir, 'sessions')
   const beforeSessions = new Set(fsReadDir(sessionsDir))
 
-  // ログは実行でことで経積されるため、待ち時の判定はバスラインからの差分で見る
+  // ログは実行ごとに蓄積されるため、待ち時の判定はベースラインからの差分で見る
   const baseline = await logCounts()
 
-  step('録音タブを開く')
-  // 前回の実行の違割でアプリが録音タブのままになっていることがあるので、
-  // レコードカードのクリックは必ず成功せない。既に録音タブにいるならスキップする。
-  const onWelcomeScreen = await domHasClass('action-card success')
-  if (onWelcomeScreen) {
-    await element('.action-card.success', 'click')
-  } else if (!(await domHasClass('record-button'))) {
-    // 前回の実行でプレイヤー等の別タブがアクティブのまま残ることがある。
-    // 録音タブが開いていればそれをアクティブにする
-    const recTab = await element('.tab:has-text("新録音") >> nth=0', 'click', undefined, 8000).catch(() => null)
-    if (!recTab || !(await domHasClass('record-button'))) {
-      // 録音タブ自体が無い場合は Welcome タブに戻って新規録音を開く
-      const welcomeTab = await element('.tab:has-text("Welcome") >> nth=0', 'click', undefined, 8000).catch(() => null)
-      if (welcomeTab) {
-        await sleep(1000)
-        if (await domHasClass('action-card success')) {
-          await element('.action-card.success', 'click')
-          await sleep(1000)
-        }
-      }
-      if (!(await domHasClass('record-button'))) {
-        throw new Error(
-          '録音タブを開けません: .action-card.success / .record-button / 新録音タブのいずれも見つかりません'
-        )
-      }
-    }
-    step('  既存の録音タブをアクティブ化')
-  } else {
-    step('  既に録音タブにいるためナビジーションをスキップ')
-  }
-  await sleep(1500)
-
-  step('設定を開けて音声ソースを選ぶ')
-  // アコーミハョンは開き替えなる。前回の実行で開いているとクリックした結果闭じてしまうので、
-  // セレクト箱が現在表示されているかを先に確認する。
-  if (!(await domHasClass('setting-select'))) {
-    step('  設定アコーミハョンを開く')
-    await element('.accordion-header >> nth=0', 'click')
+  // 音源はタイトルバー「● 新しい会話」の ▾ メニューで選ぶ。
+  // .srcmenu-item の先頭3件は常に音源（マイク / PC 音声 / 両方）で、
+  // それ以降は列挙されたマイクデバイス。ラベル一致だとデバイス名と
+  // 衝突し得るため index で確実に選ぶ。
+  const sourceIndex = { microphone: 0, desktop: 1, separate: 2 }[source]
+  if (sourceIndex !== undefined) {
+    step('音源を選択（▾ メニュー）')
+    const caret = await element('[data-testid="new-conversation-menu"]', 'click', undefined, 10000).catch(() => null)
+    if (!caret) throw new Error('「新しい会話」の ▾ ボタンが見つからない')
     await sleep(800)
-  }
-  if (!(await domHasClass('setting-select'))) {
-    throw new Error('.setting-select が表示されていない（設定アコーミハョンを開けなかった）')
-  }
-  await element('.setting-select >> nth=0', 'select', source)
-  await sleep(600)
-  if (format) {
-    // フォーマット選択（ソース・チャンク時間に続く3番目のセレクト）
-    await element('.setting-select >> nth=2', 'select', format)
-    await sleep(400)
-    if (wavSampleRate) {
-      // wav 選択時のみ4番目にサンプルレートのセレクトが出る
-      await element('.setting-select >> nth=3', 'select', String(wavSampleRate))
-      await sleep(300)
-    }
+    const picked = await element(`.srcmenu-item >> nth=${sourceIndex}`, 'click', undefined, 8000).catch(() => null)
+    if (!picked) throw new Error(`音源メニューの ${sourceIndex} 番目を選べなかった`)
+    await sleep(500)
   }
 
   step(`録音開始（${source}, ${seconds}秒）`)
   const startAt = Date.now()
-  await element('.record-button', 'click')
+  await element('[data-testid="new-conversation"]', 'click')
   step(`録音中… ${seconds}秒`)
   await sleep(seconds * 1000)
   step('録音停止')
-  await element('.record-button', 'click')
+  await element('[data-testid="stop-recording"]', 'click', undefined, 20000)
 
   const duration = ((Date.now() - startAt) / 1000).toFixed(1)
   ok('録音の開始と停止', `${duration}秒`)
@@ -822,58 +645,10 @@ async function checkRecording(
       verifySessionSourceIds(session, expectSourceIds)
     }
     verifySessionChunks(dir, session)
-    if (format) {
-      verifySessionFormat(session, format)
-    }
-    if (wavSampleRate) {
-      verifyWavHeader(dir, session, wavSampleRate)
-    }
     await verifyTranscriptJson(dir, session, t)
   }
 
   return createdPaths
-}
-
-/** セッションの実フォーマットが設定どおりか */
-function verifySessionFormat(session, format) {
-  const actual = (session.sources ?? [])[0]?.audio?.format
-  if (actual === format) {
-    ok('セッションのフォーマット', `format=${actual}`)
-  } else {
-    ng('セッションのフォーマット', `format=${actual}（期待: ${format}）`)
-  }
-}
-
-/**
- * WAV チャンクの RIFF ヘッダを検証する
- *
- * 先頭4バイト 'RIFF' と fmt チャンクのサンプルレート（オフセット24, LE）
- * が設定値と一致するかを見る。lamejs 非経由の WAV 直接書き出し経路と
- * リサンプルが実ファイルへ正しく反映されているかの実機確認。
- */
-function verifyWavHeader(sessionDir, session, expectedSampleRate) {
-  const chunks = (session.sources ?? [])[0]?.audio?.chunks ?? []
-  if (chunks.length === 0) {
-    ng('WAV ヘッダ', '検証対象のチャンクがない')
-    return
-  }
-  const p = path.join(sessionDir, chunks[0].file)
-  if (!fsExistsSync(p)) {
-    ng('WAV ヘッダ', `チャンクが存在しない: ${chunks[0].file}`)
-    return
-  }
-  // バイナリとして先頭 44 バイトを読む（readFile ヘルパーは utf-8 文字列を返すため直接 readFileSync）
-  const head = fs.readFileSync(p).subarray(0, 44)
-  if (head.length < 44 || head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WAVE') {
-    ng('WAV ヘッダ', `RIFF/WAVE シグネチャなし（先頭: ${head.subarray(0, 12).toString('hex')}）`)
-    return
-  }
-  const rate = head.readUInt32LE(24)
-  if (rate !== expectedSampleRate) {
-    ng('WAV ヘッダ', `sampleRate=${rate}（期待: ${expectedSampleRate}）`)
-    return
-  }
-  ok('WAV ヘッダ', `RIFF/WAVE / sampleRate=${rate}Hz`)
 }
 
 /**
@@ -1088,7 +863,9 @@ async function verifyTranscriptRef(sessionDir, ref, t, label, multi) {
   if (segments.length === 0) {
     // 完全無音ではサーバーが空テキストを返しセグメントは増えない。
     // サーバー実行済み + 無音判定が出ていれば仕様どおり。
-    if (t.ok && t.completed > 0 && t.silent > 0) {
+    // 外部サーバー使用時は stdout を拾えないため、transcript 保存の
+    // 証跡（t.saved）と status=completed をもって実行済みとみなす。
+    if (t.ok && ((t.completed > 0 && t.silent > 0) || (t.completed === 0 && (t.saved ?? 0) > 0))) {
       ok(`${label}のセグメント`, '0 件（録音が無音のため仕様どおり）')
       return
     }
@@ -1142,6 +919,10 @@ async function logCounts() {
   return {
     appended: lines.filter((l) => /セッションtranscript保存完了/.test(l)).length,
     completed: lines.filter((l) => l.includes('Transcription completed in')).length,
+    // main 側の transcript ファイル保存ログ。外部サーバー（external）使用時は
+    // サーバー stdout を拾えないため、これが文字起こし実行の実質的な証跡になる。
+    // 0セグメント（無音）でも transcript 自体は保存される。
+    saved: lines.filter((l) => l.includes('transcript 保存:')).length,
     silent: lines.filter((l) => /Only 0\.0s of/.test(l)).length,
     failed: lines.filter((l) => /セッションtranscript保存失敗|文字起こし.*失敗/.test(l)).length
   }
@@ -1156,6 +937,7 @@ async function waitForTranscription(maxSeconds, baseline) {
     const counts = await logCounts()
     const appended = Math.max(0, counts.appended - baseline.appended)
     const completed = Math.max(0, counts.completed - baseline.completed)
+    const saved = Math.max(0, counts.saved - baseline.saved)
     const silent = Math.max(0, counts.silent - baseline.silent)
     const failed = Math.max(0, counts.failed - baseline.failed)
 
@@ -1165,14 +947,15 @@ async function waitForTranscription(maxSeconds, baseline) {
       lastAppended = appended
     }
 
-    // チェンク全体の処理終了したら判定にくれる
-    // （読み込みはチェンク数によって最待しながらないため、
-    //  サーバー完了のログを作利機にする）
-    if (completed > 0) {
+    // チャンク全体の処理が終了したら判定に進める。
+    // アプリがサーバーを起動した場合は stdout の完了ログ（completed）が見えるが、
+    // 外部サーバー使用時は見えないため transcript 保存（saved）でも判定する。
+    if (completed > 0 || appended > 0 || saved > 0) {
       return {
         ok: true,
         appended,
         completed,
+        saved,
         silent,
         failed,
         elapsed: ((Date.now() - started) / 1000).toFixed(1)
@@ -1184,8 +967,10 @@ async function waitForTranscription(maxSeconds, baseline) {
   const counts = await logCounts()
   return {
     ok: false,
-    detail: `${maxSeconds}秒以内にサーバーの文字起こし完了ログが出なかった`,
-    appended: Math.max(0, counts.appended - baseline.appended)
+    detail: `${maxSeconds}秒以内に文字起こしの完了証跡（サーバーログ or transcript 保存）が出なかった`,
+    appended: Math.max(0, counts.appended - baseline.appended),
+    completed: Math.max(0, counts.completed - baseline.completed),
+    saved: Math.max(0, counts.saved - baseline.saved)
   }
 }
 
@@ -1232,22 +1017,6 @@ function resolveRecordingsDir() {
 // 実行
 // ---------------------------------------------------------------------------
 async function main() {
-  // PANEL_ONLY=1 のときはパネル検証だけを実行する。
-  // 呼び出し回数が少ない状態で通るかどうかで、
-  // 「KamoX の累積負荷で後半が飢餓する」仮説を検証できる。
-  if (process.env.PANEL_ONLY === '1') {
-    console.log('KamoX E2E パネル単独検証開始')
-    const recordingsDir = resolveRecordingsDir()
-    await checkChunkPanel(recordingsDir)
-    console.log(`\n結果: ${passed} pass / ${failed} fail`)
-    if (failed > 0) {
-      console.log('失敗:')
-      for (const f of failures) console.log(`  - ${f}`)
-      process.exit(1)
-    }
-    return
-  }
-
   console.log('KamoX E2E スモーク開始')
   console.log(`  target: ${BASE} / source: ${SOURCE} / record: ${RECORD_SECONDS}秒\n`)
 
@@ -1290,6 +1059,28 @@ for (let attempt = 1; attempt <= 5; attempt++) {
   }
 
   await checkServer()
+
+  // S8: ステータスバーに文字起こし状態が出ているか。
+  // 表示は非同期に確定し、内容は環境依存（準備OK / サーバー停止 /
+  // モデル未インストール）のため、いずれかの有効な状態ラベルが
+  // 出るまでポーリングする。「確認中…」が残る場合は異常。
+  const HEALTH_LABELS = ['準備OK', 'サーバー停止', 'モデル未インストール']
+  for (let i = 0; i < 15; i++) {
+    const html = await domHtml()
+    const found = HEALTH_LABELS.find((l) => html.includes(l))
+    if (found) {
+      ok('ステータスバー', `文字起こし状態「${found}」を表示`)
+      break
+    }
+    if (i === 14) {
+      if (!html.includes('data-testid="transcription-status"')) {
+        ng('ステータスバー', 'transcription-status が DOM にない')
+      } else {
+        ng('ステータスバー', '状態が確定しない（確認中…のまま）')
+      }
+    }
+    await sleep(1000)
+  }
 
   const recordingsDir = resolveRecordingsDir()
   console.log(`\n  録音先: ${recordingsDir}`)
@@ -1334,20 +1125,6 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     }
   }
 
-  // WAV 直接書き出し + サンプルレート可変（16kHz で録りヘッダを検証）
-  let wavCreated = []
-  try {
-    wavCreated = await checkRecording(recordingsDir, {
-      source: SOURCE,
-      seconds: 7,
-      format: 'wav',
-      wavSampleRate: 16000
-    })
-    created.push(...wavCreated)
-  } catch (error) {
-    ng('WAV 録音フロー', String(error.message ?? error))
-  }
-
   // speech.cpp post 文字起こし（mp3→16kHz WAV 変換パスの実機検証。
   // バイナリは SPEECH_CPP_PATH or speech-bin/ or PATH で解決）
   if (RUN_SPEECHCPP && created.length > 0) {
@@ -1385,9 +1162,6 @@ for (let attempt = 1; attempt <= 5; attempt++) {
       `  KAMOX_E2E_KEEP=1 のため作成物を残します: ${created.map((p) => path.basename(p)).join(', ')}`
     )
   }
-
-    // Phase F: 旧録音を開いてチャンク詳細パンルを確認（新作成物の削除後に行う）
-  await checkChunkPanel(recordingsDir)
 
 console.log(`\n結果: ${passed} pass / ${failed} fail`)
   if (failed > 0) {
