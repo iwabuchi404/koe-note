@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installElectronAPI, type ElectronAPIMock } from '../mocks/electronAPI'
 import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
+import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import ConversationList from '@renderer/features/library/ConversationList'
 import { createSession, type Session } from '@shared/session'
 import { DEFAULT_ENCODING } from '@shared/audioFormat'
@@ -63,10 +64,12 @@ const renderList = (sessions: Session[] = [buildSession('朝会メモ')], files:
     getFileList: vi.fn().mockResolvedValue(files)
   })
   render(
-    <WorkspaceProvider>
-      <Probe />
-      <ConversationList />
-    </WorkspaceProvider>
+    <SettingsProvider>
+      <WorkspaceProvider>
+        <Probe />
+        <ConversationList />
+      </WorkspaceProvider>
+    </SettingsProvider>
   )
   return api
 }
@@ -172,6 +175,100 @@ describe('全文検索（MT-2）', () => {
     // hitMap 適用まで待ってから確認
     await waitFor(() => expect(api.searchConversations).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByTestId('search-snippet')).toBeNull())
+  })
+})
+
+describe('音声ファイルの D&D 取り込み（MT-4）', () => {
+  const fakeAudioBuffer = {
+    length: 44100,
+    duration: 1.0,
+    sampleRate: 44100,
+    numberOfChannels: 2,
+    getChannelData: () => new Float32Array(44100).fill(0.1)
+  }
+
+  const installFakeAudioContext = (): void => {
+    class FakeAudioContext {
+      decodeAudioData = vi.fn().mockResolvedValue(fakeAudioBuffer)
+      close = vi.fn().mockResolvedValue(undefined)
+    }
+    Object.assign(window, { AudioContext: FakeAudioContext })
+  }
+
+  it('音声ファイルをドロップするとセッション化して清書ジョブを投入する', async () => {
+    installFakeAudioContext()
+    renderList()
+    await screen.findByText('朝会メモ')
+
+    const file = new File([new Uint8Array(64)], 'memo_2026.mp3', {
+      type: 'audio/mpeg',
+      lastModified: new Date('2026-11-20T10:00:00').getTime()
+    })
+    fireEvent.drop(screen.getByTestId('conversation-list'), {
+      dataTransfer: { files: [file], types: ['Files'] }
+    })
+
+    await waitFor(() =>
+      expect(api.sessionCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sources: [
+            expect.objectContaining({ id: 'imported', kind: 'imported', format: 'wav' })
+          ],
+          meta: { title: 'memo_2026' }
+        })
+      )
+    )
+    const sessionId = '20261115_134200_x4f2' // electronAPI モックの sessionCreate 戻り値
+    await waitFor(() =>
+      expect(api.sessionAppendChunk).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId,
+          sourceId: 'imported',
+          durationSeconds: 1.0,
+          chunkNumber: 1
+        })
+      )
+    )
+    await waitFor(() =>
+      expect(api.sessionUpdate).toHaveBeenCalledWith(
+        sessionId,
+        expect.objectContaining({ state: 'completed', durationSeconds: 1.0 })
+      )
+    )
+    await waitFor(() =>
+      expect(api.transcriptionEnqueueJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: { type: 'session', sessionId, sourceId: 'imported' }
+        })
+      )
+    )
+    // 一覧が再読込される
+    await waitFor(() => expect(vi.mocked(api.sessionList).mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('対応拡張子でないファイルはエラーメッセージを出す', async () => {
+    renderList()
+    await screen.findByText('朝会メモ')
+
+    const file = new File([new Uint8Array(64)], 'document.pdf', { type: 'application/pdf' })
+    fireEvent.drop(screen.getByTestId('conversation-list'), {
+      dataTransfer: { files: [file], types: ['Files'] }
+    })
+
+    expect(await screen.findByTestId('import-status')).toHaveTextContent(
+      '対応する音声ファイルがありません'
+    )
+    expect(api.sessionCreate).not.toHaveBeenCalled()
+  })
+
+  it('ドラッグ中はドロップヒントを表示する', async () => {
+    renderList()
+    await screen.findByText('朝会メモ')
+
+    fireEvent.dragOver(screen.getByTestId('conversation-list'), {
+      dataTransfer: { types: ['Files'] }
+    })
+    expect(screen.getByText('音声ファイルをドロップで取り込み')).toBeTruthy()
   })
 })
 

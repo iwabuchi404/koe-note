@@ -7,6 +7,7 @@ import {
 import type { ConversationSearchHit } from '@shared/conversationSearch'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useConversationList } from './useConversationList'
+import { useAudioImport } from './useAudioImport'
 
 const STATUS_LABEL: Record<ConversationStatus, { text: string; className: string }> = {
   recording: { text: '● 録音中', className: 'rec' },
@@ -28,6 +29,9 @@ const startTime = (item: ConversationListItem): string => {
 const ConversationList: React.FC = () => {
   const { selection, select, focusConversation, refreshConversations } = useWorkspace()
   const { groups, query, setQuery, hitsFor } = useConversationList()
+  // 外部音声ファイルの D&D 取り込み（MT-4）
+  const { status: importStatus, importFiles } = useAudioImport()
+  const [dragging, setDragging] = useState(false)
   // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
   // 行メニュー開閉・削除確認の対象（'kind:key' で一意化）
@@ -134,7 +138,33 @@ const ConversationList: React.FC = () => {
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
-      <div className="list" data-testid="conversation-list">
+      {importStatus.phase !== 'idle' && (
+        <div
+          className={`import-status${importStatus.phase === 'error' ? ' err' : ''}`}
+          data-testid="import-status"
+        >
+          {importStatus.message}
+        </div>
+      )}
+      <div
+        className={`list${dragging ? ' drop' : ''}`}
+        data-testid="conversation-list"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            setDragging(true)
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragging(false)
+          void importFiles(e.dataTransfer.files)
+        }}
+      >
+        {dragging && <div className="drop-hint">音声ファイルをドロップで取り込み</div>}
         {groups.map((group) => (
           <React.Fragment key={group.label}>
             <div className="day">{group.label}</div>

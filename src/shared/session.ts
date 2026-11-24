@@ -28,7 +28,7 @@ export const SESSIONS_DIR = 'sessions'
 
 export type SessionState = 'recording' | 'finalizing' | 'completed' | 'interrupted'
 
-export type SessionSourceKind = 'microphone' | 'desktop' | 'mixed'
+export type SessionSourceKind = 'microphone' | 'desktop' | 'mixed' | 'imported'
 
 export type TranscriptStatus = 'running' | 'completed' | 'failed'
 

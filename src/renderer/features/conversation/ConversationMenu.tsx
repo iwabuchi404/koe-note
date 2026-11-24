@@ -4,6 +4,7 @@ import { TRANSCRIPTION_ENGINES, SPEECH_CPP_MODELS } from '@shared/speechCpp'
 import { presentChunkNumbers } from '@shared/session'
 import type { SessionTranscriptRef } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
+import { SOURCE_KIND_LABELS } from '@shared/conversation'
 import { formatConversationLine } from '@shared/prompts'
 import { enqueueSessionFill, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
@@ -249,7 +250,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   // 「ライブ / マイク / small」のように音源を区別できるラベルにする
   const transcriptLabel = (ref: SessionTranscriptRef): string => {
     const source = session?.sources.find((s) => s.id === ref.sourceId)
-    const sourceLabel = source ? (source.kind === 'microphone' ? 'マイク' : 'PC音声') : null
+    const sourceLabel = source ? (SOURCE_KIND_LABELS[source.kind] ?? source.kind) : null
     return [
       ref.mode === 'live' ? 'ライブ' : '後処理',
       ...(sourceLabel ? [sourceLabel] : []),
@@ -367,13 +368,13 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                     <option value="all">
                       すべて（
                       {sources
-                        .map((s) => (s.kind === 'microphone' ? 'マイク' : 'PC音声'))
+                        .map((s) => SOURCE_KIND_LABELS[s.kind] ?? s.kind)
                         .join('＋')}
                       ）
                     </option>
                     {sources.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.kind === 'microphone' ? 'マイク' : 'PC音声'}
+                        {SOURCE_KIND_LABELS[s.kind] ?? s.kind}
                       </option>
                     ))}
                   </select>
@@ -428,7 +429,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                 <select value={exportSourceId} onChange={(e) => setExportSourceId(e.target.value)} data-testid="export-source">
                   {sources.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.kind === 'microphone' ? 'マイク' : 'PC音声'}（{s.audio.format}）
+                      {SOURCE_KIND_LABELS[s.kind] ?? s.kind}（{s.audio.format}）
                     </option>
                   ))}
                 </select>

@@ -28,6 +28,14 @@ export interface ConversationLine {
   sourceId: string
 }
 
+/** ソース kind の表示ラベル（transcript 選択・音源選択で共通） */
+export const SOURCE_KIND_LABELS: Record<string, string> = {
+  microphone: 'マイク',
+  desktop: 'PC音声',
+  mixed: 'ミックス',
+  imported: 'ファイル'
+}
+
 /** セッションの transcript 群を時刻順にマージして会話行にする */
 export function mergeConversation(
   transcripts: TranscriptResult[],

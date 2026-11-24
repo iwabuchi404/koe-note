@@ -200,7 +200,30 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   flex-direction: column;
   gap: 1px;
   min-height: 0;
+  position: relative;
 }
+.list.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.drop-hint {
+  position: sticky;
+  top: 4px;
+  z-index: 20;
+  margin: 4px 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-main);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.import-status {
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.import-status.err { color: var(--recording); }
 .day {
   font-size: 11px;
   color: var(--text-faint);
