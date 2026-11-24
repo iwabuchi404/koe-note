@@ -971,4 +971,88 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(api.sessionSaveTranscript).not.toHaveBeenCalled()
     })
   })
+
+  describe('ワンキー印（MT-3）', () => {
+    const lastMarkCall = () =>
+      api.sessionUpdate.mock.calls
+        .map(([, patch]) => patch)
+        .filter((p) => p?.meta?.marks)
+        .at(-1)!.meta!.marks
+
+    it('録音中の「重要」ボタンで直近の発言に印が付く', async () => {
+      await renderPane()
+      await act(async () => {
+        await probe.ctx!.startRecording(makeConfig())
+      })
+      await emitChunkAndTranscription('印を付けたい発言')
+      await waitFor(() => expect(screen.getByText('印を付けたい発言')).toBeTruthy())
+
+      await act(async () => {
+        screen.getByTestId('quickmark-important').click()
+      })
+      await waitFor(() => {
+        expect(api.sessionUpdate).toHaveBeenCalledWith(
+          SESSION_ID,
+          expect.objectContaining({
+            meta: expect.objectContaining({
+              marks: expect.arrayContaining([expect.objectContaining({ kind: 'important' })])
+            })
+          })
+        )
+      })
+      // 直近行（チャンク1 = 0〜3秒）の範囲で印が付く
+      const mark = lastMarkCall()[0]
+      expect(mark.start).toBeGreaterThanOrEqual(0)
+      expect(mark.start).toBeLessThan(1)
+      expect(mark.end - mark.start).toBeCloseTo(3, 0)
+    })
+
+    it('D キーで「決定」の印が付き、入力欄フォーカス中は無効', async () => {
+      await renderPane()
+      await act(async () => {
+        await probe.ctx!.startRecording(makeConfig())
+      })
+      await waitFor(() => expect(screen.getByTestId('rec-badge')).toBeTruthy())
+
+      await act(async () => {
+        fireEvent.keyDown(window, { key: 'd' })
+      })
+      await waitFor(() => {
+        const marks = lastMarkCall()
+        expect(marks.some((m) => m.kind === 'decision')).toBe(true)
+      })
+
+      // メモ入力中のキー押下は印を付けない
+      api.sessionUpdate.mockClear()
+      await act(async () => {
+        screen.getByTestId('memo-toggle').click()
+      })
+      const memo = screen.getByTestId('memo-input')
+      await act(async () => {
+        fireEvent.keyDown(memo, { key: 'm' })
+      })
+      expect(api.sessionUpdate.mock.calls.some(([, p]) => p?.meta?.marks)).toBe(false)
+    })
+
+    it('行がまだ無いときは直近5秒の時間窓で印が付く', async () => {
+      await renderPane()
+      await act(async () => {
+        await probe.ctx!.startRecording(makeConfig())
+      })
+      await waitFor(() => expect(screen.getByTestId('rec-badge')).toBeTruthy())
+
+      await act(async () => {
+        screen.getByTestId('quickmark-decision').click()
+      })
+      await waitFor(() => {
+        const marks = lastMarkCall()
+        expect(marks.some((m) => m.kind === 'decision')).toBe(true)
+      })
+      // 録音直後は経過時間 <5秒なので start=0〜現在時刻の窓になる
+      const mark = lastMarkCall()[0]
+      expect(mark.start).toBe(0)
+      expect(mark.end).toBeGreaterThan(0)
+      expect(mark.end - mark.start).toBeLessThanOrEqual(5)
+    })
+  })
 })

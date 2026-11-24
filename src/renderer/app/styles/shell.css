@@ -484,6 +484,28 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
+.quickmarks { display: inline-flex; gap: 4px; }
+.mkbtn {
+  border: 1px solid var(--text-faint);
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.mkbtn::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.mkbtn[data-kind='important']::before { background: var(--mark-important-dot); }
+.mkbtn[data-kind='decision']::before { background: var(--mark-decision-dot); }
+.mkbtn:hover { color: var(--text-primary); border-color: var(--text-secondary); }
 .track {
   height: 4px;
   background: var(--surface-hover);
