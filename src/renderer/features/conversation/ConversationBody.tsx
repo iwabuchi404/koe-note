@@ -27,6 +27,13 @@ interface ConversationBodyProps {
   autoScroll?: boolean
   /** 会話後: 現在再生中の行（.playing クラスを付与） */
   activeLineIndex?: number | null
+  /** 会話後: 編集中の行 index（インライン修正・MT-5） */
+  editingIndex?: number | null
+  /** 行のダブルクリックで編集開始（readOnly では未指定） */
+  onLineEditStart?: (index: number) => void
+  /** 編集確定（Enter/blur）。text は入力値そのまま（trim は view 側） */
+  onLineEditCommit?: (index: number, text: string) => void
+  onLineEditCancel?: () => void
 }
 
 /**
@@ -35,7 +42,23 @@ interface ConversationBodyProps {
  * 話者不明（null）の行は見出しなし。
  */
 const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
-  ({ lines, marks, startedAt, onLineClick, onMouseUp, live, autoScroll, activeLineIndex }, ref) => {
+  (
+    {
+      lines,
+      marks,
+      startedAt,
+      onLineClick,
+      onMouseUp,
+      live,
+      autoScroll,
+      activeLineIndex,
+      editingIndex,
+      onLineEditStart,
+      onLineEditCommit,
+      onLineEditCancel
+    },
+    ref
+  ) => {
     const innerRef = React.useRef<HTMLDivElement | null>(null)
     React.useImperativeHandle(ref, () => innerRef.current as HTMLDivElement)
 
@@ -107,9 +130,26 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                     className={`ln${live && index === lines.length - 1 ? ' new' : ''}${activeLineIndex === index ? ' playing' : ''}`}
                     key={index}
                     data-i={index}
+                    title={onLineEditStart ? 'クリックで再生・ダブルクリックで編集' : undefined}
                     onClick={(e) => onLineClick?.(index, e)}
+                    onDoubleClick={onLineEditStart ? () => onLineEditStart(index) : undefined}
                   >
-                    {mark ? (
+                    {editingIndex === index ? (
+                      <textarea
+                        className="ln-edit"
+                        data-testid="line-edit"
+                        defaultValue={line.text}
+                        autoFocus
+                        rows={Math.max(2, Math.ceil(line.text.length / 60))}
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onBlur={(e) => onLineEditCommit?.(index, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') onLineEditCommit?.(index, e.currentTarget.value)
+                          if (e.key === 'Escape') onLineEditCancel?.()
+                        }}
+                      />
+                    ) : mark ? (
                       <mark className={mark.kind === 'important' ? 'mki' : 'mkd'}>
                         {line.text}
                       </mark>

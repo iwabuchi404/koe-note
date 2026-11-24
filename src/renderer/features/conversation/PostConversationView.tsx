@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
 import { findHitLineIndex } from '@shared/conversationSearch'
@@ -49,7 +49,9 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom,
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
-  const { showToast, selectTranscript } = useActiveConversation()
+  const { showToast, selectTranscript, updateTranscript } = useActiveConversation()
+  // 発言のインライン修正（MT-5）: 編集中の行 index
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
 
   const copyText = useCallback(
     async (text: string, label: string) => {
@@ -130,12 +132,37 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
   }, [pendingFocus, selection, data, lines, focusTranscriptId, selectTranscript, clearFocus])
 
   // 発言クリック: 未選択・印なし → その位置から再生
-  const handleLineClick = (index: number): void => {
+  const handleLineClick = (index: number, event: React.MouseEvent): void => {
+    // ダブルクリック（編集開始）の2回目クリックでは再生しない
+    if (event.detail > 1) return
     if (markForLine(lines[index], marks)) return
     // テキストをドラッグ選択中のクリック（選択解除目的）は再生しない
     if (window.getSelection()?.isCollapsed === false) return
     playFrom(lines[index].start)
   }
+
+  // 発言のインライン修正: 対象セグメントだけ差し替えて transcript を保存
+  const commitLineEdit = useCallback(
+    async (index: number, text: string): Promise<void> => {
+      setEditingIndex(null)
+      const trimmed = text.trim()
+      const line = lines[index]
+      if (!line?.transcriptId || line.segmentIndex === undefined) return
+      if (!trimmed || trimmed === line.text) return
+      const transcript = data.loadedTranscripts.find((t) => t.id === line.transcriptId)
+      if (!transcript) return
+      const segments = transcript.segments.map((s, i) =>
+        i === line.segmentIndex ? { ...s, text: trimmed } : s
+      )
+      try {
+        await updateTranscript({ ...transcript, segments, edited: true })
+        showToast('発言を修正しました')
+      } catch {
+        showToast('発言の保存に失敗しました')
+      }
+    },
+    [lines, data.loadedTranscripts, updateTranscript, showToast]
+  )
 
   const totalSec = data.durationSeconds || duration
   const posRatio = totalSec > 0 ? Math.min(1, position / totalSec) : 0
@@ -266,6 +293,10 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         onLineClick={handleLineClick}
         onMouseUp={handleBodyMouseUp}
         activeLineIndex={activeLineIndex}
+        editingIndex={editingIndex}
+        onLineEditStart={readOnly ? undefined : setEditingIndex}
+        onLineEditCommit={(index, text) => void commitLineEdit(index, text)}
+        onLineEditCancel={() => setEditingIndex(null)}
       />
       {toolbar}
     </>

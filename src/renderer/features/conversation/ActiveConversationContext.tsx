@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import type { SessionMark, SessionMarkKind } from '@shared/session'
+import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import { defaultConversationTitle } from '@shared/conversationList'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
@@ -45,6 +46,8 @@ export interface ActiveConversationValue {
   selectTranscript: (transcriptId: string | null) => void
   /** 選択中の会話を読み直す（再文字起こし・欠け補完の反映用） */
   reloadConversation: () => Promise<void>
+  /** transcript を置き換えて永続化する（発言のインライン修正・MT-5。セッションのみ） */
+  updateTranscript: (transcript: TranscriptResult) => Promise<void>
 }
 
 const ActiveConversationContext = createContext<ActiveConversationValue | null>(null)
@@ -172,7 +175,8 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     toast,
     showToast,
     selectTranscript: post.selectTranscript,
-    reloadConversation: post.reload
+    reloadConversation: post.reload,
+    updateTranscript: post.updateTranscript
   }
 
   return (

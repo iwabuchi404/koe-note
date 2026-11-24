@@ -59,6 +59,8 @@ export function useConversationData(selection: ConversationSelection | null): {
   reload: () => Promise<void>
   /** 表示する transcript を切り替える（null=すべて） */
   selectTranscript: (transcriptId: string | null) => void
+  /** transcript を置き換えて永続化する（発言のインライン修正・MT-5） */
+  updateTranscript: (transcript: TranscriptResult) => Promise<void>
 } {
   const [loadedSession, setLoadedSession] = useState<LoadedSession | null>(null)
   const [legacyLines, setLegacyLines] = useState<ConversationData | null>(null)
@@ -193,5 +195,22 @@ export function useConversationData(selection: ConversationSelection | null): {
     })
   }, [sessionId, reload, refreshConversations])
 
-  return { data, error, updateSessionMeta, reload, selectTranscript: setActiveTranscriptId }
+  // 発言のインライン修正: 該当 transcript を置き換えて保存（MT-5）
+  const updateTranscript = useCallback(
+    async (transcript: TranscriptResult): Promise<void> => {
+      if (!selection || selection.kind !== 'session') return
+      await window.electronAPI.sessionSaveTranscript(selection.sessionId, transcript)
+      setLoadedSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              transcripts: prev.transcripts.map((t) => (t.id === transcript.id ? transcript : t))
+            }
+          : prev
+      )
+    },
+    [selection]
+  )
+
+  return { data, error, updateSessionMeta, reload, selectTranscript: setActiveTranscriptId, updateTranscript }
 }

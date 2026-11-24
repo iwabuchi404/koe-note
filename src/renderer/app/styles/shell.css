@@ -540,6 +540,20 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   padding-left: 6px;
   margin-left: -8px;
 }
+.ln-edit {
+  width: 100%;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.85;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-main);
+  color: var(--text-primary);
+  resize: none;
+  outline: none;
+  box-sizing: border-box;
+}
 .ln mark { color: inherit; border-radius: 3px; padding: 2px 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .ln mark.mki { background: var(--mark-important-bg); }
 .ln mark.mkd { background: var(--mark-decision-bg); }

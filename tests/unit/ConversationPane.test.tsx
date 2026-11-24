@@ -886,4 +886,89 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     )
     expect(sourceIds.sort()).toEqual(['desktop', 'microphone'])
   })
+
+  describe('発言のインライン修正（MT-5）', () => {
+    beforeEach(() => {
+      api.sessionSaveTranscript = vi.fn().mockResolvedValue(undefined)
+    })
+
+    it('ダブルクリックで編集開始 → Enter で transcript を保存して表示更新', async () => {
+      api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
+      api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+      await renderPane()
+      await act(async () => {
+        probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+      })
+      await waitFor(() => expect(screen.getByText('最初の発言です')).toBeTruthy())
+
+      fireEvent.doubleClick(screen.getByText('最初の発言です'))
+      const editor = screen.getByTestId('line-edit') as HTMLTextAreaElement
+      fireEvent.change(editor, { target: { value: '最初の発言です（修正）' } })
+      fireEvent.keyDown(editor, { key: 'Enter' })
+
+      await waitFor(() =>
+        expect(api.sessionSaveTranscript).toHaveBeenCalledWith(
+          SESSION_ID,
+          expect.objectContaining({
+            id: 'tr-1',
+            edited: true,
+            segments: expect.arrayContaining([
+              expect.objectContaining({ text: '最初の発言です（修正）' })
+            ])
+          })
+        )
+      )
+      // 表示も更新される
+      await waitFor(() => expect(screen.getByText('最初の発言です（修正）')).toBeTruthy())
+    })
+
+    it('「すべて」表示でも対象 transcript にだけ書き戻す', async () => {
+      api.sessionLoad = vi.fn().mockResolvedValue(separateSession)
+      api.sessionLoadTranscript = vi.fn().mockImplementation((_sid: string, tid: string) =>
+        Promise.resolve(separateTranscripts[tid])
+      )
+      await renderPane()
+      await act(async () => {
+        probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+      })
+      await waitFor(() => expect(screen.getByText('相手の発言')).toBeTruthy())
+
+      fireEvent.doubleClick(screen.getByText('相手の発言'))
+      const editor = screen.getByTestId('line-edit') as HTMLTextAreaElement
+      fireEvent.change(editor, { target: { value: '相手の発言（修正）' } })
+      fireEvent.keyDown(editor, { key: 'Enter' })
+
+      await waitFor(() =>
+        expect(api.sessionSaveTranscript).toHaveBeenCalledWith(
+          SESSION_ID,
+          expect.objectContaining({
+            id: 'tr-pc',
+            edited: true,
+            segments: [expect.objectContaining({ text: '相手の発言（修正）' })]
+          })
+        )
+      )
+      // tr-mic は保存対象にならない
+      const calls = api.sessionSaveTranscript.mock.calls.map((c) => (c[1] as { id: string }).id)
+      expect(calls).toEqual(['tr-pc'])
+    })
+
+    it('Escape で取消（保存しない）', async () => {
+      api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
+      api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+      await renderPane()
+      await act(async () => {
+        probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+      })
+      await waitFor(() => expect(screen.getByText('最初の発言です')).toBeTruthy())
+
+      fireEvent.doubleClick(screen.getByText('最初の発言です'))
+      const editor = screen.getByTestId('line-edit') as HTMLTextAreaElement
+      fireEvent.change(editor, { target: { value: '書き換えた' } })
+      fireEvent.keyDown(editor, { key: 'Escape' })
+
+      expect(screen.queryByTestId('line-edit')).toBeNull()
+      expect(api.sessionSaveTranscript).not.toHaveBeenCalled()
+    })
+  })
 })

@@ -26,6 +26,9 @@ export interface ConversationLine {
   speaker: ConversationSpeaker
   /** 行が属する音声ソース（microphone/desktop/…） */
   sourceId: string
+  /** インライン編集用の逆引き（旧形式行は undefined） */
+  transcriptId?: string
+  segmentIndex?: number
 }
 
 /** ソース kind の表示ラベル（transcript 選択・音源選択で共通） */
@@ -48,16 +51,18 @@ export function mergeConversation(
     const kind = kindById.get(transcript.sourceId)
     const speaker: ConversationSpeaker =
       kind === 'microphone' ? 'me' : kind === 'desktop' ? 'other' : null
-    for (const segment of transcript.segments) {
-      if (segment.text.trim().length === 0) continue
+    transcript.segments.forEach((segment, segmentIndex) => {
+      if (segment.text.trim().length === 0) return
       lines.push({
         start: segment.start,
         end: segment.end,
         text: segment.text,
         speaker,
-        sourceId: transcript.sourceId
+        sourceId: transcript.sourceId,
+        transcriptId: transcript.id,
+        segmentIndex
       })
-    }
+    })
   }
 
   // 時刻順。同時刻は sourceId で安定させる
