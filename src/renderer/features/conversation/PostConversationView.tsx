@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
+import { findHitLineIndex } from '@shared/conversationSearch'
 import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
 import ConversationBody from './ConversationBody'
@@ -8,6 +9,7 @@ import ConversationMenu from './ConversationMenu'
 import { TitleField, MemoField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
 import { useActiveConversation } from './ActiveConversationContext'
+import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import type { ConversationData } from './useConversationData'
 import { useAudioPlayback, usePlaybackShortcuts } from './useAudioPlayback'
 
@@ -47,7 +49,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom,
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
-  const { showToast } = useActiveConversation()
+  const { showToast, selectTranscript } = useActiveConversation()
 
   const copyText = useCallback(
     async (text: string, label: string) => {
@@ -87,6 +89,45 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     // 印付き行のツールバーに「▶ 再生」を出す（音声読込済みのときのみ）
     onPlayFrom: ready ? playFrom : undefined
   })
+
+  // 検索ヒットからの行ジャンプ（MT-2）:
+  // 対象会話の読込完了 → transcript 切替（必要時）→ 行を中央へスクロール＋一時ハイライト
+  const { selection, pendingFocus, clearFocus } = useWorkspace()
+  const focusTranscriptId = pendingFocus?.transcriptId ?? null
+  useEffect(() => {
+    if (!pendingFocus) return
+    const matches =
+      (pendingFocus.kind === 'session' &&
+        selection?.kind === 'session' &&
+        selection.sessionId === pendingFocus.key) ||
+      (pendingFocus.kind === 'legacy' &&
+        selection?.kind === 'legacy' &&
+        selection.filename === pendingFocus.key)
+    if (!matches) {
+      clearFocus()
+      return
+    }
+    // まだ対象データを読み込んでいない
+    const ready = pendingFocus.kind === 'session' ? data.session !== null : lines.length > 0
+    if (!ready) return
+    // ヒット元 transcript が表示されていなければ切り替える（再描画で行解決へ進む）
+    if (focusTranscriptId && data.activeTranscriptId !== focusTranscriptId) {
+      selectTranscript(focusTranscriptId)
+      return
+    }
+    const index = findHitLineIndex(lines, { start: pendingFocus.start })
+    if (index < 0) {
+      clearFocus()
+      return
+    }
+    const el = bodyRef.current?.querySelector(`[data-i="${index}"]`)
+    if (el) {
+      el.scrollIntoView?.({ block: 'center' })
+      el.classList.add('search-hit')
+      window.setTimeout(() => el.classList.remove('search-hit'), 2000)
+    }
+    clearFocus()
+  }, [pendingFocus, selection, data, lines, focusTranscriptId, selectTranscript, clearFocus])
 
   // 発言クリック: 未選択・印なし → その位置から再生
   const handleLineClick = (index: number): void => {

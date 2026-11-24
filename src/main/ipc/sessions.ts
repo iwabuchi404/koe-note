@@ -24,6 +24,8 @@ import {
   updateSession
 } from '../services/sessionStore'
 import { handle } from './handle'
+import { searchWorkspace } from '../services/sessionSearch'
+import type { ConversationSearchResult } from '@shared/conversationSearch'
 
 /** セッションルートを解決する（workspaceRoot 配下に固定） */
 function sessionsRoot(): string {
@@ -89,6 +91,16 @@ export function registerSessionsIpc(): void {
       return listSessions(sessionsRoot())
     } catch (error) {
       throw toAppError(error, 'セッション一覧の取得に失敗しました')
+    }
+  })
+
+  // 全文検索（タイトル・メモ・本文横断）
+  handle('sessions:search', async (event, query: string): Promise<ConversationSearchResult[]> => {
+    try {
+      if (typeof query !== 'string') return []
+      return searchWorkspace(workspaceRoot(), sessionsRoot(), query)
+    } catch (error) {
+      throw toAppError(error, '会話の検索に失敗しました')
     }
   })
 

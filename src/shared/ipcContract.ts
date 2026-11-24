@@ -30,6 +30,7 @@ import type {
   SessionState,
   SessionTranscriptRef
 } from './session'
+import type { ConversationSearchResult } from './conversationSearch'
 import type { TranscriptResult } from './transcript'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 
@@ -119,6 +120,8 @@ export interface IpcContract {
   'sessions:delete': { req: [sessionId: string]; res: void }
   /** F3: セッション音声をチャンクから単一ファイルへ書き出す。戻り値は書き込みバイト数 */
   'sessions:exportAudio': { req: [sessionId: string, sourceId: string | undefined, destPath: string]; res: number }
+  /** MT-2: タイトル・メモ・本文の全文検索 */
+  'sessions:search': { req: [query: string]; res: ConversationSearchResult[] }
 
   // ---- ライブ文字起こし（Phase 2: renderer→main→WS/HTTP） ----
   'transcription:connect': {

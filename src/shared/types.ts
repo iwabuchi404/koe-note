@@ -25,6 +25,7 @@ import type {
   SpeechServerStatusEvent,
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
+import type { ConversationSearchResult } from './conversationSearch'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 import type { TranscriptResult } from './transcript'
 import type {
@@ -421,6 +422,8 @@ export interface ElectronAPI {
   sessionDelete: (sessionId: string) => Promise<void>
   /** セッション音声をチャンクから単一ファイルへ書き出す（戻り値はバイト数） */
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) => Promise<number>
+  /** MT-2: タイトル・メモ・本文の全文検索 */
+  searchConversations: (query: string) => Promise<ConversationSearchResult[]>
 
   // ---- ライブ文字起こし（Phase 2: WS は main が保持） ----
   /** WS 接続を main 側に張る。同時に1接続のみ */

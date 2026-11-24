@@ -4,6 +4,7 @@ import {
   type ConversationListItem,
   type ConversationStatus
 } from '@shared/conversationList'
+import type { ConversationSearchHit } from '@shared/conversationSearch'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useConversationList } from './useConversationList'
 
@@ -25,8 +26,8 @@ const startTime = (item: ConversationListItem): string => {
  * v2 セッション＋旧形式ファイルを日付グループで表示する。
  */
 const ConversationList: React.FC = () => {
-  const { selection, select, refreshConversations } = useWorkspace()
-  const { groups, query, setQuery } = useConversationList()
+  const { selection, select, focusConversation, refreshConversations } = useWorkspace()
+  const { groups, query, setQuery, hitsFor } = useConversationList()
   // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
   // 行メニュー開閉・削除確認の対象（'kind:key' で一意化）
@@ -88,6 +89,19 @@ const ConversationList: React.FC = () => {
     }
   }
 
+  // 検索ヒットをクリック: 会話を選択し、本文ヒットならその行へジャンプ
+  const jumpToHit = (item: ConversationListItem, hit: ConversationSearchHit): void => {
+    handleSelect(item)
+    if (hit.where === 'body' && hit.start !== undefined) {
+      focusConversation({
+        kind: item.kind,
+        key: item.key,
+        transcriptId: hit.transcriptId ?? null,
+        start: hit.start
+      })
+    }
+  }
+
   // 削除: 選択中の行を消した場合は選択も解除する
   const deleteItem = async (item: ConversationListItem): Promise<void> => {
     setMenuKey(null)
@@ -114,8 +128,8 @@ const ConversationList: React.FC = () => {
         <input
           className="search-input"
           type="search"
-          placeholder="タイトルで検索"
-          aria-label="タイトルで検索"
+          placeholder="タイトル・本文・メモで検索"
+          aria-label="タイトル・本文・メモで検索"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -175,6 +189,23 @@ const ConversationList: React.FC = () => {
                   )}
                 </span>
               </button>
+              {hitsFor(item)
+                .filter((hit) => hit.where !== 'title')
+                .slice(0, 2)
+                .map((hit, index) => (
+                  <button
+                    key={`snip-${index}`}
+                    type="button"
+                    className="sess-snippet"
+                    data-testid="search-snippet"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      jumpToHit(item, hit)
+                    }}
+                  >
+                    {hit.where === 'memo' ? `メモ: ${hit.snippet}` : hit.snippet}
+                  </button>
+                ))}
               <div className="sess-actions">
                 <button
                   type="button"

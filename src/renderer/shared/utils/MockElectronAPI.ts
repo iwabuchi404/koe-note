@@ -7,6 +7,12 @@
 import type { AppSettings, ElectronAPI } from '@shared/types';
 import type { Session } from '@shared/session';
 import type { TranscriptResult } from '@shared/transcript';
+import {
+  findSegmentHits,
+  makeSnippet,
+  type ConversationSearchHit,
+  type ConversationSearchResult
+} from '@shared/conversationSearch';
 
 // モックファイルデータ
 const mockFiles = [
@@ -453,6 +459,24 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   sessionExportAudio: async (sessionId, sourceId, destPath) => {
     console.log('Mock sessionExportAudio:', sessionId, sourceId, destPath)
     return 0
+  },
+  searchConversations: async (query) => {
+    const q = query.trim()
+    if (q.length === 0) return []
+    const results: ConversationSearchResult[] = []
+    for (const session of mockSessions) {
+      const hits: ConversationSearchHit[] = []
+      const titleSnippet = session.meta?.title ? makeSnippet(session.meta.title, q) : null
+      if (titleSnippet) hits.push({ where: 'title', snippet: titleSnippet })
+      const memoSnippet = session.meta?.memo ? makeSnippet(session.meta.memo, q) : null
+      if (memoSnippet) hits.push({ where: 'memo', snippet: memoSnippet })
+      for (const ref of session.transcripts) {
+        const transcript = mockTranscripts[ref.id]
+        if (transcript) hits.push(...findSegmentHits(q, transcript.segments, ref.id, ref.sourceId))
+      }
+      if (hits.length > 0) results.push({ kind: 'session', key: session.id, hits })
+    }
+    return results
   },
 
   // ライブ文字起こし

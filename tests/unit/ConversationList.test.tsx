@@ -1,7 +1,8 @@
 /**
- * ConversationList - 左ペイン一覧の検索プレースホルダーとインラインリネーム
+ * ConversationList - 左ペイン一覧の検索・インラインリネーム・行メニュー
  *
- * - 検索はタイトル一致のみを明示（placeholder「タイトルで検索」）
+ * - 検索はタイトル一致＋全文検索（本文・メモ）を併用（MT-2）
+ * - 本文ヒットはスニペット行を出し、クリックで会話選択＋行ジャンプ先をセット
  * - セッション行のタイトルはダブルクリックでインライン編集できる
  *   （Enter/blur で確定 → sessionUpdate ＋一覧再読込、Escape で取消）
  * - 旧形式行はリネーム不可
@@ -9,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installElectronAPI, type ElectronAPIMock } from '../mocks/electronAPI'
-import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
+import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import ConversationList from '@renderer/features/library/ConversationList'
 import { createSession, type Session } from '@shared/session'
 import { DEFAULT_ENCODING } from '@shared/audioFormat'
@@ -49,6 +50,12 @@ const LEGACY_FILE: AudioFile = {
 }
 
 let api: ElectronAPIMock
+// WorkspaceContext の状態を観測するプローブ
+let ctxRef: ReturnType<typeof useWorkspace> | null = null
+const Probe = (): null => {
+  ctxRef = useWorkspace()
+  return null
+}
 
 const renderList = (sessions: Session[] = [buildSession('朝会メモ')], files: AudioFile[] = []) => {
   api = installElectronAPI({
@@ -57,6 +64,7 @@ const renderList = (sessions: Session[] = [buildSession('朝会メモ')], files:
   })
   render(
     <WorkspaceProvider>
+      <Probe />
       <ConversationList />
     </WorkspaceProvider>
   )
@@ -65,13 +73,105 @@ const renderList = (sessions: Session[] = [buildSession('朝会メモ')], files:
 
 beforeEach(() => {
   localStorage.clear()
+  ctxRef = null
 })
 
 describe('検索ボックス', () => {
-  it('プレースホルダーが「タイトルで検索」', async () => {
+  it('プレースホルダーが検索対象を明示する', async () => {
     renderList()
-    expect(screen.getByPlaceholderText('タイトルで検索')).toBeTruthy()
+    expect(screen.getByPlaceholderText('タイトル・本文・メモで検索')).toBeTruthy()
     await screen.findByText('朝会メモ')
+  })
+})
+
+describe('全文検索（MT-2）', () => {
+  it('タイトル不一致でも本文ヒットで行が残りスニペットが出る', async () => {
+    renderList()
+    api.searchConversations = vi.fn().mockResolvedValue([
+      {
+        kind: 'session',
+        key: SESSION_ID,
+        hits: [
+          {
+            where: 'body',
+            transcriptId: 'live-001',
+            segmentIndex: 0,
+            start: 12.5,
+            sourceId: 'microphone',
+            snippet: '…テスト本文の一部…'
+          }
+        ]
+      }
+    ])
+
+    fireEvent.change(screen.getByPlaceholderText('タイトル・本文・メモで検索'), {
+      target: { value: 'テスト本文' }
+    })
+    // タイトルにマッチしないが本文ヒットで表示される
+    expect(await screen.findByText('朝会メモ')).toBeTruthy()
+    expect(await screen.findByTestId('search-snippet')).toHaveTextContent('…テスト本文の一部…')
+  })
+
+  it('スニペットクリックで会話を選択し行ジャンプ先をセットする', async () => {
+    renderList()
+    api.searchConversations = vi.fn().mockResolvedValue([
+      {
+        kind: 'session',
+        key: SESSION_ID,
+        hits: [
+          { where: 'body', transcriptId: 'live-001', segmentIndex: 0, start: 12.5, snippet: '…本文…' }
+        ]
+      }
+    ])
+
+    fireEvent.change(screen.getByPlaceholderText('タイトル・本文・メモで検索'), {
+      target: { value: '本文' }
+    })
+    fireEvent.click(await screen.findByTestId('search-snippet'))
+
+    await waitFor(() =>
+      expect(ctxRef?.selection).toMatchObject({ kind: 'session', sessionId: SESSION_ID })
+    )
+    expect(ctxRef?.pendingFocus).toEqual({
+      kind: 'session',
+      key: SESSION_ID,
+      transcriptId: 'live-001',
+      start: 12.5
+    })
+  })
+
+  it('メモヒットは「メモ: 」接頭辞・クリックは選択のみでジャンプしない', async () => {
+    renderList()
+    api.searchConversations = vi.fn().mockResolvedValue([
+      { kind: 'session', key: SESSION_ID, hits: [{ where: 'memo', snippet: '…予算メモ…' }] }
+    ])
+
+    fireEvent.change(screen.getByPlaceholderText('タイトル・本文・メモで検索'), {
+      target: { value: '予算' }
+    })
+    const snippet = await screen.findByTestId('search-snippet')
+    expect(snippet).toHaveTextContent('メモ: …予算メモ…')
+
+    fireEvent.click(snippet)
+    await waitFor(() =>
+      expect(ctxRef?.selection).toMatchObject({ kind: 'session', sessionId: SESSION_ID })
+    )
+    expect(ctxRef?.pendingFocus).toBeNull()
+  })
+
+  it('タイトルヒットのみではスニペット行を出さない', async () => {
+    renderList()
+    api.searchConversations = vi.fn().mockResolvedValue([
+      { kind: 'session', key: SESSION_ID, hits: [{ where: 'title', snippet: '…予算…' }] }
+    ])
+
+    fireEvent.change(screen.getByPlaceholderText('タイトル・本文・メモで検索'), {
+      target: { value: '予算' }
+    })
+    expect(await screen.findByText('朝会メモ')).toBeTruthy()
+    // hitMap 適用まで待ってから確認
+    await waitFor(() => expect(api.searchConversations).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId('search-snippet')).toBeNull())
   })
 })
 

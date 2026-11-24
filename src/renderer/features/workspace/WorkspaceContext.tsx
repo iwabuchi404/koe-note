@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useState, ReactNode } from 'react'
+import type { ConversationFocus } from '@shared/conversationSearch'
 
 /**
  * 選択中の会話（v2 セッション or 旧形式ファイル）
@@ -34,6 +35,11 @@ interface WorkspaceContextType {
   /** 選択中の会話（未選択 = null。空状態を表示する） */
   selection: ConversationSelection | null
   select: (selection: ConversationSelection | null) => void
+  /** 検索ヒットからの行ジャンプ先。ビューが消費したら clearFocus する */
+  pendingFocus: ConversationFocus | null
+  /** select の後に呼ぶ。次に開く会話のどの行に飛ぶかを保持する */
+  focusConversation: (focus: ConversationFocus) => void
+  clearFocus: () => void
   /** ▾ で選んだ今回の音源 */
   sourceChoice: SourceChoice
   setSourceChoice: (choice: SourceChoice) => void
@@ -49,6 +55,7 @@ const WorkspaceContext = createContext<WorkspaceContextType | null>(null)
 
 export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [selection, setSelection] = useState<ConversationSelection | null>(null)
+  const [pendingFocus, setPendingFocus] = useState<ConversationFocus | null>(null)
   // 音源・マイク選択は再起動しても残す（録り逃し防止）
   const [sourceChoice, setSourceChoiceState] = useState<SourceChoice>(readSourceChoice)
   const [micDeviceId, setMicDeviceIdState] = useState<string | null>(readMicDeviceId)
@@ -56,6 +63,16 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
 
   const select = useCallback((next: ConversationSelection | null) => {
     setSelection(next)
+    // フォーカスは行ジャンプ専用。通常選択では残さない
+    setPendingFocus(null)
+  }, [])
+
+  const focusConversation = useCallback((focus: ConversationFocus) => {
+    setPendingFocus(focus)
+  }, [])
+
+  const clearFocus = useCallback(() => {
+    setPendingFocus(null)
   }, [])
 
   const setSourceChoice = useCallback((choice: SourceChoice) => {
@@ -81,6 +98,9 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       value={{
         selection,
         select,
+        pendingFocus,
+        focusConversation,
+        clearFocus,
         sourceChoice,
         setSourceChoice,
         micDeviceId,

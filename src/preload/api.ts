@@ -150,6 +150,8 @@ export const api: ElectronAPI = {
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) =>
     invoke('sessions:exportAudio', sessionId, sourceId, destPath),
 
+  searchConversations: (query: string) => invoke('sessions:search', query),
+
   // ---- ライブ文字起こし（WS は main が保持） ----
   transcriptionConnect: (serverUrl, language, connectionId, options) =>
     invoke('transcription:connect', serverUrl, language, connectionId, options),

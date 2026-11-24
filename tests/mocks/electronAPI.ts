@@ -130,6 +130,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     sessionLoadTranscript: vi.fn().mockRejectedValue(new Error('transcript が見つかりません')),
     sessionDelete: vi.fn().mockResolvedValue(undefined),
     sessionExportAudio: vi.fn().mockResolvedValue(0),
+    searchConversations: vi.fn().mockResolvedValue([]),
 
     // ---- ライブ文字起こし ----
     transcriptionConnect: vi.fn().mockResolvedValue(true),
