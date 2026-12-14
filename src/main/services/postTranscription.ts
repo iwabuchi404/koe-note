@@ -3,13 +3,15 @@
  *
  * TranscriptionQueue から呼ばれる。対象は2種類:
  *   - file:    既存の音声ファイルを丸ごと文字起こしし、結果を job.result で返す
- *   - session: v2 セッションのチャンクを順に文字起こしし、音声上の実値
- *              タイムスタンプ（audioOffsetSeconds + segment.start）を持つ
- *              TranscriptResult を transcripts/post-NNN.json として保存する
+ *   - session: v2 セッションのチャンクを連続 PCM に復元（MT-1 通し音声）し、
+ *              固定長ブロックごとに文字起こし。音声上の実値タイムスタンプ
+ *              （block.startSeconds + segment.start）を持つ TranscriptResult を
+ *              transcripts/post-NNN.json として保存する
  *
  * WS の足回りは whisperClient.whisperCall を再利用する。
  */
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import type { TranscriptionResult } from '@shared/types'
 import type { SessionFillJobTarget, TranscriptionJob } from '@shared/transcriptionJob'
@@ -21,11 +23,15 @@ import {
   withTranscriptStatus
 } from '@shared/transcript'
 import type { TranscriptResult, TranscriptSegment } from '@shared/transcript'
+import { splitIntoBlocks } from '@shared/audioBlocks'
+import { float32ToWav16 } from '@shared/audioFormat'
 import { AppError } from '../core/errors'
 import { whisperCall } from './whisperClient'
 import { loadSession, loadSessionTranscript, saveSessionTranscript } from './sessionStore'
 import { presentChunkNumbers } from '@shared/session'
 import { writeLog } from './appLog'
+import { loadContinuousAudio } from './audioContinuous'
+import type { ContinuousAudio } from './audioContinuous'
 import type { TranscriptionJobExecutor } from './transcriptionQueue'
 
 export type TranscribeFileFn = (
@@ -80,6 +86,12 @@ export function transcribeAudioFile(
   })
 }
 
+/** 連続音声ローダの型（テスト注入用） */
+export type LoadContinuousFn = (
+  sessionDirPath: string,
+  chunks: Array<{ file: string; audioOffsetSeconds: number; durationSeconds: number }>
+) => Promise<ContinuousAudio>
+
 export interface PostTranscriptionDeps {
   /** sessions/ のルート（resolveWithinRoot 済みの絶対パス） */
   sessionsRoot: () => string
@@ -90,6 +102,11 @@ export interface PostTranscriptionDeps {
    * 未指定なら faster-whisper のみ受け付ける既定実装を使う。
    */
   transcribeFileFor?: (engine: string, model: string) => TranscribeFileFn
+  /**
+   * 連続音声の復元（MT-1 通し音声清書）。未指定なら実デコード。
+   * テストでは合成 PCM を返す偽物を注入する。
+   */
+  loadContinuous?: LoadContinuousFn
 }
 
 /** TranscriptionQueue へ渡す executor を組み立てる */
@@ -134,12 +151,14 @@ export function createPostTranscriptionExecutor(
     }
 
     const outcome = await transcribeSessionSource(
+      rootDir,
       path.join(rootDir, sessionId),
       session,
       source.id,
       source.audio.chunks,
       job,
-      transcribeFile
+      transcribeFile,
+      deps.loadContinuous ?? loadContinuousAudio
     )
 
     saveSessionTranscript(rootDir, sessionId, outcome.transcript)
@@ -172,20 +191,24 @@ interface SessionSourceOutcome {
 }
 
 /**
- * セッションの1ソースをチャンク順に文字起こしする
+ * セッションの1ソースを通し音声で文字起こしする（MT-1）
  *
- * 各セグメントのタイムスタンプはチャンクの audioOffsetSeconds に
- * セグメント内相対値を足した実値（ライブと同じ座標系）。
- * 途中のチャンクが失敗した場合は部分結果を failed として返す
- * （呼び出し側が保存したうえでジョブを failed にする）。
+ * チャンクを連続 PCM に復元 → 固定長ブロックに分割 → ブロックごとに
+ * 一時 WAV を書き出して transcribe_file に流す。3秒チャンク個別認識と違い
+ * whisper の内部窓（30秒）いっぱいの文脈で認識できる。
+ * 各セグメントのタイムスタンプはブロック先頭オフセットを足した実値
+ * （ライブと同じ座標系）。ブロック完了ごとに部分保存し、
+ * 途中失敗は部分結果を failed として返す。
  */
 async function transcribeSessionSource(
+  rootDir: string,
   sessionDirPath: string,
   session: { id: string; transcripts: Array<{ id: string }> },
   sourceId: string,
-  chunks: Array<{ file: string; audioOffsetSeconds: number }>,
+  chunks: Array<{ file: string; audioOffsetSeconds: number; durationSeconds: number }>,
   job: TranscriptionJob,
-  transcribeFile: TranscribeFileFn
+  transcribeFile: TranscribeFileFn,
+  loadContinuous: LoadContinuousFn
 ): Promise<SessionSourceOutcome> {
   let transcript = createTranscript({
     id: nextPostTranscriptId(session),
@@ -197,25 +220,38 @@ async function transcribeSessionSource(
     language: job.language
   })
 
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koenote-post-'))
   try {
-    for (const chunk of chunks) {
-      const chunkPath = path.join(sessionDirPath, chunk.file)
-      const result = await transcribeFile(chunkPath, job.language)
+    const continuous = await loadContinuous(sessionDirPath, chunks)
+    const blocks = splitIntoBlocks(continuous.samples, continuous.sampleRate)
+    writeLog(
+      `post文字起こし: session ${session.id}/${sourceId} 連続音声 ` +
+        `${(continuous.samples.length / continuous.sampleRate).toFixed(1)}秒 → ${blocks.length} ブロック`
+    )
+
+    for (const [index, block] of blocks.entries()) {
+      const blockPath = path.join(tmpDir, `block_${String(index).padStart(3, '0')}.wav`)
+      fs.writeFileSync(blockPath, Buffer.from(float32ToWav16(block.samples, continuous.sampleRate)))
+      const result = await transcribeFile(blockPath, job.language)
       for (const segment of result.segments) {
         transcript = appendTranscriptSegment(transcript, {
-          start: chunk.audioOffsetSeconds + segment.start,
-          end: chunk.audioOffsetSeconds + segment.end,
+          start: block.startSeconds + segment.start,
+          end: block.startSeconds + segment.end,
           text: segment.text
         })
       }
+      // ブロックごとに部分保存（途中でアプリが落ちてもここまでの結果は残る）
+      saveSessionTranscript(rootDir, session.id, transcript)
     }
     return { transcript: withTranscriptStatus(transcript, 'completed') }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return {
       transcript: withTranscriptStatus(transcript, 'failed'),
-      error: `チャンクの文字起こしに失敗しました: ${message}`
+      error: `通し音声の文字起こしに失敗しました: ${message}`
     }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
   }
 }
 
