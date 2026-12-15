@@ -8,15 +8,26 @@
  * speech-bin/speech.exe を配置する（単体で動作、dll は不要）。
  * zip の展開には Windows 同梱の tar.exe（bsdtar, zip 対応）を使う。
  */
-import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { writeFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = process.env.SPEECH_CPP_VERSION ?? '0.11.0'
-const PLATFORM = process.env.SPEECH_CPP_PLATFORM ?? 'windows-x64-vulkan'
+const VERSION = process.env.SPEECH_CPP_VERSION ?? '0.18.1'
+
+function resolvePlatform(platform = process.platform, arch = process.arch) {
+  if (platform === 'win32') return 'windows-x64-vulkan'
+  if (platform === 'darwin' && arch === 'arm64') return 'macos-arm64-metal'
+  if (platform === 'linux' && arch === 'x64') return 'linux-x64-vulkan'
+  throw new Error(
+    `未対応のプラットフォームです (platform=${platform}, arch=${arch})。` +
+      'SPEECH_CPP_PLATFORM 環境変数で取得対象を明示してください（例: windows-x64-vulkan）'
+  )
+}
+
+const PLATFORM = process.env.SPEECH_CPP_PLATFORM ?? resolvePlatform()
 const URL = `https://github.com/nyosegawa/speech.cpp/releases/download/v${VERSION}/speech-${VERSION}-${PLATFORM}.zip`
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -54,6 +65,9 @@ async function main() {
     mkdirSync(outDir, { recursive: true })
     const dest = path.join(outDir, exeName)
     copyFileSync(found, dest)
+    if (process.platform !== 'win32') {
+      chmodSync(dest, 0o755)
+    }
     const size = statSync(dest).size
     if (size < 1_000_000) {
       throw new Error(`配置した ${exeName} が小さすぎます（${size}B）— 展開失敗の疑い`)

@@ -2,7 +2,7 @@
 
 （2026-12-15 作成。実装手順・厳守事項は `doc/speechcpp-default-handoff.md` を参照）
 
-状態: **進行中（SC-1〜SC-2 完了、SC-3〜SC-5 実装待ち）**
+状態: **進行中（SC-1〜SC-3 完了、SC-4〜SC-5 実装待ち）**
 
 ---
 
@@ -216,7 +216,7 @@
 |---|---|---|---|
 | SC-1 | `speech.cpp` 既定化 ＆ 既定モデル `kanaria-v1.0` 統一 | 既定値一元化、既存設定互換維持、テスト更新・通過 | 完了 |
 | SC-2 | `faster-whisper` Python サーバーの遅延起動化 | 起動時無条件 start 削除、遅延起動＋ユニットテスト通過 | 完了 |
-| SC-3 | `scripts/fetch-speech-bin.mjs` の `v0.18.1` 最新化・OS 別対応 | バージョン更新・プラットフォーム自動判定・構文確認 | 未着手 |
+| SC-3 | `scripts/fetch-speech-bin.mjs` の `v0.18.1` 最新化・OS 別対応 | バージョン更新・プラットフォーム自動判定・構文確認 | 完了 |
 | SC-4 | v0.18.1 全 15 モデル対応・量子化内部契約・多言語設定拡張 | 純粋関数テスト追加・UI 表記更新・`verify`/`build` 通過 | 未着手 |
 | SC-5 | 統合検証 ＆ 実バイナリ確認（可能なら） | `npm run verify` / `npm run build` 全通過、ログ更新 | 未着手 |
 
@@ -238,3 +238,9 @@
   - `src/renderer/features/transcription/useTranscriptionStatus.ts`: faster-whisper 選択＋モデル導入済み＋サーバー未起動時に `speechStartServer()` を1回だけ非ブロッキング試行、成功後は状態を再取得、失敗時は `server-stopped` のまま
   - テスト追加: `tests/unit/whisperServer.test.ts`（4件: 既起動/external/通常起動/合流）、`StatusBar.test.tsx`（遅延起動成功・失敗・モデル未導入・speech.cpp では起動しないことを検証）
   - 検証: `npm run verify` exit 0（typecheck エラー 0、47 files / 566 tests passed、8.16s）、`npm run build` exit 0（webpack warnings のみ）
+- 2026-12-15 SC-3 完了:
+  - `scripts/fetch-speech-bin.mjs`: 既定 `VERSION` を `0.18.1` に更新
+  - `resolvePlatform()` 追加（win32→`windows-x64-vulkan`、darwin arm64→`macos-arm64-metal`、linux x64→`linux-x64-vulkan`、その他は `SPEECH_CPP_PLATFORM` 明示を案内するエラー）。`SPEECH_CPP_PLATFORM` による上書きは維持
+  - 非 Windows 配置時に `chmodSync(dest, 0o755)` を付与
+  - CI の `speech-bin` キャッシュキーは `hashFiles('scripts/fetch-speech-bin.mjs')` のためスクリプト更新で自動切替（ワークフロー変更不要・確認済み）
+  - 検証: `node --check scripts/fetch-speech-bin.mjs` exit 0
