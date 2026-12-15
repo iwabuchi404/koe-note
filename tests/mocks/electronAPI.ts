@@ -85,10 +85,11 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
 
     // ---- 設定 ----
     loadSettings: vi.fn().mockResolvedValue(DEFAULT_SETTINGS),
+    saveSettings: vi.fn().mockResolvedValue(undefined),
 
     // ---- 文字起こしサーバー ----
     speechGetServerStatus: vi.fn().mockResolvedValue({ isRunning: false }),
-    speechStartServer: vi.fn().mockResolvedValue(true),
+    speechStartServer: vi.fn().mockResolvedValue(undefined),
     speechStopServer: vi.fn().mockResolvedValue(undefined),
     speechChangeModel: vi.fn().mockResolvedValue(true),
     onSpeechServerStatus: vi.fn((callback) => subscribe('speech:serverStatus', callback)),

@@ -167,7 +167,7 @@
 |---|---|---|---|
 | CT-1 | 不要テスト 4 本＋未使用 `src/` 5 本の削除 | 参照ゼロ確認、削除後 `tsc` / `build` 通過 | 完了 |
 | CT-2 | テスト分離（`ttsAccuracy`）・環境分離（`node`/`jsdom`）・ノイズ除去 | `npm test` pass、stderr ノイズ 0、`tsconfig.test.json` 整理 | 完了 |
-| CT-3 | テスト型エラー 21 件解消 ＆ `ConversationPane.test.tsx` 分割 | `npm run typecheck` エラー 0、既存テスト観点 100% 維持 | 未着手 |
+| CT-3 | テスト型エラー 21 件解消 ＆ `ConversationPane.test.tsx` 分割 | `npm run typecheck` エラー 0、既存テスト観点 100% 維持 | 完了 |
 | CT-4 | `.github/workflows/ci.yml` ゼロ再構築 | 3 ジョブ構成 YAML 作成、ローカル同コマンド通過 | 未着手 |
 | CT-5 | 統合検証 ＆ 進捗・ログ更新 | `npm run verify` / `npm run build` 全通過 | 未着手 |
 
@@ -178,3 +178,4 @@
 - 2026-12-15 プラン作成（全 48 テストファイルの参照解析・`npm run verify` 実測に基づき CT-1〜CT-5 を策定。ESLint はスコープ外で合意）
 - 2026-12-15 CT-1 完了: テスト 4 本（`chunkViews` / `AudioChunkCalculator` / `chunkReport` / `recordingManifest`）と未使用 `src/` 5 本（`chunkWindow.ts` / `AudioChunkCalculator.ts` / `chunkReport.ts` / `recordingManifest.ts` / `features/library/types.ts`）を削除。`session.ts`・`audioFormat.ts` の削除ファイルを指すコメントを調整。`npx tsc --noEmit -p tsconfig.json` エラー 0、`npm run build` 成功（webpack 3 warnings のみ）
 - 2026-12-15 CT-2 完了: `vitest.config.ts` を `environment: 'node'` 既定に変更し `ttsAccuracy.test.ts` を exclude。`vitest.accuracy.config.ts` 新設と `test:accuracy` 追加（実測 8 tests / 22秒 / pass）。レポート出力を `test-results/tts-accuracy/` に変更し `.gitignore` に `test-results/` 追加。`package.json` のテストスクリプトを整理（`test`/`test:ci` = `vitest run`、`test:unit` = `tests/unit`）。jsdom が必要な 12 ファイルに `// @vitest-environment jsdom` を付与（`*.tsx` 9 本 + `ConversationHeaderMeta.test.tsx` + `modelRemove.test.ts` + `postTranscriptionClient.test.ts`）。`tests/setup.ts` に `HTMLMediaElement` の `play/pause/load` モック追加。`MockElectronAPI.ts` の `console.log` をテスト時のみ抑止。`tsconfig.test.json` から `playwright.config.ts` を削除。`npm test`: 43 files / 558 passed / 6.25s / stderr ノイズ 0
+- 2026-12-15 CT-3 完了: `tests/mocks/electronAPI.ts` に `saveSettings` 追加・`speechStartServer` の戻り値を型に一致。`conversation.test.ts`（`bitRate` → `mp3BitrateKbps`）・`conversationList.test.ts`（`sourceId`/`language` 補完）・`speechCppLive.test.ts`（`release` をオブジェクトプロパティで保持）の型エラーを修正。`ConversationPane.test.tsx`（1,059 行・20 ケース）を `tests/helpers/conversationPaneHarness.tsx` + 4 ファイル（`ConversationPane.live.test.tsx` 8件 / `.playback` 3件 / `.menu` 4件 / `.edit` 5件）に分割し、`vi.mocked` でモック検証を型付け。元ファイル削除。`npm run typecheck` エラー 0、`npm test` 46 files / 558 passed、`npm run build` 成功

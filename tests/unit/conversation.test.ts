@@ -26,7 +26,7 @@ const buildSource = (id: string, kind: SessionSource['kind']): SessionSource => 
   audio: {
     dir: `audio/${id}`,
     format: 'mp3',
-    encoding: { sampleRate: 44100, channels: 1, bitRate: 128 },
+    encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
     chunks: []
   }
 })

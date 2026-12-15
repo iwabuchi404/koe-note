@@ -144,12 +144,13 @@ describe('SpeechCppLiveEngine', () => {
 
   it('連続チャンクは1つずつ順番に POST される', async () => {
     const order: number[] = []
-    let release: (() => void) | null = null
+    // クロージャ内の代入を TS の制御フロー解析が追えないため、プロパティで保持する
+    const gate: { release: (() => void) | null } = { release: null }
     postWav.mockImplementation(async (opts: { uploadName: string }) => {
       const n = parseInt(opts.uploadName.replace(/\D/g, ''), 10)
       order.push(n)
       await new Promise<void>((resolve) => {
-        release = resolve
+        gate.release = resolve
       })
       return makeResult()
     })
@@ -162,7 +163,7 @@ describe('SpeechCppLiveEngine', () => {
     await flush()
     // 1つ目の POST が終わるまで2つ目は始まらない
     expect(order).toEqual([1])
-    release?.()
+    gate.release?.()
     await vi.waitFor(() => expect(order).toEqual([1, 2]))
   })
 

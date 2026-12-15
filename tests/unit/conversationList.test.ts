@@ -85,6 +85,8 @@ describe('listItemFromSession', () => {
               mode: 'live',
               engine: 'faster-whisper',
               model: 'small',
+              sourceId: 'microphone',
+              language: 'ja',
               status: 'running',
               createdAt: '2026-11-23T14:00:00.000Z'
             }
