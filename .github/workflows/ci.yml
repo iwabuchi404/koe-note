@@ -2,11 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main, 'refactor/**']
+    branches: [main, 'feat/**', 'fix/**', 'refactor/**']
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  verify:
     name: typecheck / vitest / build
     runs-on: windows-latest
     steps:
@@ -17,12 +21,25 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:ci
       - run: npm run build
+
+  python-contract:
+    name: whisper-server protocol contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      # transcriber.py は faster_whisper を遅延 import するため ML 依存は不要
+      - run: pip install websockets pytest
+      - run: pytest whisper-server/tests/test_protocol.py
 
   package:
     name: electron-builder パッケージ検証
-    needs: test
+    needs: verify
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,8 +49,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # speech-bin は gitignore のため CI で取得する
-      - run: npm run fetch:speech-bin
+      # speech-bin は gitignore のため CI で取得する（取得スクリプトのハッシュでキャッシュ）
+      - name: Cache speech-bin
+        id: speech-cache
+        uses: actions/cache@v4
+        with:
+          path: speech-bin
+          key: speech-bin-${{ runner.os }}-${{ hashFiles('scripts/fetch-speech-bin.mjs') }}
+      - name: speech.cpp バイナリを取得
+        if: steps.speech-cache.outputs.cache-hit != 'true'
+        run: npm run fetch:speech-bin
       - run: npx electron-builder --dir --win
       - name: speech.cpp バイナリの同梱確認
         shell: pwsh
