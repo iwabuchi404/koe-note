@@ -1,3 +1,5 @@
+import type { TranscriptionLanguage } from '@shared/languages'
+
 /**
  * 録音中の状態型（旧 AdvancedRecordingTabData から移設・改名）
  * タブ機構の廃止に伴い features/tabs から recording feature へ移動した。
@@ -24,7 +26,7 @@ export interface RecordingState {
   transcriptionSettings: {
     enabled: boolean
     serverUrl: string
-    language: 'ja' | 'en' | 'auto'
+    language: TranscriptionLanguage
     model: string  // 動的なモデルIDに対応
   }
 

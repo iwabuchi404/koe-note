@@ -68,4 +68,19 @@ describe('buildStartConfig', () => {
     expect(buildStartConfig(base, 'both', null).recordingSettings.source).toBe('separate')
     expect(buildStartConfig(base, 'desktop', null).recordingSettings.source).toBe('desktop')
   })
+
+  it('多言語コードを保持し、未知の言語は ja にフォールバックする', () => {
+    const zh = buildStartConfig(
+      { ...base, transcription: { ...base.transcription, language: 'zh' } },
+      'microphone',
+      null
+    )
+    expect(zh.transcriptionSettings.language).toBe('zh')
+    const unknown = buildStartConfig(
+      { ...base, transcription: { ...base.transcription, language: 'xx' } },
+      'microphone',
+      null
+    )
+    expect(unknown.transcriptionSettings.language).toBe('ja')
+  })
 })

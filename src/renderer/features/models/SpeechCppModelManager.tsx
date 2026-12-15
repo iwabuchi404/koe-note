@@ -7,6 +7,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from '@shared/speechCpp'
+import { TRANSCRIPTION_LANGUAGES } from '@shared/languages'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import './ModelDownloader.css'
 
@@ -21,6 +22,17 @@ function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 MB'
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
   return `${Math.round(bytes / 1024 ** 2)} MB`
+}
+
+const LANGUAGE_SHORT_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  TRANSCRIPTION_LANGUAGES.map(({ code, label }) => [code, label.split('（')[0]])
+)
+
+function formatLanguageBadge(languages: string[]): string | null {
+  const list = languages.filter((code) => code && code !== 'any')
+  if (list.length === 0) return null
+  if (list.length >= 2) return `多言語（${list.length}言語）`
+  return LANGUAGE_SHORT_LABELS[list[0]] ?? list[0]
 }
 
 export const SpeechCppModelManager: React.FC = () => {
@@ -130,7 +142,7 @@ export const SpeechCppModelManager: React.FC = () => {
   if (status === 'unavailable') {
     return (
       <div className="model-downloader">
-        <h3>speech.cpp モデル（実験的エンジン）</h3>
+        <h3>speech.cpp モデル</h3>
         <p className="model-description">
           speech.cpp バイナリが見つかりません。`speech-bin/` への配置か SPEECH_CPP_PATH
           環境変数の設定が必要です。
@@ -141,7 +153,7 @@ export const SpeechCppModelManager: React.FC = () => {
 
   return (
     <div className="model-downloader">
-      <h3>speech.cpp モデル（実験的エンジン）</h3>
+      <h3>speech.cpp モデル</h3>
 
       {error && (
         <div className="error-message">
@@ -154,6 +166,7 @@ export const SpeechCppModelManager: React.FC = () => {
         {models.map((model) => {
           const pull = pulling.get(model.name)
           const isPulling = pull !== undefined
+          const languageBadge = formatLanguageBadge(model.languages)
           return (
             <div key={model.name} className="model-item">
               <div className="model-info">
@@ -161,7 +174,8 @@ export const SpeechCppModelManager: React.FC = () => {
                 <div className="model-details">
                   <span className="model-size">サイズ: {formatBytes(model.sizeBytes)}</span>
                   {model.type && <span className="model-version">{model.type}</span>}
-                  {model.languages.includes('ja') && <span className="model-license">ja</span>}
+                  {languageBadge && <span className="model-license">{languageBadge}</span>}
+                  {model.nonCommercial && <span className="model-license">非商用のみ</span>}
                 </div>
               </div>
 

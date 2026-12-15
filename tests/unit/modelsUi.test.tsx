@@ -11,6 +11,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installElectronAPI } from '../mocks/electronAPI'
 import type { ModelInfo } from '@shared/types'
 import type { SpeechCppModelInfo } from '@shared/speechCpp'
+import { TRANSCRIPTION_LANGUAGES } from '@shared/languages'
 
 // modelDownloadService は内部状態を持つシングルトンのためモジュールごと差し替え
 const service = vi.hoisted(() => ({
@@ -56,6 +57,14 @@ const makeSpeechModel = (overrides: Partial<SpeechCppModelInfo> = {}): SpeechCpp
   sizeBytes: 100 * 1024 * 1024,
   fetched: true,
   partialBytes: 0,
+  variants: [
+    {
+      type: 'q8_0',
+      sizeBytes: 100 * 1024 * 1024,
+      fetched: overrides.fetched ?? true,
+      partialBytes: 0
+    }
+  ],
   ...overrides
 })
 
@@ -138,6 +147,26 @@ describe('SpeechCppModelManager（日本語化＋削除のインライン確認�
     expect(screen.getAllByText(/^サイズ:/).length).toBe(2)
   })
 
+  it('見出し・言語バッジ・非商用バッジを表示する', async () => {
+    installApi([
+      makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria', languages: ['ja'] }),
+      makeSpeechModel({ name: 'multi', label: 'Multi', languages: ['ja', 'en'] }),
+      makeSpeechModel({
+        name: 'klab-asr-v1.0',
+        label: 'KLab',
+        languages: ['ja'],
+        nonCommercial: true
+      })
+    ])
+    render(<SpeechCppModelManager />)
+
+    expect(await screen.findByText('speech.cpp モデル')).toBeTruthy()
+    expect(screen.queryByText('speech.cpp モデル（実験的エンジン）')).toBeNull()
+    expect(screen.getAllByText('日本語').length).toBe(2)
+    expect(screen.getByText('多言語（2言語）')).toBeTruthy()
+    expect(screen.getByText('非商用のみ')).toBeTruthy()
+  })
+
   it('削除は確認後にのみ speechCppRemoveModel を呼ぶ', async () => {
     const api = installApi([makeSpeechModel()])
     const confirmSpy = vi.fn()
@@ -206,6 +235,14 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
     fireEvent.click(screen.getByTestId('settings-confirm-go'))
     await waitFor(() => expect(langSelect.value).toBe('ja'))
     expect(confirmSpy).not.toHaveBeenCalled()
+  })
+
+  it('言語選択肢が TRANSCRIPTION_LANGUAGES から生成される', async () => {
+    renderModal()
+    const langSelect = (await screen.findByLabelText('言語:')) as HTMLSelectElement
+    expect(Array.from(langSelect.options).map((option) => option.value)).toEqual(
+      TRANSCRIPTION_LANGUAGES.map((language) => language.code)
+    )
   })
 
   it('ダウンロード中の閉じる操作はインライン確認を経て onClose する', async () => {

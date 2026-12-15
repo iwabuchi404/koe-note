@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
-import { TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
+import {
+  isSpeechCppModelFetched,
+  TRANSCRIPTION_ENGINES,
+  type SpeechCppModelInfo
+} from '@shared/speechCpp'
 
 /** 文字起こしの健全性（StatusBar 左端の状態表示用） */
 export type TranscriptionHealth =
@@ -34,6 +38,7 @@ const ACTIVE: ReadonlySet<TranscriptionJob['status']> = new Set(['queued', 'runn
 export const useTranscriptionStatus = (engine: string, selectedModel: string): TranscriptionStatus => {
   const [serverRunning, setServerRunning] = useState<boolean | null>(null)
   const [installedModels, setInstalledModels] = useState<string[] | null>(null)
+  const [speechCppModels, setSpeechCppModels] = useState<SpeechCppModelInfo[] | null>(null)
   const [jobs, setJobs] = useState<TranscriptionJob[]>([])
   const batchTotalRef = useRef(0)
 
@@ -45,15 +50,11 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
       // 状態として存在しない。モデルが fetch 済みなら使える
       setServerRunning(true)
       void window.electronAPI.speechCppListModels().then((models) => {
-        if (!disposed) {
-          setInstalledModels(
-            models.filter((m) => m.task === 'recognition' && m.fetched).map((m) => m.name)
-          )
-        }
+        if (!disposed) setSpeechCppModels(models)
       }).catch(() => {
         // バイナリ未導入など — エンジン自体が使えない → サーバー停止相当
         if (!disposed) {
-          setInstalledModels([])
+          setSpeechCppModels([])
           setServerRunning(false)
         }
       })
@@ -120,7 +121,11 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
   const jobError = [...jobs].reverse().find((j) => j.status === 'failed')?.error ?? null
 
   let health: TranscriptionHealth = 'checking'
-  if (serverRunning !== null && installedModels !== null) {
+  if (engine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
+    if (serverRunning !== null && speechCppModels !== null) {
+      health = isSpeechCppModelFetched(speechCppModels, selectedModel) ? 'ok' : 'model-missing'
+    }
+  } else if (serverRunning !== null && installedModels !== null) {
     if (!installedModels.includes(selectedModel)) {
       health = 'model-missing'
     } else if (!serverRunning) {

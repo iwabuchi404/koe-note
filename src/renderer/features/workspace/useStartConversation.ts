@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { useRecordingContext, AdvancedRecordingConfig } from '@renderer/features/recording/RecordingContext'
 import { useSettings, type UserPreferences } from '@renderer/features/settings/SettingsContext'
 import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
+import { normalizeTranscriptionLanguage } from '@shared/languages'
 import { useWorkspace, SourceChoice } from './WorkspaceContext'
 
 /** UI の音源選択 → 録音パイプラインのソース指定 */
@@ -32,9 +33,7 @@ export const buildStartConfig = (
     transcriptionSettings: {
       enabled: true,
       serverUrl: 'ws://localhost:8770',
-      language: (settings.transcription.language === 'en' || settings.transcription.language === 'auto'
-        ? settings.transcription.language
-        : 'ja') as 'ja' | 'en' | 'auto',
+      language: normalizeTranscriptionLanguage(settings.transcription.language),
       engine,
       model: engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
         ? settings.transcription.speechCppModel

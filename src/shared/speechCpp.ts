@@ -34,18 +34,32 @@ export interface SpeechCppModelDef {
   id: string
   /** 表示名 */
   label: string
+  /** 短い補足説明（UI のモデル管理で表示可） */
+  note?: string
+  /** 非商用ライセンス限定モデルか（例: klab-asr-v1.0） */
+  nonCommercial?: boolean
 }
 
 /**
- * 初期対応モデル（改修計画§5.2 の P0/P1）。
- * `speech models` の実カタログ連携は Model Registry 導入時に置き換える。
+ * speech.cpp v0.18.1 の全 15 ASR（recognition）モデル。
+ * 優先順＝日本語実用候補 → 多言語主要候補 → 会話/ストリーミング/大型。
  */
 export const SPEECH_CPP_MODELS: readonly SpeechCppModelDef[] = [
+  { id: 'kanaria-v1.0', label: 'Kanaria v1.0（軽量・高速・日本語）' },
+  { id: 'haas-ja-v1.0', label: 'Haas-ja v1.0（標準・高速・日本語）' },
+  { id: 'haas-ja-v1.0-dialogue', label: 'Haas-ja v1.0 Dialogue（日本語会話特化）' },
   { id: 'parakeet-tdt_ctc-0.6b-ja', label: 'Parakeet 0.6B JA（高速・日本語）' },
-  { id: 'qwen3-asr-1.7b', label: 'Qwen3-ASR 1.7B（高精度・多言語）' },
-  { id: 'qwen3-asr-0.6b', label: 'Qwen3-ASR 0.6B（軽量・多言語）' },
-  { id: 'haas-ja-v1.0', label: 'Haas-ja v1.0（日本語特化）' },
-  { id: 'reazonspeech-v2', label: 'ReazonSpeech NeMo v2（日本語）' }
+  { id: 'parakeet-tdt_ctc-0.6b-ja-dialogue', label: 'Parakeet 0.6B JA Dialogue（日本語会話特化）' },
+  { id: 'reazonspeech-v2', label: 'ReazonSpeech v2（日本語・長時間対応）' },
+  { id: 'cohere-transcribe-2.0', label: 'Cohere Transcribe 2.0（高精度・14言語）' },
+  { id: 'cohere-transcribe-2.0-nano', label: 'Cohere Transcribe 2.0 Nano（軽量・14言語）' },
+  { id: 'qwen3-asr-0.6b', label: 'Qwen3-ASR 0.6B（軽量・30言語）' },
+  { id: 'qwen3-asr-1.7b', label: 'Qwen3-ASR 1.7B（高精度・30言語）' },
+  { id: 'parakeet-tdt-0.6b-v3', label: 'Parakeet 0.6B v3（25欧州言語）' },
+  { id: 'nemotron-3.5-asr-streaming-0.6b', label: 'Nemotron 3.5 Streaming 0.6B（低遅延・28言語）' },
+  { id: 'nemotron-3.5-asr-streaming-0.6b-ja-dialogue', label: 'Nemotron 3.5 Streaming JA Dialogue（低遅延・日本語会話）' },
+  { id: 'nemotron-3.5-transcribe', label: 'Nemotron 3.5 Transcribe（超大型19GB・40言語）' },
+  { id: 'klab-asr-v1.0', label: 'KLab-ASR v1.0（日本語・句読点なし・非商用）', nonCommercial: true }
 ]
 
 /** 既定モデル（軽量・高速・日本語・Apache 2.0） */
@@ -93,6 +107,17 @@ export interface SpeechCppCatalogJson {
 // ---- UI 向け統合ビュー ----
 
 /**
+ * 量子化タイプごとのファイル状態。
+ * `speech models --json` の files[] に相当する。
+ */
+export interface SpeechCppModelVariant {
+  type: string
+  sizeBytes: number
+  fetched: boolean
+  partialBytes: number
+}
+
+/**
  * モデル管理画面に出す1行分。量子化は「既定タイプ」基準で集約する
  * （`speech pull NAME` は CLI が既定タイプを選んで fetch する）
  */
@@ -110,6 +135,66 @@ export interface SpeechCppModelInfo {
   fetched: boolean
   /** 中断中の部分ダウンロード（バイト） */
   partialBytes: number
+  /** 全量子化バリエーション（既定タイプを先頭に files[] 順） */
+  variants: SpeechCppModelVariant[]
+  /** 非商用ライセンス限定モデルか */
+  nonCommercial?: boolean
+}
+
+/** `'name:type'` 形式のモデル指定を分解する（type 未指定は null） */
+export function parseSpeechCppModelSpec(spec: string): { name: string; type: string | null } {
+  const separator = spec.indexOf(':')
+  if (separator < 0) {
+    return { name: spec.trim(), type: null }
+  }
+  return {
+    name: spec.slice(0, separator).trim(),
+    type: spec.slice(separator + 1).trim() || null
+  }
+}
+
+/**
+ * 指定モデル（`NAME` または `NAME:TYPE`）が fetch 済みか判定する。
+ * type 未指定は既定モデルまたはいずれかの variant が fetch 済みなら true。
+ */
+export function isSpeechCppModelFetched(
+  models: readonly SpeechCppModelInfo[],
+  spec: string
+): boolean {
+  const { name, type } = parseSpeechCppModelSpec(spec)
+  const model = models.find((candidate) => candidate.name === name)
+  if (!model) return false
+  const variants = model.variants ?? []
+  if (type) {
+    return variants.find((variant) => variant.type === type)?.fetched ?? false
+  }
+  return model.fetched || variants.some((variant) => variant.fetched)
+}
+
+/**
+ * インストール済み speech.cpp モデルの選択肢を列挙する。
+ * - 既定タイプが fetched: `name`
+ * - 別量子化が fetched: `name:type`（ラベルに量子化を付記）
+ */
+export function listInstalledSpeechCppModels(
+  models: readonly SpeechCppModelInfo[]
+): Array<{ id: string; label: string }> {
+  const options: Array<{ id: string; label: string }> = []
+  for (const model of models) {
+    const variants = model.variants ?? []
+    if (model.fetched) {
+      options.push({ id: model.name, label: model.label })
+    }
+    for (const variant of variants) {
+      if (!variant.fetched) continue
+      if (model.fetched && variant.type === model.type) continue
+      options.push({
+        id: `${model.name}:${variant.type}`,
+        label: `${model.label}（${variant.type}）`
+      })
+    }
+  }
+  return options
 }
 
 /** pull 進捗の push イベント（main → renderer） */

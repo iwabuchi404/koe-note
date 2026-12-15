@@ -158,7 +158,8 @@ describe('StatusBar（S8: 状態表示）', () => {
         type: 'q4_k',
         sizeBytes: 100,
         fetched: true,
-        partialBytes: 0
+        partialBytes: 0,
+        variants: [{ type: 'q4_k', sizeBytes: 100, fetched: true, partialBytes: 0 }]
       }
     ]
     renderStatusBar()
@@ -217,7 +218,8 @@ describe('StatusBar（S8: 状態表示）', () => {
         type: 'q8_0',
         sizeBytes: 100,
         fetched: true,
-        partialBytes: 0
+        partialBytes: 0,
+        variants: [{ type: 'q8_0', sizeBytes: 100, fetched: true, partialBytes: 0 }]
       }
     ]
     // faster-whisper サーバーは止まっていても speech.cpp なら関係ない
@@ -282,11 +284,45 @@ describe('StatusBar（S8: 状態表示）', () => {
         type: 'q8_0',
         sizeBytes: 100,
         fetched: false,
-        partialBytes: 0
+        partialBytes: 0,
+        variants: [{ type: 'q8_0', sizeBytes: 100, fetched: false, partialBytes: 0 }]
       }
     ]
     renderStatusBar()
     const status = await screen.findByTestId('transcription-status')
     await waitFor(() => expect(status.dataset.health).toBe('model-missing'))
+  })
+
+  it('speech.cpp エンジン: 別量子化（NAME:TYPE）が fetch 済みなら「準備OK」', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({
+        engine: 'speech.cpp',
+        model: 'x',
+        speechCppModel: 'cohere-transcribe-2.0:q4_k',
+        language: 'ja'
+      })
+    )
+    api.speechCppListModels = async () => [
+      {
+        name: 'cohere-transcribe-2.0',
+        label: 'Cohere',
+        task: 'recognition',
+        languages: ['ja', 'en'],
+        type: 'q8_0',
+        sizeBytes: 200,
+        fetched: false,
+        partialBytes: 0,
+        variants: [
+          { type: 'q8_0', sizeBytes: 200, fetched: false, partialBytes: 0 },
+          { type: 'q4_k', sizeBytes: 100, fetched: true, partialBytes: 0 }
+        ]
+      }
+    ]
+    renderStatusBar()
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
+    )
+    expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
   })
 })

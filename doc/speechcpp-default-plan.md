@@ -2,7 +2,7 @@
 
 （2026-12-15 作成。実装手順・厳守事項は `doc/speechcpp-default-handoff.md` を参照）
 
-状態: **進行中（SC-1〜SC-3 完了、SC-4〜SC-5 実装待ち）**
+状態: **進行中（SC-1〜SC-4 完了、SC-5 実施待ち）**
 
 ---
 
@@ -217,7 +217,7 @@
 | SC-1 | `speech.cpp` 既定化 ＆ 既定モデル `kanaria-v1.0` 統一 | 既定値一元化、既存設定互換維持、テスト更新・通過 | 完了 |
 | SC-2 | `faster-whisper` Python サーバーの遅延起動化 | 起動時無条件 start 削除、遅延起動＋ユニットテスト通過 | 完了 |
 | SC-3 | `scripts/fetch-speech-bin.mjs` の `v0.18.1` 最新化・OS 別対応 | バージョン更新・プラットフォーム自動判定・構文確認 | 完了 |
-| SC-4 | v0.18.1 全 15 モデル対応・量子化内部契約・多言語設定拡張 | 純粋関数テスト追加・UI 表記更新・`verify`/`build` 通過 | 未着手 |
+| SC-4 | v0.18.1 全 15 モデル対応・量子化内部契約・多言語設定拡張 | 純粋関数テスト追加・UI 表記更新・`verify`/`build` 通過 | 完了 |
 | SC-5 | 統合検証 ＆ 実バイナリ確認（可能なら） | `npm run verify` / `npm run build` 全通過、ログ更新 | 未着手 |
 
 ---
@@ -244,3 +244,14 @@
   - 非 Windows 配置時に `chmodSync(dest, 0o755)` を付与
   - CI の `speech-bin` キャッシュキーは `hashFiles('scripts/fetch-speech-bin.mjs')` のためスクリプト更新で自動切替（ワークフロー変更不要・確認済み）
   - 検証: `node --check scripts/fetch-speech-bin.mjs` exit 0
+- 2026-12-15 SC-4 完了:
+  - `src/shared/speechCpp.ts`: `SpeechCppModelDef` に `note` / `nonCommercial` 追加、`SPEECH_CPP_MODELS` を v0.18.1 全 15 ASR モデルへ拡充（`klab-asr-v1.0` に `nonCommercial: true`）。`SpeechCppModelVariant` 追加、`SpeechCppModelInfo` に `variants` / `nonCommercial` 追加。純粋関数 `parseSpeechCppModelSpec` / `isSpeechCppModelFetched` / `listInstalledSpeechCppModels` を追加
+  - `src/main/services/speechCppModels.ts`: `toModelInfo` で `variants` と定義メタデータ（ラベル・非商用）を写像、`parseCatalog` で `SPEECH_CPP_MODELS` 定義順＋定義外を後ろに安定ソート
+  - `src/shared/languages.ts` 新設: `TRANSCRIPTION_LANGUAGES`（auto/ja/en/zh/ko/fr/de/es/pt/it/ru/ar/vi/th）と `normalizeTranscriptionLanguage`（未知値は `ja`）
+  - `settings/types.ts` の `SupportedLanguage` を `TranscriptionLanguage` の別名に変更。`RecordingContext.tsx` / `recording/types.ts` / `useStartConversation.ts` を `TranscriptionLanguage`＋`normalizeTranscriptionLanguage` に置換（多言語コードを保持）。`SettingsModal.tsx` の言語 `<select>` を `TRANSCRIPTION_LANGUAGES` から生成
+  - `useTranscriptionStatus.ts`: speech.cpp 判定を `isSpeechCppModelFetched` に変更し `NAME:TYPE` の variant fetch も判定可能に
+  - `SettingsModal.tsx`: speech.cpp モデル選択肢を `listInstalledSpeechCppModels` に変更
+  - `ConversationMenu.tsx`: speech.cpp モデル選択肢を `speechCppListModels`＋`listInstalledSpeechCppModels` から生成（既定選択は `settings.transcription.speechCppModel`）
+  - `SpeechCppModelManager.tsx`: 見出しを「speech.cpp モデル」に変更、言語バッジ（`日本語` / `多言語（N言語）` 等）、`非商用のみ` バッジを追加
+  - テスト追加/更新: `tests/unit/speechCpp.test.ts`（純粋関数・15モデル）、`tests/unit/languages.test.ts`、`speechCppModels.test.ts`（variants・ソート・非商用）、`modelsUi.test.tsx`（見出し・バッジ・言語選択肢）、`StatusBar.test.tsx`（`NAME:TYPE` 判定）、`startConversation.test.ts`（多言語保持・未知値フォールバック）
+  - 検証: `npm run verify` exit 0（typecheck エラー 0、49 files / 583 tests passed、9.55s）、`npm run build` exit 0（webpack warnings のみ）

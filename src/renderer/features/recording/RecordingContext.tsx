@@ -17,6 +17,7 @@ import type { SessionSourceKind } from '@shared/session'
 import { presentChunkNumbers } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
 import { enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
+import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
 import { RecordingState } from './types'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 
@@ -70,7 +71,7 @@ export interface AdvancedRecordingConfig {
   transcriptionSettings: {
     enabled: boolean
     serverUrl: string
-    language: 'ja' | 'en' | 'auto'
+    language: TranscriptionLanguage
     model: string  // 動的なモデルIDに対応
     /** 'faster-whisper' | 'speech.cpp'（未指定は faster-whisper） */
     engine?: string
@@ -400,7 +401,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           service.setTranscriptionConfig({
             enabled: true,
             serverUrl: config.transcriptionSettings.serverUrl,
-            language: config.transcriptionSettings.language,
+            language: normalizeTranscriptionLanguage(config.transcriptionSettings.language),
             connectionId: pipeline.connectionId,
             engine: config.transcriptionSettings.engine,
             model: config.transcriptionSettings.model
@@ -454,7 +455,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ? {
                   engine: config.transcriptionSettings.engine ?? 'faster-whisper',
                   model: config.transcriptionSettings.model,
-                  language: config.transcriptionSettings.language
+                  language: normalizeTranscriptionLanguage(config.transcriptionSettings.language)
                 }
               : undefined
           })),

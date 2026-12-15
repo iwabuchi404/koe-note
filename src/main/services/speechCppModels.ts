@@ -41,23 +41,30 @@ function toBytes(value: string, unit: string): number {
   return parseFloat(value) * (SIZE_UNIT[unit.toUpperCase()] ?? 1)
 }
 
-/** UI 表示ラベルの索引（カタログに無い名前は name をそのまま表示する） */
-const LABELS: ReadonlyMap<string, string> = new Map(
-  SPEECH_CPP_MODELS.map((entry) => [entry.id, entry.label])
-)
+/** カタログの定義（表示名・非商用情報・優先順）索引 */
+const MODEL_DEFS = new Map(SPEECH_CPP_MODELS.map((entry, index) => [entry.id, { entry, index }]))
 
 /** カタログ1モデル分を UI 行に写像する（既定タイプ = files[0]） */
 export function toModelInfo(model: SpeechCppCatalogModel): SpeechCppModelInfo {
-  const primary = model.files[0] ?? null
+  const files = model.files ?? []
+  const primary = files[0] ?? null
+  const def = MODEL_DEFS.get(model.name)?.entry
   return {
     name: model.name,
-    label: LABELS.get(model.name) ?? model.name,
+    label: def?.label ?? model.name,
     task: model.task,
     languages: model.languages ?? [],
     type: primary?.type ?? null,
     sizeBytes: primary?.size ?? 0,
     fetched: primary?.fetched ?? false,
-    partialBytes: primary?.partial ?? 0
+    partialBytes: primary?.partial ?? 0,
+    variants: files.map((file) => ({
+      type: file.type,
+      sizeBytes: file.size,
+      fetched: file.fetched,
+      partialBytes: file.partial
+    })),
+    ...(def?.nonCommercial ? { nonCommercial: true } : {})
   }
 }
 
@@ -66,6 +73,11 @@ export function parseCatalog(json: SpeechCppCatalogJson): SpeechCppModelInfo[] {
   return (json.models ?? [])
     .filter((model) => model.task === 'recognition')
     .map(toModelInfo)
+    .sort((a, b) => {
+      const orderA = MODEL_DEFS.get(a.name)?.index ?? Number.MAX_SAFE_INTEGER
+      const orderB = MODEL_DEFS.get(b.name)?.index ?? Number.MAX_SAFE_INTEGER
+      return orderA - orderB
+    })
 }
 
 export class SpeechCppModelService {

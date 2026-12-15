@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
-import { TRANSCRIPTION_ENGINES, SPEECH_CPP_MODELS } from '@shared/speechCpp'
+import {
+  listInstalledSpeechCppModels,
+  TRANSCRIPTION_ENGINES
+} from '@shared/speechCpp'
 import { presentChunkNumbers } from '@shared/session'
 import type { SessionTranscriptRef } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
@@ -33,7 +36,10 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const [panel, setPanel] = useState<Panel>('menu')
   const [jobStatus, setJobStatus] = useState<string | null>(null)
   const [engine, setEngine] = useState<string>(TRANSCRIPTION_ENGINES.SPEECH_CPP)
-  const [speechCppModel, setSpeechCppModel] = useState<string>(SPEECH_CPP_MODELS[0]?.id ?? '')
+  const [speechCppModel, setSpeechCppModel] = useState<string>(
+    settings.transcription.speechCppModel
+  )
+  const [speechCppModelOptions, setSpeechCppModelOptions] = useState<Array<{ id: string; label: string }>>([])
   const [fwModel, setFwModel] = useState<string>(settings.transcription.model)
   const [installedFwModels, setInstalledFwModels] = useState<string[]>([])
   const [retranscribeSource, setRetranscribeSource] = useState<string>('all')
@@ -61,6 +67,18 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
         setFwModel((cur) => (cur && options.includes(cur) ? cur : options[0] ?? configured ?? ''))
       })
       .catch(() => undefined)
+    void window.electronAPI.speechCppListModels()
+      .then((models) => {
+        if (cancelled) return
+        const options = listInstalledSpeechCppModels(models)
+        setSpeechCppModelOptions(options)
+        setSpeechCppModel((cur) =>
+          cur && options.some((option) => option.id === cur) ? cur : options[0]?.id ?? cur
+        )
+      })
+      .catch(() => {
+        if (!cancelled) setSpeechCppModelOptions([])
+      })
     return () => {
       cancelled = true
     }
@@ -391,7 +409,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                 <label className="cmenu-field">
                   モデル
                   <select value={speechCppModel} onChange={(e) => setSpeechCppModel(e.target.value)} data-testid="model-select">
-                    {SPEECH_CPP_MODELS.map((m) => (
+                    {speechCppModelOptions.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.label}
                       </option>

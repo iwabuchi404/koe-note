@@ -1,5 +1,7 @@
+import type { TranscriptionLanguage } from '@shared/languages'
+
 // 対応言語
-export type SupportedLanguage = 'ja' | 'en' | 'auto'
+export type SupportedLanguage = TranscriptionLanguage
 
 // 型安全なデバイス情報
 export interface SafeAudioDeviceInfo {

@@ -4,10 +4,15 @@ import { useSettings, RecordingSettings, TranscriptionSettings } from '@renderer
 import { ModelManager } from '@renderer/features/models/ModelManager'
 import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
-import { TRANSCRIPTION_ENGINES, type TranscriptionEngineId } from '@shared/speechCpp'
+import {
+  listInstalledSpeechCppModels,
+  TRANSCRIPTION_ENGINES,
+  type TranscriptionEngineId
+} from '@shared/speechCpp'
+import { TRANSCRIPTION_LANGUAGES, type TranscriptionLanguage } from '@shared/languages'
 import './SettingsModal.css'
 
-import { SupportedLanguage, SafeAudioDeviceInfo, SettingsError } from './types'
+import { SafeAudioDeviceInfo, SettingsError } from './types'
 
 const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
 
@@ -78,11 +83,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
       }
       try {
         const speechModels = await window.electronAPI.speechCppListModels()
-        setSpeechCppModels(
-          speechModels
-            .filter(m => m.task === 'recognition' && m.fetched)
-            .map(m => ({ id: m.name, label: m.label }))
-        )
+        setSpeechCppModels(listInstalledSpeechCppModels(speechModels))
       } catch (e) {
         // バイナリ未導入などは選択肢なしとして扱う
         logger.warn('speech.cpp モデル取得失敗:', e)
@@ -428,12 +429,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
                 value={localTranscriptionSettings.language}
                 onChange={(e) => setLocalTranscriptionSettings(prev => ({
                   ...prev,
-                  language: e.target.value as SupportedLanguage
+                  language: e.target.value as TranscriptionLanguage
                 }))}
               >
-                <option value="ja">日本語</option>
-                <option value="en">English</option>
-                <option value="auto">自動検出</option>
+                {TRANSCRIPTION_LANGUAGES.map(language => (
+                  <option key={language.code} value={language.code}>
+                    {language.label}
+                  </option>
+                ))}
               </select>
             </div>
           </section>
