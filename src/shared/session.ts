@@ -12,7 +12,7 @@
  *   ├── transcripts/<transcript-id>.json   … shared/transcript.ts
  *   └── work/                 … 一時・復旧領域
  *
- * recordingManifest.ts と同じ方針で書く:
+ * 設計方針:
  *   - 純粋関数のみ（fs・Electron に触れない）
  *   - 更新はイミュータブルに新オブジェクトを返す
  *   - 派生値（合計バイト数等）は保持せず計算する
