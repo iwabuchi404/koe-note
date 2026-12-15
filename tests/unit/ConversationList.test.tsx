@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * ConversationList - 左ペイン一覧の検索・インラインリネーム・行メニュー
  *

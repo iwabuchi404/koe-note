@@ -134,7 +134,9 @@ afterAll(async () => {
   }
   if (results.length > 0) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const report = path.join(AUDIO_DIR, `results-${stamp}.json`)
+    const reportDir = path.join(ROOT, 'test-results', 'tts-accuracy')
+    fs.mkdirSync(reportDir, { recursive: true })
+    const report = path.join(reportDir, `results-${stamp}.json`)
     fs.writeFileSync(report, JSON.stringify(results, null, 2))
     console.log(`\n[tts-accuracy] レポート: ${report}`)
     for (const r of results) {

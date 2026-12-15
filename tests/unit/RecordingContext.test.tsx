@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * RecordingContext の録音オーケストレーション
  *

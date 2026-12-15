@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * ST-6: 設定・モデル管理 UI の日本語化と window.confirm 廃止
  *

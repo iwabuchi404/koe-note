@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * TitleBar - ▾ 音源選択メニュー（S10）
  *

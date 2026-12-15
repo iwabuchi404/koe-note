@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * StatusBar - 文字起こし状態・キュー・エラー表示（S8 完了条件）
  *

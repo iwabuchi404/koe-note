@@ -131,3 +131,4 @@ speech-bin/*
 
 # TTS 精度検証レポート（実行のたびに生成）
 tests/fixtures/tts-audio/results-*.json
+test-results/

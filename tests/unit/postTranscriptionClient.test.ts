@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * PostTranscriptionClient - post 文字起こしキューの renderer クライアント
  *

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * ConversationPane - 会話中→会話後の遷移（S5 完了条件）
  *

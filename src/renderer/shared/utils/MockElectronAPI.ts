@@ -14,6 +14,13 @@ import {
   type ConversationSearchResult
 } from '@shared/conversationSearch';
 
+// テスト実行時はログ出力を抑止する（本番・開発時の挙動は変えない）
+const mockLog = (...args: unknown[]): void => {
+  if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'test') {
+    console.log(...args)
+  }
+}
+
 // モックファイルデータ
 const mockFiles = [
   {
@@ -223,27 +230,27 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   // ファイル操作
   saveFile: async (buffer: ArrayBuffer, filename: string, subfolder?: string) => {
-    console.log('Mock saveFile:', filename, 'size:', buffer.byteLength)
+    mockLog('Mock saveFile:', filename, 'size:', buffer.byteLength)
     return `/mock/path/${subfolder ? subfolder + '/' : ''}${filename}`
   },
   
   getFileList: async (folderPath: string) => {
-    console.log('Mock getFileList:', folderPath)
+    mockLog('Mock getFileList:', folderPath)
     return mockFiles
   },
   
   deleteFile: async (filePath: string) => {
-    console.log('Mock deleteFile:', filePath)
+    mockLog('Mock deleteFile:', filePath)
     return true
   },
 
   revealPath: async (filePath: string) => {
-    console.log('Mock revealPath:', filePath)
+    mockLog('Mock revealPath:', filePath)
     return true
   },
   
   loadAudioFile: async (filePath: string, sourceId?: string) => {
-    console.log('Mock loadAudioFile:', filePath, sourceId)
+    mockLog('Mock loadAudioFile:', filePath, sourceId)
     // データURLを返す（実際のテストでは空のオーディオファイル）
     return 'data:audio/webm;base64,GkXfo0AgQoaBAUL3gQFC8oEEQvOBCEKCQAR3ZWJtQoeBAkKFgQIYU4BnQI0VSalmQCgq17FAAw9CQE2AQAZ3aGFtbXlXQUAGd2hhbW15RIlACECPQAAAAAAAFlSua0AxrkAu14EBY8WBAZyBACK1nEADdW5khkAFVl9WUDglhohAA1ZQOiWETkvOhEHNtsqAAlxDQ0xUREZEBEQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEREQEQ=='
   },
@@ -252,18 +259,18 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   
   readFile: async (filePath: string) => {
-    console.log('Mock readFile:', filePath)
+    mockLog('Mock readFile:', filePath)
     return Buffer.from('Mock file content')
   },
   
   // 設定
   loadSettings: async () => {
-    console.log('Mock loadSettings')
+    mockLog('Mock loadSettings')
     return savedMockSettings
   },
 
   saveSettings: async (settings) => {
-    console.log('Mock saveSettings:', settings)
+    mockLog('Mock saveSettings:', settings)
     savedMockSettings = { ...savedMockSettings, ...settings }
   },
   
@@ -274,19 +281,19 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   // ウィンドウ操作
   windowMinimize: async () => {
-    console.log('Mock windowMinimize')
+    mockLog('Mock windowMinimize')
   },
   
   windowMaximize: async () => {
-    console.log('Mock windowMaximize')
+    mockLog('Mock windowMaximize')
   },
   
   windowClose: async () => {
-    console.log('Mock windowClose')
+    mockLog('Mock windowClose')
   },
   
   windowIsMaximized: async () => {
-    console.log('Mock windowIsMaximized')
+    mockLog('Mock windowIsMaximized')
     return false
   },
   
@@ -298,27 +305,27 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   // 音声認識（Kotoba-Whisper）
   speechGetServerStatus: async () => {
-    console.log('Mock speechGetServerStatus')
+    mockLog('Mock speechGetServerStatus')
     return { isRunning: true, pid: 12345 }
   },
   
   speechStartServer: async () => {
-    console.log('Mock speechStartServer')
+    mockLog('Mock speechStartServer')
     // 起動できなかった場合は main と同じく例外を投げる契約
   },
   
   speechStopServer: async () => {
-    console.log('Mock speechStopServer')
+    mockLog('Mock speechStopServer')
   },
   
   speechChangeModel: async (modelName: string) => {
-    console.log('Mock speechChangeModel:', modelName)
+    mockLog('Mock speechChangeModel:', modelName)
     return true
   },
 
   // post 文字起こしキュー
   transcriptionEnqueueJob: async (req) => {
-    console.log('Mock transcriptionEnqueueJob:', req.target)
+    mockLog('Mock transcriptionEnqueueJob:', req.target)
     return {
       id: 'job-mock-001',
       target: req.target,
@@ -340,7 +347,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   // 文字起こしファイル操作
   
   loadTranscriptionFile: async (transFilePath: string) => {
-    console.log('Mock loadTranscriptionFile:', transFilePath)
+    mockLog('Mock loadTranscriptionFile:', transFilePath)
     return {
       metadata: {
         audioFile: 'sample.webm',
@@ -367,12 +374,12 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   // ファイル関連操作
   checkTranscriptionExists: async (audioFilePath: string) => {
-    console.log('Mock checkTranscriptionExists:', audioFilePath)
+    mockLog('Mock checkTranscriptionExists:', audioFilePath)
     return true
   },
   
   getTranscriptionPath: async (audioFilePath: string) => {
-    console.log('Mock getTranscriptionPath:', audioFilePath)
+    mockLog('Mock getTranscriptionPath:', audioFilePath)
     return audioFilePath.replace('.webm', '_transcription.txt')
   },
 
@@ -380,13 +387,13 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   getModelsPath: async () => '/mock/models',
   getInstalledModels: async () => ['small', 'kotoba-whisper-v2.0-faster'],
   downloadWhisperModel: async () => {
-    console.log('Mock downloadWhisperModel')
+    mockLog('Mock downloadWhisperModel')
   },
   cancelModelDownload: async () => {
-    console.log('Mock cancelModelDownload')
+    mockLog('Mock cancelModelDownload')
   },
   removeModel: async () => {
-    console.log('Mock removeModel')
+    mockLog('Mock removeModel')
   },
 
   // speech.cpp モデル管理
@@ -400,7 +407,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
 
   // サーバー状態通知
   onSpeechServerStatus: () => {
-    console.log('Mock onSpeechServerStatus')
+    mockLog('Mock onSpeechServerStatus')
     return () => undefined
   },
 
@@ -412,26 +419,26 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   selectFile: async () => null,
   saveFileDialog: async () => null,
   saveFileToPath: async (filePath: string, data: Blob | ArrayBuffer) => {
-    console.log('Mock saveFileToPath:', filePath, data)
+    mockLog('Mock saveFileToPath:', filePath, data)
     return true
   },
   saveTextFile: async (filePath: string, content: string) => {
-    console.log('Mock saveTextFile:', filePath, content)
+    mockLog('Mock saveTextFile:', filePath, content)
     return true
   },
   getWorkingDirectory: async () => '/mock/path',
 
   // セッション（v2 録音保存形式）
   sessionCreate: async (meta) => {
-    console.log('Mock sessionCreate:', meta)
+    mockLog('Mock sessionCreate:', meta)
     return { id: '20261115_134200_x4f2' }
   },
   sessionAppendChunk: async (req) => {
-    console.log('Mock sessionAppendChunk:', req.sessionId, req.sourceId)
+    mockLog('Mock sessionAppendChunk:', req.sessionId, req.sourceId)
     return { file: `audio/${req.sourceId}/chunk_000.wav` }
   },
   sessionUpdate: async (sessionId, patch) => {
-    console.log('Mock sessionUpdate:', sessionId, patch)
+    mockLog('Mock sessionUpdate:', sessionId, patch)
     // meta のみ擬似マージ（dev プレビューで印・メモが残るようにする）
     const session = mockSessions.find((s) => s.id === sessionId)
     if (session && patch.meta) {
@@ -439,7 +446,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     }
   },
   sessionSaveTranscript: async (sessionId, transcript) => {
-    console.log('Mock sessionSaveTranscript:', sessionId, transcript.id)
+    mockLog('Mock sessionSaveTranscript:', sessionId, transcript.id)
   },
   sessionList: async () => mockSessions,
   sessionLoad: async (sessionId) => {
@@ -457,7 +464,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     if (i >= 0) mockSessions.splice(i, 1)
   },
   sessionExportAudio: async (sessionId, sourceId, destPath) => {
-    console.log('Mock sessionExportAudio:', sessionId, sourceId, destPath)
+    mockLog('Mock sessionExportAudio:', sessionId, sourceId, destPath)
     return 0
   },
   searchConversations: async (query) => {
@@ -483,7 +490,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   transcriptionConnect: async () => true,
   transcriptionSendChunk: async () => true,
   transcriptionDisconnect: async () => {
-    console.log('Mock transcriptionDisconnect')
+    mockLog('Mock transcriptionDisconnect')
   },
   onTranscriptionConnection: () => {
     return () => undefined
@@ -500,7 +507,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
 
   // ログ（モックでは標準出力へ）
   logWrite: async (message: string) => {
-    console.log('[mock log]', message)
+    mockLog('[mock log]', message)
   }
   
   
@@ -516,7 +523,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
 // グローバルにモックAPIを設定
 export const setupMockElectronAPI = () => {
   if (!window.electronAPI) {
-    console.log('Setting up mock Electron API for browser environment')
+    mockLog('Setting up mock Electron API for browser environment')
     ;(window as any).electronAPI = createMockElectronAPI()
   }
 }

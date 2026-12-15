@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * SettingsContext - UserPreferences の既定値・旧形式とのマージ・永続化
  *

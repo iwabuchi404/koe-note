@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 実行中のUIツリー（App から到達可能なもの）のスモークテスト
  *

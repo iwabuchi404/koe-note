@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * ConversationHeaderMeta - タイトル編集の鉛筆ボタン
  */
