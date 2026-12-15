@@ -23,7 +23,7 @@ export function registerAllIpc(ctx: MainContext): void {
   registerSpeechIpc(ctx)
   registerModelsIpc(ctx)
   registerSessionsIpc()
-  registerLiveTranscriptionIpc()
+  registerLiveTranscriptionIpc(ctx)
   registerTranscriptionJobsIpc(ctx)
   registerSpeechCppModelsIpc(ctx)
 }

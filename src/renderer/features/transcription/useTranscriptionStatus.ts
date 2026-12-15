@@ -58,15 +58,25 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
         }
       })
     } else {
-      void window.electronAPI.speechGetServerStatus?.().then((s) => {
-        if (!disposed) setServerRunning(Boolean(s?.isRunning))
-      }).catch(() => {
-        if (!disposed) setServerRunning(false)
-      })
-      void window.electronAPI.getInstalledModels().then((ids) => {
-        if (!disposed) setInstalledModels(ids)
-      }).catch(() => {
-        if (!disposed) setInstalledModels([])
+      let autoStartAttempted = false
+      const statusPromise = Promise.resolve(window.electronAPI.speechGetServerStatus?.())
+        .then((s) => Boolean(s?.isRunning))
+        .catch(() => false)
+      const modelsPromise = window.electronAPI.getInstalledModels()
+        .catch(() => [] as string[])
+      void Promise.all([statusPromise, modelsPromise]).then(([running, ids]) => {
+        if (disposed) return
+        setServerRunning(running)
+        setInstalledModels(ids)
+        if (running || autoStartAttempted || !ids.includes(selectedModel)) return
+        autoStartAttempted = true
+        // 手動起動を強いないよう1回だけ非ブロッキングで自動起動を試す
+        void window.electronAPI.speechStartServer()
+          .then(async () => {
+            const s = await window.electronAPI.speechGetServerStatus?.()
+            if (!disposed) setServerRunning(Boolean(s?.isRunning))
+          })
+          .catch(() => undefined)
       })
     }
     void window.electronAPI.transcriptionListJobs().then((list) => {

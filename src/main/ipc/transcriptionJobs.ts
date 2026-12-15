@@ -42,7 +42,13 @@ export function registerTranscriptionJobsIpc(ctx: MainContext): void {
             enqueueSpeechCppRequest(() => transcribe(filePath, language))
         }
         if (engine === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
-          return transcribeAudioFile
+          return async (filePath, language) => {
+            // faster-whisper 利用時のみ Python サーバーを遅延起動する
+            await ctx.whisperServer.ensureRunning().catch((error) => {
+              writeLog(`Pythonサーバー遅延起動エラー: ${error}`)
+            })
+            return transcribeAudioFile(filePath, language)
+          }
         }
         throw new Error(`未対応の文字起こしエンジンです: ${engine}`)
       }

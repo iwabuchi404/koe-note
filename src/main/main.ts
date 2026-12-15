@@ -178,11 +178,8 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   createWindow();
 
-  // Pythonサーバーの自動起動を試行（非ブロッキング・失敗してもアプリは継続）
-  writeLog('Pythonサーバー自動起動を試行...');
-  whisperServer.start()
-    .then(success => writeLog(success ? 'Pythonサーバー自動起動成功' : 'Pythonサーバー自動起動失敗 - 手動起動を使用してください'))
-    .catch(error => writeLog(`Pythonサーバー自動起動エラー: ${error} - 手動起動を使用してください`));
+  // Pythonサーバーは faster-whisper 選択・利用時に遅延起動する
+  // （speech.cpp 既定利用時は起動しない）
 
   app.on('activate', () => {
     // macOS対応: ドックアイコンがクリックされた際の処理

@@ -88,11 +88,64 @@ describe('StatusBar（S8: 状態表示）', () => {
       'koeNote_transcriptionSettings',
       JSON.stringify({ engine: 'faster-whisper', model: 'small', language: 'ja' })
     )
+    const startSpy = vi.fn(async () => undefined)
+    api.speechStartServer = startSpy
     renderStatusBar()
     await waitFor(() =>
       expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
     )
     expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
+    expect(startSpy).not.toHaveBeenCalled()
+  })
+
+  it('faster-whisper: モデルありでサーバー停止時は遅延起動を1回試行する', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'faster-whisper', model: 'small', language: 'ja' })
+    )
+    let running = false
+    api.speechGetServerStatus = async () => ({ isRunning: running })
+    const startSpy = vi.fn(async () => {
+      running = true
+    })
+    api.speechStartServer = startSpy
+    renderStatusBar()
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
+    )
+  })
+
+  it('faster-whisper: 遅延起動に失敗したら server-stopped のまま', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'faster-whisper', model: 'small', language: 'ja' })
+    )
+    api.speechGetServerStatus = async () => ({ isRunning: false })
+    const startSpy = vi.fn(async () => {
+      throw new Error('起動失敗')
+    })
+    api.speechStartServer = startSpy
+    renderStatusBar()
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1))
+    const status = await screen.findByTestId('transcription-status')
+    await waitFor(() => expect(status.dataset.health).toBe('server-stopped'))
+    expect(status).toHaveTextContent('サーバー停止')
+  })
+
+  it('faster-whisper: モデル未導入なら遅延起動を試行しない', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'faster-whisper', model: 'small', language: 'ja' })
+    )
+    api.speechGetServerStatus = async () => ({ isRunning: false })
+    api.getInstalledModels = async () => []
+    const startSpy = vi.fn(async () => undefined)
+    api.speechStartServer = startSpy
+    renderStatusBar()
+    const status = await screen.findByTestId('transcription-status')
+    await waitFor(() => expect(status.dataset.health).toBe('model-missing'))
+    expect(startSpy).not.toHaveBeenCalled()
   })
 
   it('既定設定（speech.cpp · kanaria-v1.0）を表示する', async () => {
@@ -169,12 +222,15 @@ describe('StatusBar（S8: 状態表示）', () => {
     ]
     // faster-whisper サーバーは止まっていても speech.cpp なら関係ない
     api.speechGetServerStatus = async () => ({ isRunning: false })
+    const startSpy = vi.fn(async () => undefined)
+    api.speechStartServer = startSpy
 
     renderStatusBar()
     await waitFor(() =>
       expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
     )
     expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
+    expect(startSpy).not.toHaveBeenCalled()
   })
 
   it('エンジンと選択モデルを表示する', async () => {

@@ -19,6 +19,7 @@ import { SpeechCppLiveEngine } from '../services/speechCppLive'
 import { getSpeechCppServer } from '../services/speechCppRuntime'
 import { writeLog } from '../services/appLog'
 import { handle } from './handle'
+import type { MainContext } from './context'
 
 const DEFAULT_CONNECTION_ID = 'default'
 
@@ -40,7 +41,7 @@ const sendTo = <E extends keyof IpcEvents>(
   if (!sender.isDestroyed()) sender.send(channel, payload)
 }
 
-export function registerLiveTranscriptionIpc(): void {
+export function registerLiveTranscriptionIpc(ctx: MainContext): void {
   handle('transcription:connect', async (event, serverUrl, language, connectionId, options) => {
     const connId = connectionId ?? DEFAULT_CONNECTION_ID
     // 同一 connectionId の既存接続が残っていれば破棄（録音停止漏れ等の後始末）
@@ -59,6 +60,12 @@ export function registerLiveTranscriptionIpc(): void {
     }
 
     const engineId = options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
+    if (engineId === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
+      // faster-whisper 利用時のみ Python サーバーを遅延起動する
+      await ctx.whisperServer.ensureRunning().catch((error) => {
+        writeLog(`Pythonサーバー遅延起動エラー: ${error}`)
+      })
+    }
     const engine: LiveEngine =
       engineId === TRANSCRIPTION_ENGINES.SPEECH_CPP
         ? new SpeechCppLiveEngine({

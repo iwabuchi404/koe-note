@@ -2,7 +2,7 @@
 
 （2026-12-15 作成。実装手順・厳守事項は `doc/speechcpp-default-handoff.md` を参照）
 
-状態: **進行中（SC-1 完了、SC-2〜SC-5 実装待ち）**
+状態: **進行中（SC-1〜SC-2 完了、SC-3〜SC-5 実装待ち）**
 
 ---
 
@@ -215,7 +215,7 @@
 | # | 内容 | 完了条件 | 進捗 |
 |---|---|---|---|
 | SC-1 | `speech.cpp` 既定化 ＆ 既定モデル `kanaria-v1.0` 統一 | 既定値一元化、既存設定互換維持、テスト更新・通過 | 完了 |
-| SC-2 | `faster-whisper` Python サーバーの遅延起動化 | 起動時無条件 start 削除、遅延起動＋ユニットテスト通過 | 未着手 |
+| SC-2 | `faster-whisper` Python サーバーの遅延起動化 | 起動時無条件 start 削除、遅延起動＋ユニットテスト通過 | 完了 |
 | SC-3 | `scripts/fetch-speech-bin.mjs` の `v0.18.1` 最新化・OS 別対応 | バージョン更新・プラットフォーム自動判定・構文確認 | 未着手 |
 | SC-4 | v0.18.1 全 15 モデル対応・量子化内部契約・多言語設定拡張 | 純粋関数テスト追加・UI 表記更新・`verify`/`build` 通過 | 未着手 |
 | SC-5 | 統合検証 ＆ 実バイナリ確認（可能なら） | `npm run verify` / `npm run build` 全通過、ログ更新 | 未着手 |
@@ -230,3 +230,11 @@
   - `SettingsContext.tsx` / `StatusBar.tsx` / `useStartConversation.ts` / `src/main/ipc/liveTranscription.ts`: フォールバックを `DEFAULT_TRANSCRIPTION_ENGINE` に統一（liveTranscription は `options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE` でエンジン判定）
   - テスト更新: `settingsContext.test.tsx`（新既定値＋定数検証）、`startConversation.test.ts`（engine 未指定→speech.cpp/speechCppModel）、`StatusBar.test.tsx`（faster-whisper 検証の明示化＋既定 speech.cpp/kanaria-v1.0 表示テスト追加）。faster-whisper 選択時のテストは維持
   - 検証: `npm run verify` exit 0（typecheck エラー 0、46 files / 559 tests passed、11.32s）、`npm run build` exit 0（webpack warnings のみ）
+- 2026-12-15 SC-2 完了:
+  - `src/main/main.ts`: `app.whenReady()` の無条件 `whisperServer.start()` を削除
+  - `src/main/services/whisperServer.ts`: `ensureRunning()` 追加（既起動/external 検出は start せず、進行中 Promise へ合流、完了後リセット）
+  - `src/main/ipc/register.ts` / `liveTranscription.ts`: `registerLiveTranscriptionIpc(ctx)` に変更し、`transcription:connect` で faster-whisper 選択時のみ `ctx.whisperServer.ensureRunning()` を待機（speech.cpp 時は呼ばない）
+  - `src/main/ipc/transcriptionJobs.ts`: `transcribeFileFor` の faster-whisper 経路で実行前に `ensureRunning()`
+  - `src/renderer/features/transcription/useTranscriptionStatus.ts`: faster-whisper 選択＋モデル導入済み＋サーバー未起動時に `speechStartServer()` を1回だけ非ブロッキング試行、成功後は状態を再取得、失敗時は `server-stopped` のまま
+  - テスト追加: `tests/unit/whisperServer.test.ts`（4件: 既起動/external/通常起動/合流）、`StatusBar.test.tsx`（遅延起動成功・失敗・モデル未導入・speech.cpp では起動しないことを検証）
+  - 検証: `npm run verify` exit 0（typecheck エラー 0、47 files / 566 tests passed、8.16s）、`npm run build` exit 0（webpack warnings のみ）
