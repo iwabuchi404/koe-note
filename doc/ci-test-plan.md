@@ -2,7 +2,7 @@
 
 （2026-12-15 作成。実装手順・厳守事項は `doc/ci-test-handoff.md` を参照）
 
-状態: **未着手（CT-1〜CT-5 実装待ち）**
+状態: **全ステップ完了（CT-1〜CT-5 実施済み）**
 
 ---
 
@@ -169,7 +169,7 @@
 | CT-2 | テスト分離（`ttsAccuracy`）・環境分離（`node`/`jsdom`）・ノイズ除去 | `npm test` pass、stderr ノイズ 0、`tsconfig.test.json` 整理 | 完了 |
 | CT-3 | テスト型エラー 21 件解消 ＆ `ConversationPane.test.tsx` 分割 | `npm run typecheck` エラー 0、既存テスト観点 100% 維持 | 完了 |
 | CT-4 | `.github/workflows/ci.yml` ゼロ再構築 | 3 ジョブ構成 YAML 作成、ローカル同コマンド通過 | 完了 |
-| CT-5 | 統合検証 ＆ 進捗・ログ更新 | `npm run verify` / `npm run build` 全通過 | 未着手 |
+| CT-5 | 統合検証 ＆ 進捗・ログ更新 | `npm run verify` / `npm run build` 全通過 | 完了 |
 
 ---
 
@@ -180,3 +180,9 @@
 - 2026-12-15 CT-2 完了: `vitest.config.ts` を `environment: 'node'` 既定に変更し `ttsAccuracy.test.ts` を exclude。`vitest.accuracy.config.ts` 新設と `test:accuracy` 追加（実測 8 tests / 22秒 / pass）。レポート出力を `test-results/tts-accuracy/` に変更し `.gitignore` に `test-results/` 追加。`package.json` のテストスクリプトを整理（`test`/`test:ci` = `vitest run`、`test:unit` = `tests/unit`）。jsdom が必要な 12 ファイルに `// @vitest-environment jsdom` を付与（`*.tsx` 9 本 + `ConversationHeaderMeta.test.tsx` + `modelRemove.test.ts` + `postTranscriptionClient.test.ts`）。`tests/setup.ts` に `HTMLMediaElement` の `play/pause/load` モック追加。`MockElectronAPI.ts` の `console.log` をテスト時のみ抑止。`tsconfig.test.json` から `playwright.config.ts` を削除。`npm test`: 43 files / 558 passed / 6.25s / stderr ノイズ 0
 - 2026-12-15 CT-3 完了: `tests/mocks/electronAPI.ts` に `saveSettings` 追加・`speechStartServer` の戻り値を型に一致。`conversation.test.ts`（`bitRate` → `mp3BitrateKbps`）・`conversationList.test.ts`（`sourceId`/`language` 補完）・`speechCppLive.test.ts`（`release` をオブジェクトプロパティで保持）の型エラーを修正。`ConversationPane.test.tsx`（1,059 行・20 ケース）を `tests/helpers/conversationPaneHarness.tsx` + 4 ファイル（`ConversationPane.live.test.tsx` 8件 / `.playback` 3件 / `.menu` 4件 / `.edit` 5件）に分割し、`vi.mocked` でモック検証を型付け。元ファイル削除。`npm run typecheck` エラー 0、`npm test` 46 files / 558 passed、`npm run build` 成功
 - 2026-12-15 CT-4 完了: `.github/workflows/ci.yml` を 3 ジョブ（`verify`: typecheck / test:ci / build、`python-contract`: pytest `test_protocol.py`、`package`: PR/main のみ・`speech-bin` を `actions/cache@v4` でキャッシュ）構成へ再作成。トリガーに `feat/**` / `fix/**` / `refactor/**` と全 PR、`concurrency`（cancel-in-progress）を追加。YAML 構文検証 OK。`python-contract` の最小依存（`websockets` + `pytest`）でローカル `test_protocol.py` 6 passed。`e2e.yml` は矛盾なしのため未変更。`npm run typecheck` / `npm run test:ci`（46 files / 558 passed / 11.07s）/ `npm run build` すべて成功
+- 2026-12-15 CT-5 完了（統合検証）:
+  - `npm run verify`: exit 0、typecheck エラー 0、46 test files / **558 tests passed**、Duration **10.64s**（transform 7.67s / setup 22.33s / collect 27.65s / tests 14.52s / environment 30.84s / prepare 21.25s）
+  - stderr: 合計 15,692 bytes。`Not implemented` 0 件、`Mock ` ログ 0 件、`HTMLMediaElement` エラー 0 件。残るのは React の `act(...)` 警告 16 件（`App.smoke` / `MainLayout` / `StatusBar` の 3 ファイル、既存の非同期初期化由来）
+  - `npm run build`: exit 0（webpack 3 warnings = バンドルサイズのみ、22.3s 前後 / 最終計測 13.7s、stderr 0 bytes）
+  - `pytest whisper-server/tests/test_protocol.py`: 6 passed（`websockets` + `pytest` の最小依存で実行）
+  - 未確認: GitHub Actions 上での実際の実行（ローカル環境のみで検証）
