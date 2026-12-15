@@ -13,7 +13,7 @@
 import type { WebContents } from 'electron'
 import type { IpcEvents, LiveTranscriptionChunkRequest } from '@shared/ipcContract'
 import type { ChunkTranscriptionProgress, ChunkTranscriptionResult } from '@shared/types'
-import { TRANSCRIPTION_ENGINES, DEFAULT_SPEECH_CPP_MODEL } from '@shared/speechCpp'
+import { TRANSCRIPTION_ENGINES, DEFAULT_SPEECH_CPP_MODEL, DEFAULT_TRANSCRIPTION_ENGINE } from '@shared/speechCpp'
 import { LiveTranscriptionEngine } from '../services/liveTranscription'
 import { SpeechCppLiveEngine } from '../services/speechCppLive'
 import { getSpeechCppServer } from '../services/speechCppRuntime'
@@ -58,10 +58,11 @@ export function registerLiveTranscriptionIpc(): void {
         sendTo(sender, 'transcription:error', { message, connectionId: connId })
     }
 
+    const engineId = options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
     const engine: LiveEngine =
-      options?.engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
+      engineId === TRANSCRIPTION_ENGINES.SPEECH_CPP
         ? new SpeechCppLiveEngine({
-            model: options.model ?? DEFAULT_SPEECH_CPP_MODEL,
+            model: options?.model ?? DEFAULT_SPEECH_CPP_MODEL,
             language,
             callbacks,
             server: getSpeechCppServer()
@@ -70,7 +71,7 @@ export function registerLiveTranscriptionIpc(): void {
 
     engines.set(connId, engine)
 
-    writeLog(`ライブ文字起こし 接続要求: ${serverUrl} (conn=${connId}, engine=${options?.engine ?? TRANSCRIPTION_ENGINES.FASTER_WHISPER})`)
+    writeLog(`ライブ文字起こし 接続要求: ${serverUrl} (conn=${connId}, engine=${engineId})`)
     return engine.connect()
   })
 

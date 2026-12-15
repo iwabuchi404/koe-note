@@ -16,6 +16,9 @@ export const TRANSCRIPTION_ENGINES = {
 export type TranscriptionEngineId =
   (typeof TRANSCRIPTION_ENGINES)[keyof typeof TRANSCRIPTION_ENGINES]
 
+/** 既定の文字起こしエンジン */
+export const DEFAULT_TRANSCRIPTION_ENGINE: TranscriptionEngineId = TRANSCRIPTION_ENGINES.SPEECH_CPP
+
 /** エンジンの表示名（設定画面・ステータスバーで共通） */
 export const TRANSCRIPTION_ENGINE_LABELS: Record<TranscriptionEngineId, string> = {
   'faster-whisper': 'Kotoba-Whisper',
@@ -45,8 +48,8 @@ export const SPEECH_CPP_MODELS: readonly SpeechCppModelDef[] = [
   { id: 'reazonspeech-v2', label: 'ReazonSpeech NeMo v2（日本語）' }
 ]
 
-/** 既定モデル（spike で検証済みの最速日本語モデル） */
-export const DEFAULT_SPEECH_CPP_MODEL = 'parakeet-tdt_ctc-0.6b-ja'
+/** 既定モデル（軽量・高速・日本語・Apache 2.0） */
+export const DEFAULT_SPEECH_CPP_MODEL = 'kanaria-v1.0'
 
 // ---- `speech models --json` の応答（必要分のみ型化） ----
 

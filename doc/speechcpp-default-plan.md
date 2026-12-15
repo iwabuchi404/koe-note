@@ -2,7 +2,7 @@
 
 （2026-12-15 作成。実装手順・厳守事項は `doc/speechcpp-default-handoff.md` を参照）
 
-状態: **未着手（SC-1〜SC-5 実装待ち）**
+状態: **進行中（SC-1 完了、SC-2〜SC-5 実装待ち）**
 
 ---
 
@@ -214,7 +214,7 @@
 
 | # | 内容 | 完了条件 | 進捗 |
 |---|---|---|---|
-| SC-1 | `speech.cpp` 既定化 ＆ 既定モデル `kanaria-v1.0` 統一 | 既定値一元化、既存設定互換維持、テスト更新・通過 | 未着手 |
+| SC-1 | `speech.cpp` 既定化 ＆ 既定モデル `kanaria-v1.0` 統一 | 既定値一元化、既存設定互換維持、テスト更新・通過 | 完了 |
 | SC-2 | `faster-whisper` Python サーバーの遅延起動化 | 起動時無条件 start 削除、遅延起動＋ユニットテスト通過 | 未着手 |
 | SC-3 | `scripts/fetch-speech-bin.mjs` の `v0.18.1` 最新化・OS 別対応 | バージョン更新・プラットフォーム自動判定・構文確認 | 未着手 |
 | SC-4 | v0.18.1 全 15 モデル対応・量子化内部契約・多言語設定拡張 | 純粋関数テスト追加・UI 表記更新・`verify`/`build` 通過 | 未着手 |
@@ -225,3 +225,8 @@
 ## 5. 作業ログ
 
 - 2026-12-15 プラン作成（ユーザー合意: 既定エンジン=`speech.cpp`、`faster-whisper` 共存、既定モデル=`kanaria-v1.0`、量子化は内部契約までで UI セレクタは次の UI 整理フェーズ）
+- 2026-12-15 SC-1 完了:
+  - `src/shared/speechCpp.ts`: `DEFAULT_TRANSCRIPTION_ENGINE = 'speech.cpp'` 新設、`DEFAULT_SPEECH_CPP_MODEL = 'kanaria-v1.0'` 変更
+  - `SettingsContext.tsx` / `StatusBar.tsx` / `useStartConversation.ts` / `src/main/ipc/liveTranscription.ts`: フォールバックを `DEFAULT_TRANSCRIPTION_ENGINE` に統一（liveTranscription は `options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE` でエンジン判定）
+  - テスト更新: `settingsContext.test.tsx`（新既定値＋定数検証）、`startConversation.test.ts`（engine 未指定→speech.cpp/speechCppModel）、`StatusBar.test.tsx`（faster-whisper 検証の明示化＋既定 speech.cpp/kanaria-v1.0 表示テスト追加）。faster-whisper 選択時のテストは維持
+  - 検証: `npm run verify` exit 0（typecheck エラー 0、46 files / 559 tests passed、11.32s）、`npm run build` exit 0（webpack warnings のみ）

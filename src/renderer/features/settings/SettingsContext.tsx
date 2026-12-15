@@ -1,6 +1,6 @@
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
-import { DEFAULT_SPEECH_CPP_MODEL, TRANSCRIPTION_ENGINES, type TranscriptionEngineId } from '@shared/speechCpp'
+import { DEFAULT_SPEECH_CPP_MODEL, DEFAULT_TRANSCRIPTION_ENGINE, type TranscriptionEngineId } from '@shared/speechCpp'
 
 // 設定の型定義
 const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
@@ -54,7 +54,7 @@ const DEFAULT_SETTINGS: UserPreferences = {
     }
   },
   transcription: {
-    engine: TRANSCRIPTION_ENGINES.FASTER_WHISPER,
+    engine: DEFAULT_TRANSCRIPTION_ENGINE,
     model: 'kotoba-whisper-v2.0-faster',
     speechCppModel: DEFAULT_SPEECH_CPP_MODEL,
     language: 'ja'

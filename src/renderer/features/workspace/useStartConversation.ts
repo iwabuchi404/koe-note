@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useRecordingContext, AdvancedRecordingConfig } from '@renderer/features/recording/RecordingContext'
 import { useSettings, type UserPreferences } from '@renderer/features/settings/SettingsContext'
-import { TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
+import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES } from '@shared/speechCpp'
 import { useWorkspace, SourceChoice } from './WorkspaceContext'
 
 /** UI の音源選択 → 録音パイプラインのソース指定 */
@@ -18,7 +18,7 @@ export const buildStartConfig = (
   micDeviceId: string | null
 ): AdvancedRecordingConfig => {
   const deviceId = micDeviceId ?? settings.recording.microphone.deviceId
-  const engine = settings.transcription.engine ?? TRANSCRIPTION_ENGINES.FASTER_WHISPER
+  const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
   return {
     recordingSettings: {
       source: SOURCE_MAP[sourceChoice],

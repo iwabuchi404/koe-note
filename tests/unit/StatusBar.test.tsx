@@ -83,12 +83,36 @@ describe('StatusBar（S8: 状態表示）', () => {
     probe.ctx = null
   })
 
-  it('サーバー稼働＋モデル導入済みなら「文字起こし準備OK」', async () => {
+  it('faster-whisper: サーバー稼働＋モデル導入済みなら「文字起こし準備OK」', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'faster-whisper', model: 'small', language: 'ja' })
+    )
     renderStatusBar()
     await waitFor(() =>
       expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
     )
     expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
+  })
+
+  it('既定設定（speech.cpp · kanaria-v1.0）を表示する', async () => {
+    api.speechCppListModels = async () => [
+      {
+        name: 'kanaria-v1.0',
+        label: 'Kanaria',
+        task: 'recognition',
+        languages: ['ja'],
+        type: 'q4_k',
+        sizeBytes: 100,
+        fetched: true,
+        partialBytes: 0
+      }
+    ]
+    renderStatusBar()
+    await waitFor(() => expect(screen.getByTestId('statusbar-engine')).toHaveTextContent('speech.cpp · kanaria-v1.0'))
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
+    )
   })
 
   it('選択モデルが未導入なら「モデル未インストール」になりクリックでモデル管理が開く', async () => {

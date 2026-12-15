@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useTranscriptionStatus } from '@renderer/features/transcription/useTranscriptionStatus'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
-import { TRANSCRIPTION_ENGINES, TRANSCRIPTION_ENGINE_LABELS } from '@shared/speechCpp'
+import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES, TRANSCRIPTION_ENGINE_LABELS } from '@shared/speechCpp'
 import SettingsModal from '@renderer/features/settings/SettingsModal'
 
 const HEALTH_LABEL: Record<string, string> = {
@@ -20,7 +20,7 @@ const HEALTH_LABEL: Record<string, string> = {
  */
 const StatusBar: React.FC = () => {
   const { settings } = useSettings()
-  const engine = settings.transcription.engine ?? TRANSCRIPTION_ENGINES.FASTER_WHISPER
+  const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
   const activeModel = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
     ? settings.transcription.speechCppModel
     : settings.transcription.model

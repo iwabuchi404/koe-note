@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import { SettingsProvider, useSettings } from '@renderer/features/settings/SettingsContext'
+import { DEFAULT_SPEECH_CPP_MODEL, DEFAULT_TRANSCRIPTION_ENGINE } from '@shared/speechCpp'
 
 const Probe: React.FC = () => {
   const { settings } = useSettings()
@@ -30,15 +31,17 @@ describe('SettingsContext', () => {
     localStorage.clear()
   })
 
-  it('既定値は faster-whisper エンジン＋既定モデル', async () => {
+  it('既定値は speech.cpp エンジン＋既定モデル（kanaria-v1.0）', async () => {
+    expect(DEFAULT_TRANSCRIPTION_ENGINE).toBe('speech.cpp')
+    expect(DEFAULT_SPEECH_CPP_MODEL).toBe('kanaria-v1.0')
     render(
       <SettingsProvider>
         <Probe />
       </SettingsProvider>
     )
-    await waitFor(() => expect(screen.getByTestId('engine')).toHaveTextContent('faster-whisper'))
+    await waitFor(() => expect(screen.getByTestId('engine')).toHaveTextContent('speech.cpp'))
     expect(screen.getByTestId('model')).toHaveTextContent('kotoba-whisper-v2.0-faster')
-    expect(screen.getByTestId('speechCppModel')).toHaveTextContent('parakeet-tdt_ctc-0.6b-ja')
+    expect(screen.getByTestId('speechCppModel')).toHaveTextContent('kanaria-v1.0')
     expect(screen.getByTestId('mic')).toHaveTextContent('default')
   })
 
@@ -63,9 +66,9 @@ describe('SettingsContext', () => {
     )
 
     await waitFor(() => expect(screen.getByTestId('model')).toHaveTextContent('custom-model'))
-    // 追加フィールドは既定値で補完される
-    expect(screen.getByTestId('engine')).toHaveTextContent('faster-whisper')
-    expect(screen.getByTestId('speechCppModel')).toHaveTextContent('parakeet-tdt_ctc-0.6b-ja')
+    // 追加フィールドは既定値で補完される（engine 未指定は speech.cpp）
+    expect(screen.getByTestId('engine')).toHaveTextContent('speech.cpp')
+    expect(screen.getByTestId('speechCppModel')).toHaveTextContent('kanaria-v1.0')
     expect(screen.getByTestId('language')).toHaveTextContent('en')
     expect(screen.getByTestId('mic')).toHaveTextContent('mic-42')
   })

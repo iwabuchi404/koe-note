@@ -44,7 +44,7 @@ describe('buildStartConfig', () => {
     expect(config.transcriptionSettings.model).toBe('qwen3-asr-0.6b')
   })
 
-  it('エンジン未指定（旧設定データ）は faster-whisper にフォールバック', () => {
+  it('エンジン未指定（旧設定データ）は speech.cpp にフォールバック', () => {
     const config = buildStartConfig(
       {
         ...base,
@@ -53,8 +53,8 @@ describe('buildStartConfig', () => {
       'microphone',
       null
     )
-    expect(config.transcriptionSettings.engine).toBe('faster-whisper')
-    expect(config.transcriptionSettings.model).toBe('m1')
+    expect(config.transcriptionSettings.engine).toBe('speech.cpp')
+    expect(config.transcriptionSettings.model).toBe('s1')
   })
 
   it('ワークスペースのマイク一時選択は設定値に優先', () => {
