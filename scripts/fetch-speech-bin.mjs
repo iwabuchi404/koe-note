@@ -5,10 +5,12 @@
  *   npm run fetch:speech-bin            # 既定バージョンを取得
  *   SPEECH_CPP_VERSION=0.12.0 npm run fetch:speech-bin
  *
- * speech-bin/speech.exe を配置する（単体で動作、dll は不要）。
+ * speech-bin/ に speech.exe と実行に必要な DLL（v0.18.1 以降）を配置する。
+ * v0.18.1 から実行時に speech.dll / ggml*.dll が必要になった
+ * （0xC0000135 で起動できない）。speech.h / speech.lib は開発用なので除外。
  * zip の展開には Windows 同梱の tar.exe（bsdtar, zip 対応）を使う。
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { writeFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -51,8 +53,14 @@ async function main() {
     await writeFile(zipPath, buf)
     console.log(`  ${(buf.length / 1e6).toFixed(1)}MB ダウンロード完了`)
 
-    // tar（bsdtar）で展開して speech.exe だけ取り出す
-    execFileSync('tar', ['-xf', zipPath, '-C', tmp], { stdio: 'inherit' })
+    // tar（bsdtar）で展開する。Git Bash 等の GNU tar では zip を扱えず、
+    // さらに `C:\...` をリモートホストと誤認するため、Windows では
+    // 同梱の bsdtar（System32）を明示的に使う
+    const tarExe =
+      process.platform === 'win32' && existsSync('C:\\Windows\\System32\\tar.exe')
+        ? 'C:\\Windows\\System32\\tar.exe'
+        : 'tar'
+    execFileSync(tarExe, ['-xf', zipPath, '-C', tmp], { stdio: 'inherit' })
     const candidates = [
       path.join(tmp, exeName),
       path.join(tmp, 'bin', exeName)
@@ -73,6 +81,16 @@ async function main() {
       throw new Error(`配置した ${exeName} が小さすぎます（${size}B）— 展開失敗の疑い`)
     }
     console.log(`  ${dest} に配置しました（${(size / 1e6).toFixed(1)}MB）`)
+
+    // v0.18.1 以降は実行に DLL / 共有ライブラリが必要。exe と同じディレクトリから
+    // ランタイムファイル（*.dll / *.dylib / *.so*）をすべて speech-bin/ に並べる。
+    // electron-builder は speech-bin/ 全体を extraResources に含めるので同梱される。
+    const libPattern = /\.(dll|dylib|so(\.\d+)*)$/i
+    const libs = readdirSync(path.dirname(found)).filter((name) => libPattern.test(name))
+    for (const lib of libs) {
+      copyFileSync(path.join(path.dirname(found), lib), path.join(outDir, lib))
+    }
+    console.log(`  ランタイムライブラリ ${libs.length} 件を配置しました（${libs.join(', ') || 'なし'}）`)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

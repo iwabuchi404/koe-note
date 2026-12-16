@@ -2,7 +2,7 @@
 
 （2026-12-15 作成。実装手順・厳守事項は `doc/speechcpp-default-handoff.md` を参照）
 
-状態: **進行中（SC-1〜SC-4 完了、SC-5 実施待ち）**
+状態: **完了（SC-1〜SC-5 すべて完了）**
 
 ---
 
@@ -218,7 +218,7 @@
 | SC-2 | `faster-whisper` Python サーバーの遅延起動化 | 起動時無条件 start 削除、遅延起動＋ユニットテスト通過 | 完了 |
 | SC-3 | `scripts/fetch-speech-bin.mjs` の `v0.18.1` 最新化・OS 別対応 | バージョン更新・プラットフォーム自動判定・構文確認 | 完了 |
 | SC-4 | v0.18.1 全 15 モデル対応・量子化内部契約・多言語設定拡張 | 純粋関数テスト追加・UI 表記更新・`verify`/`build` 通過 | 完了 |
-| SC-5 | 統合検証 ＆ 実バイナリ確認（可能なら） | `npm run verify` / `npm run build` 全通過、ログ更新 | 未着手 |
+| SC-5 | 統合検証 ＆ 実バイナリ確認（可能なら） | `npm run verify` / `npm run build` 全通過、ログ更新 | 完了 |
 
 ---
 
@@ -255,3 +255,10 @@
   - `SpeechCppModelManager.tsx`: 見出しを「speech.cpp モデル」に変更、言語バッジ（`日本語` / `多言語（N言語）` 等）、`非商用のみ` バッジを追加
   - テスト追加/更新: `tests/unit/speechCpp.test.ts`（純粋関数・15モデル）、`tests/unit/languages.test.ts`、`speechCppModels.test.ts`（variants・ソート・非商用）、`modelsUi.test.tsx`（見出し・バッジ・言語選択肢）、`StatusBar.test.tsx`（`NAME:TYPE` 判定）、`startConversation.test.ts`（多言語保持・未知値フォールバック）
   - 検証: `npm run verify` exit 0（typecheck エラー 0、49 files / 583 tests passed、9.55s）、`npm run build` exit 0（webpack warnings のみ）
+- 2026-12-16 SC-5 完了:
+  - 実バイナリ確認中に判明した前提差分: **v0.18.1 は単体 exe ではなく DLL 同梱必須**（`speech.dll` / `ggml*.dll` 13件）。exe 単体では exit `-1073741515`（0xC0000135 = DLL 不在）で起動不能。`scripts/fetch-speech-bin.mjs` を修正し、exe と同階層の `*.dll` / `*.dylib` / `*.so*` をすべて `speech-bin/` に抽出するよう変更（`speech.h` / `speech.lib` は開発用なので除外）。electron-builder は `speech-bin/` 全体を extraResources に含めるためパッケージ側は変更不要
+  - 併せて判明: Git Bash 等の GNU tar は zip を扱えず `C:\...` をリモートホストと誤認する（`Cannot connect to C: resolve failed`）。Windows では `C:\Windows\System32\tar.exe`（bsdtar）を明示指定するよう修正
+  - 実機検証: `npm run fetch:speech-bin` で v0.18.1（windows-x64-vulkan, 21.0MB）取得 → `speech.exe --version` = `speech.cpp 0.18.1, C API 4.6` exit 0、`speech.exe models --json` exit 0（全29モデル: recognition 15 / synthesis 8 / detection 1 / diarization 1 / enhancement 2 / dialogue 2）
+  - `parseCatalog` 整合: 実機 JSON を `tests/unit/fixtures/speechcpp-models-0.18.1.json` にフィクスチャ保存し `tests/unit/speechCppRealCatalog.test.ts` 新設（5件）: 15 recognition 全件エラーなく解釈・`SPEECH_CPP_MODELS` 全15定義がカタログに存在・定義外 recognition なし・kanaria-v1.0 先頭・klab-asr-v1.0 非商用フラグ・非 recognition 除外。全 pass
+  - 内部契約の実機確認: 全 recognition モデルで `model.type === files[0].type` が成立（既定タイプ=files[0] の前提通り）
+  - 検証: `npm run verify` exit 0（typecheck エラー 0、50 files / 588 tests passed、22.82s）、`npm run build` exit 0（webpack warnings のみ: ws の bufferutil/utf-8-validate optional 依存）
