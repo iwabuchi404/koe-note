@@ -845,7 +845,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   padding: 0 6px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -900,3 +900,75 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   border-radius: var(--radius-sm);
 }
 .statusbar__settings:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+/* UP-4: 会話一覧の空状態 */
+.list-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.list-empty-sub { font-size: 11.5px; margin-top: 4px; }
+
+/* UP-6: ステータスバー細部 */
+.statusbar__engine:disabled { opacity: .55; cursor: default; }
+.statusbar__engine:disabled:hover { filter: none; }
+.statusbar__errorwrap { position: relative; }
+.statusbar__error {
+  border: none;
+  background: transparent;
+  color: var(--color-error, #b3402f);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.statusbar__error-detail {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  max-width: 420px;
+  padding: 8px 12px;
+  background: var(--surface-main);
+  border: 1px solid var(--surface-hover);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .14);
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  z-index: 30;
+}
+
+/* UP-6: シェル余白の仕上げ */
+.titlebar { padding: 0 0 0 var(--spacing-lg); }
+.left { padding: 10px 10px 10px; }
+.rhead { padding: 10px 16px 8px; }
+.mhead { padding: 14px 28px 0; }
+
+/* UP-6: 検索ボックスのフォーカス演出 */
+.search {
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  transition: border-color .12s ease, background .12s ease;
+}
+.search:focus-within {
+  border-color: var(--accent);
+  background: var(--surface-main);
+}
+
+/* UP-6: 一覧行は .sess-row 単位で hover/選択を制御し ⋯ を行 hover で出す */
+.sess-act { opacity: 0; transition: opacity .1s ease; }
+.sess-row:hover .sess-act,
+.sess-row:focus-within .sess-act,
+.sess-act.open { opacity: 1; }
+
+/* UP-6: リサイズハンドルの視覚強化 */
+.col-resize { position: relative; }
+.col-resize::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 2px;
+  transition: background .12s ease, inset .12s ease;
+}
+.col-resize:hover::after { inset: 0 1.5px; background: var(--accent); }

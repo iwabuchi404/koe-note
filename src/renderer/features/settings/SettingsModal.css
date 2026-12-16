@@ -133,7 +133,7 @@
 .sm-input { flex: 1; }
 .sm-hint {
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--text-secondary);
 }
 .sm-error {
   font-size: 12px;

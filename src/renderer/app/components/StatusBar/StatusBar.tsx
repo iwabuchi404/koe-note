@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useTranscriptionStatus } from '@renderer/features/transcription/useTranscriptionStatus'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
@@ -27,6 +27,25 @@ const StatusBar: React.FC = () => {
   const { health, queue, jobError } = useTranscriptionStatus(engine, activeModel)
   const { isRecording, isStarting } = useRecordingContext()
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  // UP-6: エラー詳細ポップオーバー（クリックで開閉・外クリックで閉じる）
+  const [errorDetailOpen, setErrorDetailOpen] = useState(false)
+  const errorWrapRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!errorDetailOpen) return
+    const onMouseDown = (e: MouseEvent): void => {
+      if (errorWrapRef.current && !errorWrapRef.current.contains(e.target as Node)) {
+        setErrorDetailOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    return () => document.removeEventListener('mousedown', onMouseDown)
+  }, [errorDetailOpen])
+
+  // エラーが消えたらポップオーバーも閉じる
+  useEffect(() => {
+    if (!jobError) setErrorDetailOpen(false)
+  }, [jobError])
   const [settingsTab, setSettingsTab] = useState<'general' | 'models'>('general')
   const abnormal = health === 'server-stopped' || health === 'model-missing'
 
@@ -59,8 +78,9 @@ const StatusBar: React.FC = () => {
         type="button"
         className="statusbar__engine"
         data-testid="statusbar-engine"
-        onClick={!isRecording && !isStarting ? () => openSettings('models') : undefined}
-        title={!isRecording && !isStarting ? 'クリックでモデル設定を開く' : undefined}
+        disabled={isRecording || isStarting}
+        onClick={() => openSettings('models')}
+        title={isRecording || isStarting ? undefined : 'クリックでモデル設定を開く'}
       >
         {TRANSCRIPTION_ENGINE_LABELS[engine]} · {activeModel}
       </button>
@@ -70,8 +90,21 @@ const StatusBar: React.FC = () => {
         </span>
       )}
       {jobError && (
-        <span className="statusbar__error" data-testid="statusbar-error" title={jobError}>
-          {jobError}
+        <span className="statusbar__errorwrap" ref={errorWrapRef}>
+          <button
+            type="button"
+            className="statusbar__error"
+            data-testid="statusbar-error"
+            title={jobError}
+            onClick={() => setErrorDetailOpen((v) => !v)}
+          >
+            {jobError}
+          </button>
+          {errorDetailOpen && (
+            <div className="statusbar__error-detail" data-testid="statusbar-error-detail" role="status">
+              {jobError}
+            </div>
+          )}
         </span>
       )}
       <span className="sp" />
