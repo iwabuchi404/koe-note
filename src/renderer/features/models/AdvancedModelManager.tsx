@@ -40,10 +40,12 @@ const AdvancedModelManager: React.FC<AdvancedModelManagerProps> = ({
 
   return (
     <div>
-      <div className="mm-segment">
+      <div className="mm-subtabs" role="tablist" aria-label="エンジン切替">
         <button
           type="button"
-          className={`mm-segment-item ${engineTab === TRANSCRIPTION_ENGINES.SPEECH_CPP ? 'active' : ''}`}
+          role="tab"
+          aria-selected={engineTab === TRANSCRIPTION_ENGINES.SPEECH_CPP}
+          className={`mm-subtab ${engineTab === TRANSCRIPTION_ENGINES.SPEECH_CPP ? 'active' : ''}`}
           data-testid="engine-tab-speech-cpp"
           onClick={() => setEngineTab(TRANSCRIPTION_ENGINES.SPEECH_CPP)}
         >
@@ -51,7 +53,9 @@ const AdvancedModelManager: React.FC<AdvancedModelManagerProps> = ({
         </button>
         <button
           type="button"
-          className={`mm-segment-item ${engineTab === TRANSCRIPTION_ENGINES.FASTER_WHISPER ? 'active' : ''}`}
+          role="tab"
+          aria-selected={engineTab === TRANSCRIPTION_ENGINES.FASTER_WHISPER}
+          className={`mm-subtab ${engineTab === TRANSCRIPTION_ENGINES.FASTER_WHISPER ? 'active' : ''}`}
           data-testid="engine-tab-faster-whisper"
           onClick={() => setEngineTab(TRANSCRIPTION_ENGINES.FASTER_WHISPER)}
         >

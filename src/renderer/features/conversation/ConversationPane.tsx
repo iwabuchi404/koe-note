@@ -166,7 +166,7 @@ const EmptyStartArea: React.FC<EmptyStartAreaProps> = ({ sourceChoice, isStartin
           '● 新しい会話を開始'
         )}
       </button>
-      <div className="empty-hint">音声ファイルをここにドロップして取り込めます</div>
+      <div className="empty-hint">音声ファイルを左の一覧へドロップして取り込むこともできます</div>
     </div>
   )
 }

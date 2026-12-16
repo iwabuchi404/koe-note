@@ -131,19 +131,7 @@ const KotobaModelsList: React.FC<KotobaModelsListProps> = ({ currentModel, onSel
 
               <div className="mm-model-actions">
                 {isDownloading ? (
-                  <>
-                    <div className="mm-progress">
-                      <div className="mm-progress-bar">
-                        <div className="mm-progress-fill" style={{ width: `${Math.max(dl.percent, 0)}%` }} />
-                      </div>
-                      <div className="mm-progress-details">
-                        <span>{Math.round(dl.percent)}%</span>
-                      </div>
-                    </div>
-                    <button type="button" className="mm-btn" onClick={() => void handleCancel(model.id)}>
-                      キャンセル
-                    </button>
-                  </>
+                  <span className="mm-badge">取得中…</span>
                 ) : model.isInstalled ? (
                   <>
                     {inUse ? (
@@ -157,24 +145,12 @@ const KotobaModelsList: React.FC<KotobaModelsListProps> = ({ currentModel, onSel
                         使用する
                       </button>
                     )}
-                    {confirmRemove === model.id ? (
-                      <div className="mm-confirm">
-                        <span>削除しますか？</span>
-                        <button type="button" className="mm-btn" onClick={() => setConfirmRemove(null)}>
-                          キャンセル
-                        </button>
-                        <button
-                          type="button"
-                          className="mm-btn mm-btn-danger"
-                          onClick={() => void handleRemove(model.id)}
-                        >
-                          削除
-                        </button>
-                      </div>
-                    ) : (
+                    {confirmRemove !== model.id && (
                       <button
                         type="button"
                         className="mm-btn mm-btn-danger"
+                        disabled={inUse}
+                        title={inUse ? '使用中のモデルは削除できません' : undefined}
                         onClick={() => setConfirmRemove(model.id)}
                       >
                         削除
@@ -191,6 +167,40 @@ const KotobaModelsList: React.FC<KotobaModelsListProps> = ({ currentModel, onSel
                   </button>
                 )}
               </div>
+
+              {isDownloading && (
+                <div className="mm-model-drawer">
+                  <div className="mm-progress">
+                    <div className="mm-progress-bar">
+                      <div className="mm-progress-fill" style={{ width: `${Math.max(dl.percent, 0)}%` }} />
+                    </div>
+                    <div className="mm-progress-details">
+                      <span>{Math.round(dl.percent)}%</span>
+                    </div>
+                  </div>
+                  <button type="button" className="mm-btn" onClick={() => void handleCancel(model.id)}>
+                    キャンセル
+                  </button>
+                </div>
+              )}
+
+              {!isDownloading && model.isInstalled && confirmRemove === model.id && (
+                <div className="mm-model-drawer">
+                  <div className="mm-confirm">
+                    <span>削除しますか？</span>
+                    <button type="button" className="mm-btn" onClick={() => setConfirmRemove(null)}>
+                      キャンセル
+                    </button>
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn-danger"
+                      onClick={() => void handleRemove(model.id)}
+                    >
+                      削除
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )
         })}

@@ -180,11 +180,15 @@ const ConversationList: React.FC = () => {
         {groups.map((group) => (
           <React.Fragment key={group.label}>
             <div className="day">{group.label}</div>
-            {group.items.map((item) => (
-              <div key={`${item.kind}:${item.key}`} className="sess-row">
+            {group.items.map((item) => {
+              const rowKey = `${item.kind}:${item.key}`
+              const selected = isSelected(item)
+              const menuOpen = menuKey === rowKey
+              return (
+              <div key={rowKey} className={`sess-row${selected ? ' sel' : ''}`}>
               <button
                 type="button"
-                className={`sess${isSelected(item) ? ' sel' : ''}`}
+                className={`sess${selected ? ' sel' : ''}`}
                 data-testid="conversation-item"
                 data-kind={item.kind}
                 data-key={item.key}
@@ -252,22 +256,18 @@ const ConversationList: React.FC = () => {
               <div className="sess-actions">
                 <button
                   type="button"
-                  className="sess-act"
+                  className={`sess-act${menuOpen ? ' open' : ''}`}
                   data-testid="item-menu-btn"
                   aria-label="会話メニュー"
                   onClick={(e) => {
                     e.stopPropagation()
                     setConfirmingDelete(false)
-                    setMenuKey(
-                      menuKey === `${item.kind}:${item.key}`
-                        ? null
-                        : `${item.kind}:${item.key}`
-                    )
+                    setMenuKey(menuOpen ? null : rowKey)
                   }}
                 >
                   ⋯
                 </button>
-                {menuKey === `${item.kind}:${item.key}` && (
+                {menuOpen && (
                   <div className="itemmenu" data-testid="item-menu">
                     {item.kind === 'session' && (
                       <button
@@ -323,7 +323,8 @@ const ConversationList: React.FC = () => {
                 )}
               </div>
               </div>
-            ))}
+              )
+            })}
           </React.Fragment>
         ))}
       </div>

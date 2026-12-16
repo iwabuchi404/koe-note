@@ -99,7 +99,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
 
   it('UP-3: 空状態に D&D 案内が出る', async () => {
     await renderPane()
-    expect(screen.getByText('音声ファイルをここにドロップして取り込めます')).toBeTruthy()
+    expect(screen.getByText('音声ファイルを左の一覧へドロップして取り込むこともできます')).toBeTruthy()
   })
 
   it('ST-1: 開始失敗でエラーバナーが出て × で閉じられる', async () => {

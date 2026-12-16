@@ -145,7 +145,10 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                         onBlur={(e) => onLineEditCommit?.(index, e.target.value)}
                         onKeyDown={(e) => {
                           // IME 変換確定の Enter で編集を途中確定しないようガード（UP-2）
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) onLineEditCommit?.(index, e.currentTarget.value)
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault()
+                            onLineEditCommit?.(index, e.currentTarget.value)
+                          }
                           if (e.key === 'Escape') onLineEditCancel?.()
                         }}
                       />

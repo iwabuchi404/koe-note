@@ -347,4 +347,47 @@ describe('StatusBar（S8: 状態表示）', () => {
     )
     expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
   })
+
+  it('UP-6: 録音開始中・録音中は statusbar-engine が disabled になる', async () => {
+    renderStatusBar()
+    const engineBtn = (await screen.findByTestId('statusbar-engine')) as HTMLButtonElement
+    expect(engineBtn.disabled).toBe(false)
+
+    mockAudioWorklet.mode = 'pending'
+    await act(async () => {
+      void probe.ctx!.startRecording(makeConfig())
+    })
+    expect(engineBtn.disabled).toBe(true)
+
+    await act(async () => {
+      resolvePendingStarts()
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('録音中')
+    )
+    expect(engineBtn.disabled).toBe(true)
+  })
+
+  it('UP-6: statusbar-error クリックで詳細ポップオーバーが開閉し外クリックで閉じる', async () => {
+    api.transcriptionListJobs = async () => [
+      job({ id: 'j4', status: 'failed', error: '詳細なエラーメッセージ全文テスト' })
+    ]
+    renderStatusBar()
+
+    const errBtn = await screen.findByTestId('statusbar-error')
+    expect(screen.queryByTestId('statusbar-error-detail')).toBeNull()
+
+    await act(async () => {
+      errBtn.click()
+    })
+    expect(screen.getByTestId('statusbar-error-detail')).toHaveTextContent(
+      '詳細なエラーメッセージ全文テスト'
+    )
+
+    // 外クリックで閉じる
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(screen.queryByTestId('statusbar-error-detail')).toBeNull()
+  })
 })

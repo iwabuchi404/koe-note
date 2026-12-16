@@ -176,23 +176,7 @@ export const SpeechCppModelManager: React.FC<SpeechCppModelManagerProps> = ({
                 )}
 
                 {isPulling ? (
-                  <>
-                    <div className="mm-progress">
-                      <div className="mm-progress-bar">
-                        <div
-                          className="mm-progress-fill"
-                          style={{ width: `${Math.max(pullProgress.percent, 0)}%` }}
-                        />
-                      </div>
-                      <div className="mm-progress-details">
-                        <span>{pullProgress.percent >= 0 ? `${Math.round(pullProgress.percent)}%` : '取得中…'}</span>
-                        {pullProgress.speed !== undefined && <span>{formatBytes(pullProgress.speed)}/s</span>}
-                      </div>
-                    </div>
-                    <button type="button" className="mm-btn" onClick={() => void cancelPull(spec)}>
-                      キャンセル
-                    </button>
-                  </>
+                  <span className="mm-badge">取得中…</span>
                 ) : specFetched ? (
                   <>
                     {inUse ? (
@@ -206,31 +190,12 @@ export const SpeechCppModelManager: React.FC<SpeechCppModelManagerProps> = ({
                         使用する
                       </button>
                     )}
-                    {confirmRemove === spec ? (
-                      <div className="mm-confirm">
-                        <span>削除しますか？</span>
-                        <button
-                          type="button"
-                          className="mm-btn"
-                          onClick={() => setConfirmRemove(null)}
-                        >
-                          キャンセル
-                        </button>
-                        <button
-                          type="button"
-                          className="mm-btn mm-btn-danger"
-                          onClick={() => {
-                            setConfirmRemove(null)
-                            void remove(spec)
-                          }}
-                        >
-                          削除
-                        </button>
-                      </div>
-                    ) : (
+                    {confirmRemove !== spec && (
                       <button
                         type="button"
                         className="mm-btn mm-btn-danger"
+                        disabled={inUse}
+                        title={inUse ? '使用中のモデルは削除できません' : undefined}
                         onClick={() => setConfirmRemove(spec)}
                       >
                         削除
@@ -247,6 +212,51 @@ export const SpeechCppModelManager: React.FC<SpeechCppModelManagerProps> = ({
                   </button>
                 )}
               </div>
+
+              {isPulling && (
+                <div className="mm-model-drawer" data-testid={`pull-drawer-${model.name}`}>
+                  <div className="mm-progress">
+                    <div className="mm-progress-bar">
+                      <div
+                        className="mm-progress-fill"
+                        style={{ width: `${Math.max(pullProgress.percent, 0)}%` }}
+                      />
+                    </div>
+                    <div className="mm-progress-details">
+                      <span>{pullProgress.percent >= 0 ? `${Math.round(pullProgress.percent)}%` : '取得中…'}</span>
+                      {pullProgress.speed !== undefined && <span>{formatBytes(pullProgress.speed)}/s</span>}
+                    </div>
+                  </div>
+                  <button type="button" className="mm-btn" onClick={() => void cancelPull(spec)}>
+                    キャンセル
+                  </button>
+                </div>
+              )}
+
+              {!isPulling && specFetched && confirmRemove === spec && (
+                <div className="mm-model-drawer">
+                  <div className="mm-confirm">
+                    <span>削除しますか？</span>
+                    <button
+                      type="button"
+                      className="mm-btn"
+                      onClick={() => setConfirmRemove(null)}
+                    >
+                      キャンセル
+                    </button>
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn-danger"
+                      onClick={() => {
+                        setConfirmRemove(null)
+                        void remove(spec)
+                      }}
+                    >
+                      削除
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )
         })}

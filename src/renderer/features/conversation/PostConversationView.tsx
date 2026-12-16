@@ -52,6 +52,12 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
   const { showToast, selectTranscript, updateTranscript } = useActiveConversation()
   // 発言のインライン修正（MT-5）: 編集中の行 index
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const conversationKey = data.session?.id ?? data.audioPath ?? 'unknown'
+
+  // 会話切替時は発言インライン編集状態もリセットする
+  useEffect(() => {
+    setEditingIndex(null)
+  }, [conversationKey])
 
   const copyText = useCallback(
     async (text: string, label: string) => {
@@ -207,7 +213,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
       <div className="mhead">
         <div className="trow">
           <TitleField
-            key={data.session?.id ?? data.audioPath ?? 'unknown'}
+            key={conversationKey}
             displayTitle={data.displayTitle}
             readOnly={readOnly}
             onCommit={(title) => void updateSessionMeta({ title })}
@@ -250,7 +256,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         {!readOnly && (
           <div>
             <MemoField
-              key={data.session?.id ?? data.audioPath ?? 'unknown'}
+              key={conversationKey}
               memo={data.memo}
               onCommit={(memo) => void updateSessionMeta({ memo: memo.trim() })}
             />

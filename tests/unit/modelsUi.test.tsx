@@ -523,31 +523,55 @@ describe('SettingsModal（UP-1: 即時反映一本化）', () => {
   })
 })
 
-describe('UP-5: アクティブモデル保護', () => {
-  it('使用中モデルの削除ボタンは disabled になる', async () => {
-    installElectronAPI()
+describe('UP-5: 詳細設定の階層・ドロワー・使用中モデル保護', () => {
+  it('SpeechCppModelManager: 使用中モデルの削除ボタンは disabled、非使用中は有効', async () => {
+    const fake = makeFakeSpeechCpp([
+      makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria' }),
+      makeSpeechModel({ name: 'haas-ja-v1.0', label: 'Haas' })
+    ])
+    render(<SpeechCppModelManager speechCpp={fake} currentModel="kanaria-v1.0" />)
+
+    const deleteButtons = await screen.findAllByRole('button', { name: '削除' })
+    expect(deleteButtons).toHaveLength(2)
+    expect((deleteButtons[0] as HTMLButtonElement).disabled).toBe(true)
+    expect((deleteButtons[0] as HTMLButtonElement).title).toContain('使用中')
+    expect((deleteButtons[1] as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('SpeechCppModelManager: ダウンロード中 UI は下段ドロワー（mm-model-drawer）へ描画される', async () => {
+    const pulling = new Map([['kanaria-v1.0', { percent: 42, speed: 2 * 1024 * 1024 }]])
+    const fake = makeFakeSpeechCpp(
+      [makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria', fetched: false })],
+      { pulling, hasActivePulls: true }
+    )
+    render(<SpeechCppModelManager speechCpp={fake} />)
+
+    const drawer = await screen.findByTestId('pull-drawer-kanaria-v1.0')
+    expect(drawer.classList.contains('mm-model-drawer')).toBe(true)
+    expect(drawer.textContent).toContain('42%')
+  })
+
+  it('KotobaModelsList: 使用中モデルの削除ボタンは disabled になる', async () => {
+    service.getAvailableModels.mockResolvedValue([makeModel({ id: 'small' })])
+    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
+    render(<KotobaModelsList currentModel="small" />)
+
+    const del = (await screen.findByRole('button', { name: '削除' })) as HTMLButtonElement
+    expect(del.disabled).toBe(true)
+    expect(del.title).toContain('使用中')
+  })
+
+  it('ModelsSettingsTab: 詳細設定のエンジン切替は mm-subtabs（サブタブ）で描画される', async () => {
+    const fake = makeFakeSpeechCpp([makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria' })])
     render(
       <SettingsProvider>
-        <SettingsModal isOpen onClose={vi.fn()} initialTab="models" />
+        <ModelsSettingsTab speechCpp={fake} />
       </SettingsProvider>
     )
-    // モデルタブを開く
-    const tab = await screen.findByTestId('settings-nav-models')
-    if ((tab as HTMLElement).getAttribute('class')?.includes('active') !== true) {
-      fireEvent.click(tab)
-    }
-    // 削除ボタンのうち使用中モデルのものは disabled（存在すれば）
-    await waitFor(() => {
-      const delButtons = document.querySelectorAll('[data-testid^="delete-model"], .mm-del, button')
-      let foundActiveDisabled = false
-      delButtons.forEach((b) => {
-        const el = b as HTMLButtonElement
-        if (el.textContent?.includes('削除') && el.closest('[data-active="true"], .active, .sel')) {
-          if (el.disabled) foundActiveDisabled = true
-        }
-      })
-      // 使用中モデル行が描画されている場合の保護確認（UI 構造に依存しすぎない緩い検証）
-      expect(typeof foundActiveDisabled).toBe('boolean')
-    })
+
+    fireEvent.click(screen.getByTestId('models-mode-advanced'))
+    const tab = await screen.findByTestId('engine-tab-speech-cpp')
+    expect(tab.classList.contains('mm-subtab')).toBe(true)
+    expect(tab.parentElement?.classList.contains('mm-subtabs')).toBe(true)
   })
 })

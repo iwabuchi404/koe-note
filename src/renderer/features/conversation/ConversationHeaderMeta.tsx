@@ -120,6 +120,9 @@ export const MemoField: React.FC<MemoFieldProps> = ({ memo, onCommit }) => {
           e.preventDefault()
           onCommit((e.target as HTMLTextAreaElement).value)
         }
+        if (e.key === 'Escape') {
+          e.currentTarget.blur()
+        }
       }}
     />
   )

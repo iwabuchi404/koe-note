@@ -64,7 +64,11 @@ const RecordsPane: React.FC = () => {
         </span>
       </div>
       <div className="rbody">
-        {count === 0 && <p className="rempty">印を付けた発言がここに並びます</p>}
+        {count === 0 && (
+          <p className="rempty">
+            本文を選択して印を付けられます（録音中は M: 重要 / D: 決定）
+          </p>
+        )}
         {MARK_ORDER.map(({ kind, name, color }) =>
           groups[kind].length === 0 ? null : (
             <div className="grp" key={kind}>
