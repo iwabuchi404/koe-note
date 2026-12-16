@@ -8,13 +8,13 @@
  * - 旧バージョンの localStorage データは既定値にマージして読む
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import { SettingsProvider, useSettings } from '@renderer/features/settings/SettingsContext'
 import { DEFAULT_SPEECH_CPP_MODEL, DEFAULT_TRANSCRIPTION_ENGINE } from '@shared/speechCpp'
 
 const Probe: React.FC = () => {
-  const { settings } = useSettings()
+  const { settings, resetToDefaults } = useSettings()
   return (
     <div>
       <span data-testid="engine">{settings.transcription.engine}</span>
@@ -22,6 +22,7 @@ const Probe: React.FC = () => {
       <span data-testid="speechCppModel">{settings.transcription.speechCppModel}</span>
       <span data-testid="language">{settings.transcription.language}</span>
       <span data-testid="mic">{settings.recording.microphone.deviceId}</span>
+      <button type="button" data-testid="reset" onClick={resetToDefaults}>reset</button>
     </div>
   )
 }
@@ -84,5 +85,26 @@ describe('SettingsContext', () => {
     )
     expect(localStorage.getItem('koeNote_fileSettings')).toBeNull()
     expect(localStorage.getItem('koeNote_detailedSettings')).toBeNull()
+  })
+
+  it('resetToDefaults が localStorage にも既定値を永続化する', async () => {
+    localStorage.setItem(
+      'koeNote_transcriptionSettings',
+      JSON.stringify({ engine: 'faster-whisper', model: 'small', speechCppModel: 'haas-ja-v1.0', language: 'en' })
+    )
+    render(
+      <SettingsProvider>
+        <Probe />
+      </SettingsProvider>
+    )
+    await waitFor(() => expect(screen.getByTestId('language')).toHaveTextContent('en'))
+
+    fireEvent.click(screen.getByTestId('reset'))
+
+    await waitFor(() => expect(screen.getByTestId('language')).toHaveTextContent('ja'))
+    const saved = JSON.parse(localStorage.getItem('koeNote_transcriptionSettings') ?? '{}')
+    expect(saved.engine).toBe('speech.cpp')
+    expect(saved.speechCppModel).toBe('kanaria-v1.0')
+    expect(saved.language).toBe('ja')
   })
 })

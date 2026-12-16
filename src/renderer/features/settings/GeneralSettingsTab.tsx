@@ -85,7 +85,9 @@ const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                   ...recordingSettings,
                   microphone: {
                     deviceId: e.target.value,
-                    deviceName: device?.label || 'Unknown Device'
+                    deviceName: e.target.value === 'default'
+                      ? 'システム既定'
+                      : (device?.label || 'マイク')
                   }
                 })
               }}

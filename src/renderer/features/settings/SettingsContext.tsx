@@ -142,9 +142,12 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     }))
   }
 
-  // デフォルト設定に戻す
+  // デフォルト設定に戻す（新規参照にして自動保存 effect を発火させる）
   const resetToDefaults = () => {
-    setSettings(DEFAULT_SETTINGS)
+    setSettings({
+      recording: { microphone: { ...DEFAULT_SETTINGS.recording.microphone } },
+      transcription: { ...DEFAULT_SETTINGS.transcription }
+    })
   }
 
   // 設定値が変更されたら自動保存

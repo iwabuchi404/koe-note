@@ -36,7 +36,7 @@ export interface UseSpeechCppModelsResult {
   clearError: () => void
 }
 
-export function useSpeechCppModels(): UseSpeechCppModelsResult {
+export function useSpeechCppModels(enabled = true): UseSpeechCppModelsResult {
   const [models, setModels] = useState<SpeechCppModelInfo[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -61,11 +61,13 @@ export function useSpeechCppModels(): UseSpeechCppModelsResult {
   }, [])
 
   useEffect(() => {
+    if (!enabled) return
     void loadModels()
-  }, [loadModels])
+  }, [enabled, loadModels])
 
   // pull 進捗 push の購読
   useEffect(() => {
+    if (!enabled) return
     const unsubscribe = window.electronAPI.onSpeechCppPullProgress(
       (event: SpeechCppPullProgressEvent) => {
         if (event.done) {
@@ -99,7 +101,7 @@ export function useSpeechCppModels(): UseSpeechCppModelsResult {
       // アンマウント時は選択コールバックを破棄（プロセス自体は継続）
       pendingSelects.current.clear()
     }
-  }, [loadModels])
+  }, [enabled, loadModels])
 
   const pull = useCallback(async (spec: string) => {
     setError(null)

@@ -53,7 +53,8 @@ export const SpeechCppModelManager: React.FC<SpeechCppModelManagerProps> = ({
   onSelectModel,
   speechCpp: injected
 }) => {
-  const own = useSpeechCppModels()
+  // 親から状態が注入されている場合は自前の IPC 取得・イベント購読を抑止する
+  const own = useSpeechCppModels(!injected)
   const { models, status, error, pulling, pull, cancelPull, remove, clearError } = injected ?? own
 
   const [filter, setFilter] = useState<FilterKey>('all')

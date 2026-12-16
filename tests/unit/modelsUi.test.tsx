@@ -402,6 +402,15 @@ describe('SpeechCppModelManager（フィルタ・量子化 select）', () => {
     fireEvent.click(screen.getByText('ダウンロード'))
     expect(pull).toHaveBeenCalledWith('ggml-large-v3')
   })
+
+  it('speechCpp props 注入時は自前で speechCppListModels / onSpeechCppPullProgress を呼ばない', () => {
+    const api = installElectronAPI()
+    const fake = makeFakeSpeechCpp([makeSpeechModel()])
+    render(<SpeechCppModelManager speechCpp={fake} />)
+
+    expect(api.speechCppListModels).not.toHaveBeenCalled()
+    expect(api.onSpeechCppPullProgress).not.toHaveBeenCalled()
+  })
 })
 
 describe('KotobaModelsList（1 リスト統合）', () => {

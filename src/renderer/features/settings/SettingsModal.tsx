@@ -64,12 +64,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
   // Kotoba-Whisper 側のダウンロード状態監視
   const [hasActiveDownloads, setHasActiveDownloads] = useState(false)
-  const [activeDownloads, setActiveDownloads] = useState<string[]>([])
 
   useEffect(() => {
     const checkDownloads = () => {
       setHasActiveDownloads(modelDownloadService.hasActiveDownloads())
-      setActiveDownloads(modelDownloadService.getActiveDownloads())
     }
     checkDownloads()
     const interval = setInterval(checkDownloads, 1000)
