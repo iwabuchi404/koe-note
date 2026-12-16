@@ -108,7 +108,6 @@ html, body {
   user-select: none;
 }
 
-
 .titlebar__controls {
   display: flex;
   align-items: center;
@@ -143,63 +142,6 @@ html, body {
 
 .titlebar__button:active {
   background-color: var(--color-bg-active);
-}
-
-/* ボタン共通スタイル */
-.btn {
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 4px;
-  background-color: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  font-family: var(--font-family-ui);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-  outline: none;
-}
-
-.btn:hover {
-  background-color: var(--color-bg-hover);
-  border-color: var(--color-accent);
-}
-
-.btn:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px rgba(29, 128, 112, 0.25);
-}
-
-.btn:active {
-  background-color: var(--color-bg-active);
-}
-
-.btn--primary {
-  background-color: var(--color-accent);
-  border-color: var(--color-accent);
-  color: white;
-}
-
-.btn--primary:hover {
-  background-color: #15655a;
-  border-color: #15655a;
-}
-
-.btn--success {
-  background-color: var(--color-success);
-  border-color: var(--color-success);
-  color: var(--color-bg-primary);
-}
-
-.btn--error {
-  background-color: var(--color-error);
-  border-color: var(--color-error);
-  color: white;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* スクロールバー */

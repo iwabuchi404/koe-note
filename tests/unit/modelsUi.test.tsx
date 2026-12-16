@@ -27,7 +27,6 @@ vi.mock('@renderer/features/models/ModelDownloadService', () => ({
   modelDownloadService: service
 }))
 
-import { ModelStatus } from '@renderer/features/models/ModelStatus'
 import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
 import SettingsModal from '@renderer/features/settings/SettingsModal'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
@@ -75,76 +74,26 @@ beforeEach(() => {
   service.getActiveDownloads.mockReturnValue([])
 })
 
-describe('ModelStatus（日本語化＋削除のインライン確認）', () => {
-  const renderStatus = (models: ModelInfo[] = [makeModel()], currentModel?: string) =>
-    render(
-      <ModelStatus
-        installedModels={models}
-        currentModel={currentModel}
-        isLoading={false}
-      />
-    )
-
-  it('カード内のラベルが日本語で表示される', () => {
-    renderStatus([makeModel()], 'small')
-    expect(screen.getByText('使用中')).toBeTruthy()
-    expect(screen.getByText('サイズ:')).toBeTruthy()
-    expect(screen.getByText('バージョン:')).toBeTruthy()
-    expect(screen.getByText('ライセンス:')).toBeTruthy()
-    expect(screen.getByText('インストール済みモデル（1）')).toBeTruthy()
-  })
-
-  it('未インストール時は日本語の空状態を表示する', () => {
-    renderStatus([])
-    expect(screen.getByText('モデルがインストールされていません')).toBeTruthy()
-    expect(screen.getByText('「ダウンロード」タブからモデルを取得できます。')).toBeTruthy()
-  })
-
-  it('削除は1回目のクリックで確認表示になり、キャンセルで閉じる', async () => {
-    const confirmSpy = vi.fn()
-    window.confirm = confirmSpy
-    renderStatus()
-
-    fireEvent.click(screen.getByText('削除'))
-    expect(screen.getByText('削除しますか？')).toBeTruthy()
-    expect(service.removeModel).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByText('キャンセル'))
-    await waitFor(() => expect(screen.queryByText('削除しますか？')).toBeNull())
-    expect(service.removeModel).not.toHaveBeenCalled()
-    expect(confirmSpy).not.toHaveBeenCalled()
-  })
-
-  it('確認後の削除で removeModel と onModelRemoved が呼ばれる', async () => {
-    const onModelRemoved = vi.fn()
-    render(
-      <ModelStatus installedModels={[makeModel()]} isLoading={false} onModelRemoved={onModelRemoved} />
-    )
-
-    fireEvent.click(screen.getByText('削除'))
-    fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.btn-danger')!)
-
-    await waitFor(() => expect(service.removeModel).toHaveBeenCalledWith('small'))
-    expect(onModelRemoved).toHaveBeenCalled()
-  })
-})
-
 describe('SpeechCppModelManager（日本語化＋削除のインライン確認）', () => {
   const installApi = (models: SpeechCppModelInfo[]) =>
     installElectronAPI({
       speechCppListModels: vi.fn().mockResolvedValue(models)
     })
 
-  it('導入済み・未導入モデルのラベルが日本語で表示される', async () => {
+  it('導入済みは「使用する」・未導入は「ダウンロード」ボタンを表示する', async () => {
     installApi([
       makeSpeechModel(),
-      makeSpeechModel({ name: 'ggml-base', label: 'base', fetched: false })
+      makeSpeechModel({
+        name: 'ggml-base',
+        label: 'base',
+        fetched: false,
+        variants: [{ type: 'q8_0', sizeBytes: 100 * 1024 * 1024, fetched: false, partialBytes: 0 }]
+      })
     ])
     render(<SpeechCppModelManager />)
 
-    expect(await screen.findByText('✓ 導入済み')).toBeTruthy()
+    expect(await screen.findByText('使用する')).toBeTruthy()
     expect(screen.getByText('ダウンロード')).toBeTruthy()
-    expect(screen.getAllByText(/^サイズ:/).length).toBe(2)
   })
 
   it('見出し・言語バッジ・非商用バッジを表示する', async () => {
@@ -160,9 +109,12 @@ describe('SpeechCppModelManager（日本語化＋削除のインライン確認�
     ])
     render(<SpeechCppModelManager />)
 
-    expect(await screen.findByText('speech.cpp モデル')).toBeTruthy()
-    expect(screen.queryByText('speech.cpp モデル（実験的エンジン）')).toBeNull()
-    expect(screen.getAllByText('日本語').length).toBe(2)
+    // フィルタピルにも「日本語」があるためモデル行内のバッジだけ数える
+    const rows = await screen.findAllByText('Kanaria')
+    expect(rows.length).toBe(1)
+    const badges = document.querySelectorAll('.mm-model-sub span')
+    const jaBadges = Array.from(badges).filter((el) => el.textContent === '日本語')
+    expect(jaBadges.length).toBe(2)
     expect(screen.getByText('多言語（2言語）')).toBeTruthy()
     expect(screen.getByText('非商用のみ')).toBeTruthy()
   })
@@ -183,7 +135,7 @@ describe('SpeechCppModelManager（日本語化＋削除のインライン確認�
 
     // 再度開いて確定
     fireEvent.click(screen.getByText('削除'))
-    fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.btn-danger')!)
+    fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.mm-btn-danger')!)
     await waitFor(() => expect(api.speechCppRemoveModel).toHaveBeenCalledWith('ggml-small'))
     expect(confirmSpy).not.toHaveBeenCalled()
   })
