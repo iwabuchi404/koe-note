@@ -228,7 +228,7 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
     service.getActiveDownloads.mockReturnValue(['faster-whisper-small'])
     const onClose = renderModal()
 
-    fireEvent.click(await screen.findByText('キャンセル', { selector: '.sm-actions-right .sm-btn' }))
+    fireEvent.click(await screen.findByText('閉じる', { selector: '.sm-actions-right .sm-btn' }))
     expect(screen.getByTestId('settings-confirm')).toBeTruthy()
     expect(screen.getByText(/ダウンロードが進行中です/)).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
@@ -457,5 +457,68 @@ describe('KotobaModelsList（1 リスト統合）', () => {
     fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.mm-btn-danger')!)
     await waitFor(() => expect(service.removeModel).toHaveBeenCalledWith('small'))
     expect(confirmSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('SettingsModal（UP-1: 即時反映一本化）', () => {
+  const renderModal = (onClose = vi.fn()) => {
+    installElectronAPI()
+    render(
+      <SettingsProvider>
+        <SettingsModal isOpen onClose={onClose} />
+      </SettingsProvider>
+    )
+    return onClose
+  }
+
+  it('言語変更は即時反映され、モデルタブ切替→閉じる後も localStorage に残る', async () => {
+    const onClose = renderModal()
+
+    // 言語を en に変更（即時反映: OK ボタンは存在しない）
+    const langSelect = (await screen.findByLabelText('言語')) as HTMLSelectElement
+    fireEvent.change(langSelect, { target: { value: 'en' } })
+    expect(langSelect.value).toBe('en')
+    // OK / キャンセル ボタンは廃止されている
+    expect(screen.queryByText('OK')).toBeNull()
+
+    // モデルタブへ切替
+    fireEvent.click(screen.getByTestId('settings-nav-models'))
+    // 「閉じる」で閉じる
+    fireEvent.click(screen.getByText('閉じる', { selector: '.sm-actions-right .sm-btn' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+
+    // localStorage に即時反映が残っている
+    const saved = localStorage.getItem('koeNote_transcriptionSettings')
+    expect(saved).toBeTruthy()
+    expect(JSON.parse(saved!).language).toBe('en')
+  })
+
+  it('オーバーレイクリックで閉じる（DL 中でなければ確認なし）', async () => {
+    const onClose = renderModal()
+    await screen.findByText('KoeNote 設定')
+
+    const overlay = document.querySelector('.sm-overlay')!
+    fireEvent.click(overlay)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('オーバーレイクリックでも DL 中はインライン確認が出る', async () => {
+    service.hasActiveDownloads.mockReturnValue(true)
+    service.getActiveDownloads.mockReturnValue(['faster-whisper-small'])
+    const onClose = renderModal()
+    await screen.findByText('KoeNote 設定')
+
+    fireEvent.click(document.querySelector('.sm-overlay')!)
+    expect(await screen.findByTestId('settings-confirm')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('マイク変更は即時 localStorage に反映される', async () => {
+    renderModal()
+    const micSelect = (await screen.findByLabelText('デフォルトのマイク')) as HTMLSelectElement
+    fireEvent.change(micSelect, { target: { value: 'default' } })
+    const saved = localStorage.getItem('koeNote_recordingSettings')
+    expect(saved).toBeTruthy()
+    expect(JSON.parse(saved!).microphone.deviceId).toBe('default')
   })
 })

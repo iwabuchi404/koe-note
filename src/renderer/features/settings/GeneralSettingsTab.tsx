@@ -10,6 +10,7 @@ import type { RecordingSettings } from '@renderer/features/settings/SettingsCont
 import { TRANSCRIPTION_LANGUAGES, type TranscriptionLanguage } from '@shared/languages'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import type { SafeAudioDeviceInfo, SettingsError } from './types'
+import { filterSelectableAudioInputs } from '@renderer/shared/utils/audioDevices'
 
 const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
 
@@ -44,8 +45,8 @@ const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
     try {
       setDeviceLoadError(null)
       const devices = await navigator.mediaDevices.enumerateDevices()
-      const audioInputDevices: SafeAudioDeviceInfo[] = devices
-        .filter((device): device is MediaDeviceInfo => device.kind === 'audioinput')
+      // UP-1: 'default' / 'communications' の仮想デバイスは除外（二重表示防止）
+      const audioInputDevices: SafeAudioDeviceInfo[] = filterSelectableAudioInputs(devices)
         .map((device) => ({
           deviceId: device.deviceId,
           label: device.label || `マイクロフォン ${device.deviceId.slice(0, 8)}`,
@@ -98,6 +99,13 @@ const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
                   {device.label || `Device ${device.deviceId.slice(0, 8)}`}
                 </option>
               ))}
+              {/* 保存済みデバイスが現在接続されていない場合も選択値が落ちないようフォールバック */}
+              {recordingSettings.microphone.deviceId !== 'default' &&
+                !availableDevices.some((d) => d.deviceId === recordingSettings.microphone.deviceId) && (
+                  <option value={recordingSettings.microphone.deviceId}>
+                    {recordingSettings.microphone.deviceName || '以前のマイク'}（未接続）
+                  </option>
+                )}
             </select>
             <button type="button" className="sm-btn sm-btn-sm" onClick={() => void loadDevices()}>
               更新
