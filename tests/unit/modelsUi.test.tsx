@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 /**
- * ST-6: 設定・モデル管理 UI の日本語化と window.confirm 廃止
+ * 設定・モデル管理 UI テスト（UI-5）
  *
- * - ModelStatus / SpeechCppModelManager: 日本語ラベルと削除のインライン確認
- * - SettingsModal: 日本語見出しと「デフォルトに戻す」「ダウンロード中の閉じる」の
- *   フッター内インライン確認
+ * - SpeechCppModelManager: 日本語ラベル・削除のインライン確認・フィルタ・量子化 select
+ * - EasyModelSelector: 3 プリセット表示・即時選択・pullAndSelect 自動適用
+ * - ModelsSettingsTab: カスタムモデル使用中バナー
+ * - KotobaModelsList: 1 リスト統合・使用する/削除インライン確認
+ * - SettingsModal: 2 ペイン・日本語見出し・インライン確認
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
@@ -28,6 +30,11 @@ vi.mock('@renderer/features/models/ModelDownloadService', () => ({
 }))
 
 import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
+import EasyModelSelector from '@renderer/features/models/EasyModelSelector'
+import KotobaModelsList from '@renderer/features/models/KotobaModelsList'
+import ModelsSettingsTab from '@renderer/features/settings/ModelsSettingsTab'
+import type { UseSpeechCppModelsResult } from '@renderer/features/models/useSpeechCppModels'
+import { EASY_MODEL_PRESETS } from '@shared/speechCpp'
 import SettingsModal from '@renderer/features/settings/SettingsModal'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 
@@ -72,6 +79,25 @@ beforeEach(() => {
   localStorage.clear()
   service.hasActiveDownloads.mockReturnValue(false)
   service.getActiveDownloads.mockReturnValue([])
+})
+
+/** 注入用の偽 useSpeechCppModels 状態を組み立てる */
+const makeFakeSpeechCpp = (
+  models: SpeechCppModelInfo[],
+  overrides: Partial<UseSpeechCppModelsResult> = {}
+): UseSpeechCppModelsResult => ({
+  models,
+  status: 'ready',
+  error: null,
+  pulling: new Map(),
+  hasActivePulls: false,
+  reload: vi.fn().mockResolvedValue(undefined),
+  pull: vi.fn().mockResolvedValue(undefined),
+  cancelPull: vi.fn().mockResolvedValue(undefined),
+  remove: vi.fn().mockResolvedValue(undefined),
+  pullAndSelect: vi.fn().mockResolvedValue(undefined),
+  clearError: vi.fn(),
+  ...overrides
 })
 
 describe('SpeechCppModelManager（日本語化＋削除のインライン確認）', () => {
@@ -209,5 +235,218 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
 
     fireEvent.click(screen.getByTestId('settings-confirm-go'))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+})
+
+describe('EasyModelSelector（かんたん設定）', () => {
+  it('3 プリセットがタイトル・spec・言語ラベル付きで表示される', () => {
+    const fake = makeFakeSpeechCpp([])
+    render(
+      <EasyModelSelector
+        speechCpp={fake}
+        currentSpec={null}
+        onSelectModel={vi.fn()}
+        onGoAdvanced={vi.fn()}
+      />
+    )
+    for (const preset of EASY_MODEL_PRESETS) {
+      expect(screen.getByTestId(`preset-${preset.id}`)).toBeTruthy()
+      expect(screen.getByText(preset.title)).toBeTruthy()
+      expect(screen.getByText(preset.modelSpec)).toBeTruthy()
+    }
+  })
+
+  it('導入済みプリセットのクリックで即時 onSelectModel が呼ばれる', () => {
+    const kanaria = makeSpeechModel({
+      name: 'kanaria-v1.0',
+      label: 'Kanaria',
+      fetched: true,
+      variants: [{ type: 'q8_0', sizeBytes: 270 * 1024 * 1024, fetched: true, partialBytes: 0 }]
+    })
+    const onSelect = vi.fn()
+    render(
+      <EasyModelSelector
+        speechCpp={makeFakeSpeechCpp([kanaria])}
+        currentSpec={null}
+        onSelectModel={onSelect}
+        onGoAdvanced={vi.fn()}
+      />
+    )
+    const card = screen.getByTestId('preset-light')
+    expect(card.textContent).toContain('導入済み')
+    fireEvent.click(screen.getByText('使用する'))
+    expect(onSelect).toHaveBeenCalledWith('kanaria-v1.0')
+  })
+
+  it('未導入プリセットは「ダウンロードして使う」→ pullAndSelect に委譲される', () => {
+    const pullAndSelect = vi.fn().mockResolvedValue(undefined)
+    render(
+      <EasyModelSelector
+        speechCpp={makeFakeSpeechCpp([], { pullAndSelect })}
+        currentSpec={null}
+        onSelectModel={vi.fn()}
+        onGoAdvanced={vi.fn()}
+      />
+    )
+    const buttons = screen.getAllByText('ダウンロードして使う')
+    expect(buttons.length).toBe(3)
+    fireEvent.click(buttons[0])
+    expect(pullAndSelect).toHaveBeenCalledWith('kanaria-v1.0', expect.any(Function))
+  })
+
+  it('使用中プリセットには「使用中」バッジが付き選択ボタンが出ない', () => {
+    const kanaria = makeSpeechModel({
+      name: 'kanaria-v1.0',
+      label: 'Kanaria',
+      fetched: true,
+      variants: [{ type: 'q8_0', sizeBytes: 270 * 1024 * 1024, fetched: true, partialBytes: 0 }]
+    })
+    render(
+      <EasyModelSelector
+        speechCpp={makeFakeSpeechCpp([kanaria])}
+        currentSpec="kanaria-v1.0"
+        onSelectModel={vi.fn()}
+        onGoAdvanced={vi.fn()}
+      />
+    )
+    const card = screen.getByTestId('preset-light')
+    expect(card.textContent).toContain('使用中')
+    expect(card.querySelector('.mm-btn')).toBeNull()
+  })
+})
+
+describe('ModelsSettingsTab（カスタムモデル使用中バナー）', () => {
+  const renderTab = () => {
+    installElectronAPI()
+    const fake = makeFakeSpeechCpp([])
+    render(
+      <SettingsProvider>
+        <ModelsSettingsTab speechCpp={fake} />
+      </SettingsProvider>
+    )
+  }
+
+  it('プリセットと一致するモデル使用中はバナーが出ない', async () => {
+    localStorage.setItem('koeNote_transcriptionSettings', JSON.stringify({ engine: 'speech.cpp', speechCppModel: 'kanaria-v1.0' }))
+    renderTab()
+    await waitFor(() => expect(screen.getByTestId('models-mode-easy')).toBeTruthy())
+    expect(screen.queryByTestId('custom-model-banner')).toBeNull()
+  })
+
+  it('プリセット外モデル使用中はバナーが表示される', async () => {
+    localStorage.setItem('koeNote_transcriptionSettings', JSON.stringify({ engine: 'speech.cpp', speechCppModel: 'ggml-large-v3:q5_0' }))
+    renderTab()
+    expect(await screen.findByTestId('custom-model-banner')).toBeTruthy()
+    expect(screen.getByText(/詳細設定のモデル/)).toBeTruthy()
+  })
+})
+
+describe('SpeechCppModelManager（フィルタ・量子化 select）', () => {
+  const multiVariantModel = () =>
+    makeSpeechModel({
+      name: 'ggml-large-v3',
+      label: 'large-v3',
+      languages: ['ja', 'en'],
+      type: 'q8_0',
+      fetched: false,
+      variants: [
+        { type: 'q5_0', sizeBytes: 500 * 1024 * 1024, fetched: false, partialBytes: 0 },
+        { type: 'q8_0', sizeBytes: 800 * 1024 * 1024, fetched: false, partialBytes: 0 }
+      ]
+    })
+
+  it('フィルタピル切替で日本語/多言語/導入済みに絞り込める', async () => {
+    const fake = makeFakeSpeechCpp([
+      makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria', languages: ['ja'] }),
+      makeSpeechModel({
+        name: 'ggml-large-v3',
+        label: 'large-v3',
+        languages: ['ja', 'en']
+      })
+    ])
+    render(<SpeechCppModelManager speechCpp={fake} />)
+
+    // すべて: 2件
+    expect(await screen.findByText('Kanaria')).toBeTruthy()
+    expect(screen.getByText('large-v3')).toBeTruthy()
+
+    // 多言語: large-v3 のみ
+    fireEvent.click(screen.getByTestId('filter-multi'))
+    expect(screen.queryByText('Kanaria')).toBeNull()
+    expect(screen.getByText('large-v3')).toBeTruthy()
+
+    // 日本語: kanaria のみ（ja のみのモデル）
+    fireEvent.click(screen.getByTestId('filter-ja'))
+    expect(screen.getByText('Kanaria')).toBeTruthy()
+    expect(screen.queryByText('large-v3')).toBeNull()
+  })
+
+  it('量子化 select の変更で NAME:TYPE 付き pull が呼ばれる', async () => {
+    const pull = vi.fn().mockResolvedValue(undefined)
+    const fake = makeFakeSpeechCpp([multiVariantModel()], { pull })
+    render(<SpeechCppModelManager speechCpp={fake} />)
+
+    const select = (await screen.findByTestId('variant-select-ggml-large-v3')) as HTMLSelectElement
+    fireEvent.change(select, { target: { value: 'q5_0' } })
+    fireEvent.click(screen.getByText('ダウンロード'))
+    expect(pull).toHaveBeenCalledWith('ggml-large-v3:q5_0')
+  })
+
+  it('既定タイプと同じ variant では :TYPE を付けず NAME のみで pull する', async () => {
+    const pull = vi.fn().mockResolvedValue(undefined)
+    const fake = makeFakeSpeechCpp([multiVariantModel()], { pull })
+    render(<SpeechCppModelManager speechCpp={fake} />)
+
+    const select = (await screen.findByTestId('variant-select-ggml-large-v3')) as HTMLSelectElement
+    fireEvent.change(select, { target: { value: 'q8_0' } })
+    fireEvent.click(screen.getByText('ダウンロード'))
+    expect(pull).toHaveBeenCalledWith('ggml-large-v3')
+  })
+})
+
+describe('KotobaModelsList（1 リスト統合）', () => {
+  it('入手可能+導入済みが 1 リストに統合表示される', async () => {
+    service.getAvailableModels.mockResolvedValue([
+      makeModel({ id: 'small', isInstalled: false }),
+      makeModel({ id: 'medium', name: 'faster-whisper-medium', isInstalled: false })
+    ])
+    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
+    render(<KotobaModelsList />)
+
+    expect(await screen.findByText('faster-whisper-small')).toBeTruthy()
+    expect(screen.getByText('faster-whisper-medium')).toBeTruthy()
+    // 導入済み small には「使用する」、未導入 medium には「ダウンロード」
+    expect(screen.getByText('使用する')).toBeTruthy()
+    expect(screen.getByText('ダウンロード')).toBeTruthy()
+  })
+
+  it('「使用する」で onSelectModel がモデル id 付きで呼ばれる', async () => {
+    service.getAvailableModels.mockResolvedValue([makeModel({ id: 'small' })])
+    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
+    const onSelect = vi.fn()
+    render(<KotobaModelsList onSelectModel={onSelect} />)
+
+    fireEvent.click(await screen.findByText('使用する'))
+    expect(onSelect).toHaveBeenCalledWith('small')
+  })
+
+  it('削除はインライン確認後にのみ removeModel を呼ぶ（window.confirm 未使用）', async () => {
+    service.getAvailableModels.mockResolvedValue([makeModel({ id: 'small' })])
+    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
+    const confirmSpy = vi.fn()
+    window.confirm = confirmSpy
+    render(<KotobaModelsList />)
+
+    fireEvent.click(await screen.findByText('削除'))
+    expect(screen.getByText('削除しますか？')).toBeTruthy()
+    expect(service.removeModel).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('キャンセル'))
+    await waitFor(() => expect(screen.queryByText('削除しますか？')).toBeNull())
+
+    fireEvent.click(screen.getByText('削除'))
+    fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.mm-btn-danger')!)
+    await waitFor(() => expect(service.removeModel).toHaveBeenCalledWith('small'))
+    expect(confirmSpy).not.toHaveBeenCalled()
   })
 })

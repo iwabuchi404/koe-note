@@ -7,6 +7,9 @@
  * - listInstalledSpeechCppModels: 既定名と NAME:TYPE 選択肢の列挙
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import type { SpeechCppCatalogJson } from '@shared/speechCpp'
 import {
   DEFAULT_SPEECH_CPP_MODEL,
   EASY_MODEL_PRESETS,
@@ -229,5 +232,43 @@ describe('getSpeechCppVariant', () => {
 
   it('variants が空なら null', () => {
     expect(getSpeechCppVariant(model({ variants: [] }), null)).toBeNull()
+  })
+})
+
+describe('EASY_MODEL_PRESETS × v0.18.1 実機フィクスチャ整合（回帰）', () => {
+  // プリセットの spec タイポを機械的に防止する:
+  // プリセットが参照するモデル名・量子化タイプは実機カタログに必ず存在しなければならない。
+  // フィクスチャ更新手順: speech-bin/speech.exe models --json > tests/unit/fixtures/speechcpp-models-0.18.1.json
+  const fixturePath = path.join(__dirname, 'fixtures', 'speechcpp-models-0.18.1.json')
+  const catalog = JSON.parse(readFileSync(fixturePath, 'utf8')) as SpeechCppCatalogJson
+
+  it('全プリセットのモデル名が実機カタログに存在する', () => {
+    const catalogNames = new Set(
+      catalog.models.filter((m) => m.task === 'recognition').map((m) => m.name)
+    )
+    for (const preset of EASY_MODEL_PRESETS) {
+      const { name } = parseSpeechCppModelSpec(preset.modelSpec)
+      expect(catalogNames.has(name), `preset ${preset.id}: model ${name}`).toBe(true)
+    }
+  })
+
+  it('全プリセットの量子化タイプが実機カタログの variants に存在する', () => {
+    for (const preset of EASY_MODEL_PRESETS) {
+      const { name, type } = parseSpeechCppModelSpec(preset.modelSpec)
+      const entry = catalog.models.find((m) => m.name === name && m.task === 'recognition')
+      expect(entry, `preset ${preset.id}: catalog entry ${name}`).toBeTruthy()
+      if (type !== null) {
+        const variantTypes = entry!.files.map((f) => f.type)
+        expect(variantTypes, `preset ${preset.id}: ${name}:${type}`).toContain(type)
+      }
+    }
+  })
+
+  it('プリセットの spec は parseSpeechCppModelSpec で正しく分解できる', () => {
+    expect(parseSpeechCppModelSpec('kanaria-v1.0')).toEqual({ name: 'kanaria-v1.0', type: null })
+    expect(parseSpeechCppModelSpec('cohere-transcribe-2.0:q4_k')).toEqual({
+      name: 'cohere-transcribe-2.0',
+      type: 'q4_k'
+    })
   })
 })
