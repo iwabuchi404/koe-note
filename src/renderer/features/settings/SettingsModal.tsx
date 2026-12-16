@@ -1,18 +1,30 @@
+/**
+ * SettingsModal - 統合設定モーダル（UI-3: 2 ペイン骨格）
+ *
+ * 左カテゴリナビ（一般 / モデル）＋右コンテンツの 2 ペイン構成。
+ * - 一般: 編集は「OK」で確定、「キャンセル」で破棄（従来どおり）
+ * - モデル: 選択・ダウンロード・削除はその場で即時反映されるため
+ *   フッターは「閉じる」のみ（二重保存を排除）
+ *
+ * 注意: 初期化 effect の依存は [isOpen] のみ。settings に依存すると
+ * モデルタブでの即時反映が一般タブの編集中ローカル状態を巻き戻してしまう。
+ */
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
-import React, { useState, useEffect } from 'react'
-import { useSettings, RecordingSettings, TranscriptionSettings } from '@renderer/features/settings/SettingsContext'
-import { ModelManager } from '@renderer/features/models/ModelManager'
-import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
+import React, { useState, useEffect, useCallback } from 'react'
+import { useSettings, RecordingSettings, DEFAULT_SETTINGS } from '@renderer/features/settings/SettingsContext'
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
+import { useSpeechCppModels } from '@renderer/features/models/useSpeechCppModels'
 import {
-  listInstalledSpeechCppModels,
-  TRANSCRIPTION_ENGINES,
-  type TranscriptionEngineId
+  DEFAULT_TRANSCRIPTION_ENGINE,
+  TRANSCRIPTION_ENGINE_LABELS,
+  TRANSCRIPTION_ENGINES
 } from '@shared/speechCpp'
-import { TRANSCRIPTION_LANGUAGES, type TranscriptionLanguage } from '@shared/languages'
+import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
+import GeneralSettingsTab from './GeneralSettingsTab'
+import ModelsSettingsTab from './ModelsSettingsTab'
 import './SettingsModal.css'
 
-import { SafeAudioDeviceInfo, SettingsError } from './types'
+import { SettingsError } from './types'
 
 const logger = LoggerFactory.getLogger(LogCategories.UI_SETTINGS)
 
@@ -23,16 +35,6 @@ interface SettingsModalProps {
   initialTab?: 'general' | 'models'
 }
 
-/** エンジン変更で model 側の表示も切り替えるため、選択肢はエンジンごとに持つ */
-interface ModelOption {
-  id: string
-  label: string
-}
-
-/**
- * 統合設定モーダルコンポーネント
- * アプリケーション全体の設定を集約管理
- */
 const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialTab }) => {
   const {
     settings,
@@ -41,22 +43,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
     resetToDefaults
   } = useSettings()
 
-  // 型安全なローカル編集状態
+  // 一般タブのローカル編集状態（OK 確定まで context に書かない）
   const [localRecordingSettings, setLocalRecordingSettings] = useState<RecordingSettings>(settings.recording)
-  const [localTranscriptionSettings, setLocalTranscriptionSettings] = useState<TranscriptionSettings>(settings.transcription)
-  // 保存先は AppSettings.saveFolder（settings.json）が正 — UserPreferences には置かない
+  const [localLanguage, setLocalLanguage] = useState<TranscriptionLanguage>(normalizeTranscriptionLanguage(settings.transcription.language))
   const [saveFolder, setSaveFolder] = useState<string>('')
-
-  // 型安全なデバイス管理
-  const [availableDevices, setAvailableDevices] = useState<SafeAudioDeviceInfo[]>([])
-  const [deviceLoadError, setDeviceLoadError] = useState<SettingsError | null>(null)
-
-  // 設定検証エラー
-  const [validationErrors, setValidationErrors] = useState<SettingsError[]>([])
 
   // 保存状態
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false)
+  const [validationErrors, setValidationErrors] = useState<SettingsError[]>([])
 
   // インライン確認（window.confirm の代替）: 'close'=ダウンロード中の閉じる、'reset'=デフォルトに戻す
   const [pendingConfirm, setPendingConfirm] = useState<'close' | 'reset' | null>(null)
@@ -64,105 +59,39 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
   // タブ管理
   const [activeTab, setActiveTab] = useState<'general' | 'models'>(initialTab ?? 'general')
 
-  // ダウンロード状態監視
+  // speech.cpp モデル共有状態（モデルタブと DL 中閉じ確認の両方で使う）
+  const speechCpp = useSpeechCppModels()
+
+  // Kotoba-Whisper 側のダウンロード状態監視
   const [hasActiveDownloads, setHasActiveDownloads] = useState(false)
   const [activeDownloads, setActiveDownloads] = useState<string[]>([])
 
-  // エンジン別の選択可能モデル
-  const [installedModels, setInstalledModels] = useState<ModelOption[]>([])
-  const [speechCppModels, setSpeechCppModels] = useState<ModelOption[]>([])
-
-  // インストール済みモデル一覧（エンジン別）
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const models = await modelDownloadService.getInstalledModels()
-        setInstalledModels(models.map(m => ({ id: m.id, label: m.name || m.id })))
-      } catch (e) {
-        logger.warn('インストール済みモデル取得失敗:', e)
-      }
-      try {
-        const speechModels = await window.electronAPI.speechCppListModels()
-        setSpeechCppModels(listInstalledSpeechCppModels(speechModels))
-      } catch (e) {
-        // バイナリ未導入などは選択肢なしとして扱う
-        logger.warn('speech.cpp モデル取得失敗:', e)
-        setSpeechCppModels([])
-      }
-    }
-    void load()
-  }, [])
-
-  // ダウンロード状態を監視
   useEffect(() => {
     const checkDownloads = () => {
-      const hasDownloads = modelDownloadService.hasActiveDownloads()
-      const downloads = modelDownloadService.getActiveDownloads()
-      setHasActiveDownloads(hasDownloads)
-      setActiveDownloads(downloads)
+      setHasActiveDownloads(modelDownloadService.hasActiveDownloads())
+      setActiveDownloads(modelDownloadService.getActiveDownloads())
     }
-
-    // 初回チェック
     checkDownloads()
-
-    // 定期的にチェック（1秒間隔）
     const interval = setInterval(checkDownloads, 1000)
-
     return () => clearInterval(interval)
   }, [])
 
-  // 型安全なデバイス一覧取得
-  const getAvailableDevices = async (): Promise<void> => {
-    try {
-      setDeviceLoadError(null)
-
-      const devices = await navigator.mediaDevices.enumerateDevices()
-      const audioInputDevices: SafeAudioDeviceInfo[] = devices
-        .filter((device): device is MediaDeviceInfo => device.kind === 'audioinput')
-        .map(device => ({
-          deviceId: device.deviceId,
-          label: device.label || `マイクロフォン ${device.deviceId.slice(0, 8)}`,
-          kind: device.kind as 'audioinput',
-          groupId: device.groupId
-        }))
-
-      setAvailableDevices(audioInputDevices)
-
-    } catch (error) {
-      const deviceError: SettingsError = {
-        field: 'devices',
-        message: error instanceof Error ? error.message : 'デバイス取得に失敗しました',
-        type: error instanceof Error && error.name === 'NotAllowedError' ? 'permission' : 'device'
-      }
-
-      setDeviceLoadError(deviceError)
-      logger.error('デバイス取得エラー:', error)
-    }
-  }
-
-  // デバイス取得のuseEffect
-  useEffect(() => {
-    if (isOpen) {
-      getAvailableDevices()
-    }
-  }, [isOpen])
-
-  // モーダルが開かれた時の初期化
+  // モーダルが開かれた時だけ初期化する。
+  // settings を依存に入れると、モデルタブでの即時反映（context 更新）で
+  // 一般タブの編集中ローカル状態が巻き戻るため入れない。
   useEffect(() => {
     if (!isOpen) return
     setLocalRecordingSettings(settings.recording)
-    setLocalTranscriptionSettings(settings.transcription)
+    setLocalLanguage(normalizeTranscriptionLanguage(settings.transcription.language))
     setActiveTab(initialTab ?? 'general')
-    // 保存先は settings.json から都度読む（UserPreferences には無い）
     void window.electronAPI.loadSettings()
-      .then(appSettings => setSaveFolder(appSettings.saveFolder))
-      .catch(e => logger.warn('saveFolder の読み込みに失敗:', e))
-  }, [isOpen, settings, initialTab])
+      .then((appSettings) => setSaveFolder(appSettings.saveFolder))
+      .catch((e) => logger.warn('saveFolder の読み込みに失敗:', e))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen])
 
-  // 型安全な設定バリデーション
   const validateSettings = (): SettingsError[] => {
     const errors: SettingsError[] = []
-
     if (!saveFolder.trim()) {
       errors.push({
         field: 'saveFolder',
@@ -170,18 +99,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
         type: 'validation'
       })
     }
-
     return errors
   }
 
-  // 型安全な設定保存
+  // 一般タブの保存（OK）
   const handleSave = async (): Promise<void> => {
     try {
       setIsSaving(true)
       setValidationErrors([])
       setSaveSuccess(false)
 
-      // 設定バリデーション
       const errors = validateSettings()
       if (errors.length > 0) {
         setValidationErrors(errors)
@@ -189,50 +116,31 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
         return
       }
 
-      // SettingsContextに設定を反映
       updateRecordingSettings(localRecordingSettings)
-      updateTranscriptionSettings(localTranscriptionSettings)
+      updateTranscriptionSettings({ language: localLanguage })
 
-      // 保存先は settings.json 側（AppSettings）に書く
       const appSettings = await window.electronAPI.loadSettings()
       await window.electronAPI.saveSettings({ ...appSettings, saveFolder })
 
-      // サーバーが起動中かつ選択モデルがインストール済みならモデル変更を依頼
-      // （faster-whisper 系のみ。speech.cpp は ensureRunning で遅延切替）
-      if (localTranscriptionSettings.engine === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
-        try {
-          const installed = await modelDownloadService.getInstalledModels()
-          const selectedInstalled = installed.some(m => m.id === localTranscriptionSettings.model)
-          const serverStatus = await window.electronAPI.speechGetServerStatus?.()
-          if (serverStatus?.isRunning && selectedInstalled) {
-            await window.electronAPI.speechChangeModel(localTranscriptionSettings.model)
-          }
-        } catch (e) {
-          logger.warn('モデル変更要求に失敗しました（後で再試行可）:', e)
-        }
-      }
-
       logger.debug('設定を保存しました:', {
         recording: localRecordingSettings,
-        transcription: localTranscriptionSettings,
+        language: localLanguage,
         saveFolder
       })
 
-      // 成功通知
       setSaveSuccess(true)
       setTimeout(() => {
         setSaveSuccess(false)
         onClose()
       }, 1000)
-
     } catch (error) {
-      const saveError: SettingsError = {
-        field: 'general',
-        message: error instanceof Error ? error.message : '設定の保存に失敗しました',
-        type: 'unknown'
-      }
-
-      setValidationErrors([saveError])
+      setValidationErrors([
+        {
+          field: 'general',
+          message: error instanceof Error ? error.message : '設定の保存に失敗しました',
+          type: 'unknown'
+        }
+      ])
       logger.error('設定保存エラー:', error)
     } finally {
       setIsSaving(false)
@@ -240,67 +148,57 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
   }
 
   // 実際のクローズ処理（確認後に呼ぶ）
-  const doCancel = (): void => {
-    // エラー状態をリセット
+  const doCancel = useCallback((): void => {
     setValidationErrors([])
-    setDeviceLoadError(null)
     setSaveSuccess(false)
     setPendingConfirm(null)
-
-    // ローカル設定を元に戻す
-    setLocalRecordingSettings(settings.recording)
-    setLocalTranscriptionSettings(settings.transcription)
-
     onClose()
-  }
+  }, [onClose])
 
-  // 型安全なキャンセル処理
-  const handleCancel = (): void => {
-    // ダウンロード中の場合はフッター内で確認を取る
-    if (hasActiveDownloads) {
+  const isDownloading = hasActiveDownloads || speechCpp.hasActivePulls
+
+  // キャンセル/閉じる（ダウンロード中はインライン確認）
+  const handleCancel = useCallback((): void => {
+    if (isDownloading) {
       setPendingConfirm('close')
       return
     }
     doCancel()
-  }
+  }, [isDownloading, doCancel])
 
-  // 実際のリセット処理（確認後に呼ぶ）
+  // Escape で閉じる
+  useEffect(() => {
+    if (!isOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleCancel()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, handleCancel])
+
+  // デフォルトに戻す（確認後に実行）
   const doReset = (): void => {
     setPendingConfirm(null)
     try {
-      // saveFolder（実データの保存先）はリセット対象外
       resetToDefaults()
-      setLocalRecordingSettings(settings.recording)
-      setLocalTranscriptionSettings(settings.transcription)
+      // context だけでなく一般タブのローカル編集状態も既定値に戻す
+      // （初期化 effect は isOpen 依存のため reset では走らない）
+      setLocalRecordingSettings(DEFAULT_SETTINGS.recording)
+      setLocalLanguage(normalizeTranscriptionLanguage(DEFAULT_SETTINGS.transcription.language))
       setValidationErrors([])
-      setDeviceLoadError(null)
-
       logger.debug('設定をデフォルトに戻しました')
-
     } catch (error) {
-      const resetError: SettingsError = {
-        field: 'general',
-        message: 'デフォルト設定への復元に失敗しました',
-        type: 'unknown'
-      }
-
-      setValidationErrors([resetError])
+      setValidationErrors([
+        { field: 'general', message: 'デフォルト設定への復元に失敗しました', type: 'unknown' }
+      ])
       logger.error('設定リセットエラー:', error)
     }
   }
 
-  // 型安全なリセット処理（1回目のクリックは確認表示に切り替える）
-  const handleReset = (): void => {
-    setPendingConfirm('reset')
-  }
-
-  // ワークスペースフォルダ選択
   const handleSelectWorkspaceFolder = async () => {
     try {
       const result = await window.electronAPI.selectFolder()
-      if (result) {
-        setSaveFolder(result)
-      }
+      if (result) setSaveFolder(result)
     } catch (error) {
       logger.error('フォルダ選択エラー:', error)
     }
@@ -308,199 +206,78 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
   if (!isOpen) return null
 
-  const engine: TranscriptionEngineId = localTranscriptionSettings.engine
-  const modelOptions = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? speechCppModels : installedModels
-  const modelValue = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-    ? localTranscriptionSettings.speechCppModel
-    : localTranscriptionSettings.model
+  // 現在適用中のモデル概要は context のライブ値から出す（モデルタブでの即時反映を写す）
+  const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
+  const activeModel = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
+    ? settings.transcription.speechCppModel
+    : settings.transcription.model
+  const currentModelLabel = `${TRANSCRIPTION_ENGINE_LABELS[engine]} · ${activeModel}`
 
   return (
-    <div className="settings-modal-overlay">
-      <div className="settings-modal">
-        <div className="settings-modal__header">
+    <div className="sm-overlay">
+      <div className="sm-modal">
+        <div className="sm-header">
           <h2>KoeNote 設定</h2>
-          <button
-            className="settings-modal__close"
-            onClick={handleCancel}
-            title="閉じる"
-          >
+          <button className="sm-close" onClick={handleCancel} title="閉じる">
             ✕
           </button>
         </div>
 
-        <div className="settings-modal__content">
-          {/* タブナビゲーション */}
-          <div className="settings-modal__tabs">
+        <div className="sm-body">
+          <nav className="sm-nav">
             <button
-              className={`settings-tab ${activeTab === 'general' ? 'active' : ''}`}
+              className={`sm-navitem ${activeTab === 'general' ? 'active' : ''}`}
+              data-testid="settings-nav-general"
               onClick={() => setActiveTab('general')}
             >
-              一般設定
+              一般
             </button>
             <button
-              className={`settings-tab ${activeTab === 'models' ? 'active' : ''}`}
+              className={`sm-navitem ${activeTab === 'models' ? 'active' : ''}`}
+              data-testid="settings-nav-models"
               onClick={() => setActiveTab('models')}
             >
-              モデル管理
+              モデル
             </button>
-          </div>
+          </nav>
 
-          {activeTab === 'general' ? (
-            <div className="settings-modal__body">
-              {/* 録音設定 */}
-              <section className="settings-section">
-            <h3>録音設定</h3>
-
-            <div className="settings-item">
-              <label htmlFor="mic-device">入力デバイス:</label>
-              <select
-                id="mic-device"
-                value={localRecordingSettings.microphone.deviceId}
-                onChange={(e) => {
-                  const device = availableDevices.find(d => d.deviceId === e.target.value)
-                  setLocalRecordingSettings(prev => ({
-                    ...prev,
-                    microphone: {
-                      deviceId: e.target.value,
-                      deviceName: device?.label || 'Unknown Device'
-                    }
-                  }))
-                }}
-              >
-                <option value="default">既定のマイク</option>
-                {availableDevices.map(device => (
-                  <option key={device.deviceId} value={device.deviceId}>
-                    {device.label || `Device ${device.deviceId.slice(0, 8)}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </section>
-
-          {/* 文字起こし設定 */}
-          <section className="settings-section">
-            <h3>文字起こし設定</h3>
-
-            <div className="settings-item">
-              <label htmlFor="transcription-engine">エンジン:</label>
-              <select
-                id="transcription-engine"
-                value={engine}
-                onChange={(e) => setLocalTranscriptionSettings(prev => ({
-                  ...prev,
-                  engine: e.target.value as TranscriptionEngineId
-                }))}
-              >
-                <option value={TRANSCRIPTION_ENGINES.FASTER_WHISPER}>Kotoba-Whisper</option>
-                <option value={TRANSCRIPTION_ENGINES.SPEECH_CPP}>speech.cpp</option>
-              </select>
-            </div>
-
-            <div className="settings-item">
-              <label htmlFor="transcription-model">モデル:</label>
-              <select
-                id="transcription-model"
-                value={modelValue}
-                onChange={(e) => setLocalTranscriptionSettings(prev => (
-                  engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-                    ? { ...prev, speechCppModel: e.target.value }
-                    : { ...prev, model: e.target.value }
-                ))}
-                disabled={modelOptions.length === 0}
-              >
-                {modelOptions.length > 0 ? (
-                  modelOptions.map(m => (
-                    <option key={m.id} value={m.id}>{m.label}</option>
-                  ))
-                ) : (
-                  <option value="" disabled>モデルをダウンロードしてください</option>
-                )}
-              </select>
-              {modelOptions.length === 0 && (
-                <div className="settings-hint">モデル管理タブからモデルをダウンロードしてください</div>
-              )}
-            </div>
-
-
-            <div className="settings-item">
-              <label htmlFor="transcription-language">言語:</label>
-              <select
-                id="transcription-language"
-                value={localTranscriptionSettings.language}
-                onChange={(e) => setLocalTranscriptionSettings(prev => ({
-                  ...prev,
-                  language: e.target.value as TranscriptionLanguage
-                }))}
-              >
-                {TRANSCRIPTION_LANGUAGES.map(language => (
-                  <option key={language.code} value={language.code}>
-                    {language.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </section>
-
-          {/* 保存設定 */}
-          <section className="settings-section">
-            <h3>保存設定</h3>
-
-            <div className="settings-item">
-              <label htmlFor="workspace-folder">作業フォルダ:</label>
-              <div className="folder-input">
-                <input
-                  type="text"
-                  id="workspace-folder"
-                  value={saveFolder}
-                  readOnly
-                />
-                <button
-                  type="button"
-                  onClick={handleSelectWorkspaceFolder}
-                  className="btn btn--secondary"
-                >
-                  参照...
-                </button>
-              </div>
-              <div className="settings-hint">録音・文字起こし結果の保存・読み込み先</div>
-            </div>
-
-          </section>
-
-            </div>
-          ) : (
-            <div className="settings-modal__body">
-              <ModelManager
-                currentModel={localTranscriptionSettings.model}
-                onModelChange={(modelId) => setLocalTranscriptionSettings(prev => ({
-                  ...prev,
-                  model: modelId,
-                  engine: TRANSCRIPTION_ENGINES.FASTER_WHISPER
-                }))}
+          <div className="sm-content">
+            {activeTab === 'general' ? (
+              <GeneralSettingsTab
+                recordingSettings={localRecordingSettings}
+                onRecordingChange={setLocalRecordingSettings}
+                language={localLanguage}
+                onLanguageChange={setLocalLanguage}
+                saveFolder={saveFolder}
+                onSelectFolder={() => void handleSelectWorkspaceFolder()}
+                currentModelLabel={currentModelLabel}
+                onGoModels={() => setActiveTab('models')}
+                validationErrors={validationErrors}
               />
-              <SpeechCppModelManager />
-            </div>
-          )}
+            ) : (
+              <ModelsSettingsTab speechCpp={speechCpp} />
+            )}
+          </div>
         </div>
 
-        <div className="settings-modal__footer">
+        <div className="sm-footer">
           {pendingConfirm && (
-            <div className="settings-confirm" data-testid="settings-confirm">
+            <div className="sm-confirm" data-testid="settings-confirm">
               <span>
                 {pendingConfirm === 'close'
-                  ? `モデルのダウンロードが進行中です（${activeDownloads.join(', ')}）。閉じますか？`
-                  : 'すべての設定をデフォルトに戻しますか？'}
+                  ? 'モデルのダウンロードが進行中です。閉じてもよろしいですか？'
+                  : '設定を初期値に戻しますか？'}
               </span>
               <button
                 type="button"
-                className="btn btn--secondary"
+                className="sm-btn sm-btn-sm"
                 onClick={() => setPendingConfirm(null)}
               >
                 キャンセル
               </button>
               <button
                 type="button"
-                className="btn btn--primary"
+                className="sm-btn sm-btn-primary sm-btn-sm"
                 data-testid="settings-confirm-go"
                 onClick={() => (pendingConfirm === 'close' ? doCancel() : doReset())}
               >
@@ -508,31 +285,41 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
               </button>
             </div>
           )}
-          <div className="settings-modal__actions">
-            <button
-              type="button"
-              onClick={handleReset}
-              className="btn btn--secondary"
-            >
-              デフォルトに戻す
-            </button>
-            <div className="settings-modal__main-actions">
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="btn btn--secondary"
-              >
-                キャンセル
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="btn btn--primary"
-                disabled={isSaving}
-              >
-                OK
-              </button>
-            </div>
+          <div className="sm-actions">
+            {activeTab === 'general' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm('reset')}
+                  className="sm-btn"
+                >
+                  デフォルトに戻す
+                </button>
+                <div className="sm-actions-right">
+                  {saveSuccess && <span className="sm-save-success">保存しました</span>}
+                  <button type="button" onClick={handleCancel} className="sm-btn">
+                    キャンセル
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave()}
+                    className="sm-btn sm-btn-primary"
+                    disabled={isSaving}
+                  >
+                    OK
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <span />
+                <div className="sm-actions-right">
+                  <button type="button" onClick={handleCancel} className="sm-btn sm-btn-primary">
+                    閉じる
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

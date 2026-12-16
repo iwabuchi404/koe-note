@@ -1,366 +1,212 @@
-/* 設定モーダルのスタイリング */
+/* 設定モーダル（UI-3: 生成りノート調・sm-* スコープ） */
 
-.settings-modal-overlay {
+.sm-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(0, 0, 0, 0.6);
+  inset: 0;
+  background: rgba(40, 40, 42, 0.32);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  animation: fadeIn 0.2s ease-out;
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.settings-modal {
-  background: var(--color-bg-primary);
+.sm-modal {
+  width: min(820px, 92vw);
+  height: min(620px, 86vh);
+  background: var(--surface-window);
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  width: 90%;
-  max-width: 650px;
-  max-height: 90vh;
+  border-radius: var(--radius-main);
+  box-shadow: var(--shadow-float);
   display: flex;
   flex-direction: column;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
-  animation: modalSlideIn 0.3s ease-out;
+  overflow: hidden;
 }
 
-@keyframes modalSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(-20px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.settings-modal__header {
+/* ヘッダー */
+.sm-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-secondary);
-  border-radius: 8px 8px 0 0;
+  flex: none;
+}
+.sm-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.sm-close {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+}
+.sm-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
-.settings-modal__header h2 {
-  margin: 0;
-  font-size: 18px;
+/* 本体 2 ペイン */
+.sm-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.sm-nav {
+  width: 172px;
+  flex: none;
+  background: var(--surface-window);
+  border-right: 1px solid var(--color-border);
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sm-navitem {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text-primary);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border-left: 2px solid transparent;
+  cursor: pointer;
+}
+.sm-navitem:hover { background: var(--surface-hover); }
+.sm-navitem.active {
+  background: var(--surface-main);
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+.sm-content {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-main);
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+/* セクション（一般タブ） */
+.sm-section { margin-bottom: 22px; }
+.sm-section-title {
+  margin: 0 0 8px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-text-primary);
+  color: var(--text-primary);
+}
+.sm-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.sm-item label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.sm-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-
-.settings-modal__close {
+.sm-select,
+.sm-input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--surface-window);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  min-width: 0;
+}
+.sm-select { max-width: 320px; }
+.sm-input { flex: 1; }
+.sm-hint {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.sm-error {
+  font-size: 12px;
+  color: var(--recording);
+}
+.sm-current-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.sm-link {
+  border: 0;
   background: none;
-  border: none;
-  font-size: 16px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 4px;
-  color: var(--color-text-secondary);
-  transition: all 0.2s ease;
-}
-
-.settings-modal__close:hover {
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-}
-
-.settings-modal__content {
-  flex: 1;
-  overflow-y: auto;
   padding: 0;
 }
+.sm-link:hover { text-decoration: underline; }
 
-/* タブナビゲーション */
-.settings-modal__tabs {
-  display: flex;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-secondary);
-  border-radius: 8px 8px 0 0;
-}
-
-.settings-tab {
-  flex: 1;
-  padding: 12px 20px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  border-bottom: 2px solid transparent;
-}
-
-.settings-tab:hover {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.settings-tab.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-  background: var(--color-bg-primary);
-}
-
-.settings-modal__body {
-  padding: 20px;
-}
-
-.settings-section {
-  margin-bottom: 32px;
-}
-
-.settings-section:last-child {
-  margin-bottom: 0;
-}
-
-.settings-section h3 {
-  margin: 0 0 16px 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--color-border);
-  padding-bottom: 8px;
-}
-
-.settings-item {
-  margin-bottom: 16px;
-}
-
-.settings-item:last-child {
-  margin-bottom: 0;
-}
-
-.settings-item label {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-primary);
-  margin-bottom: 6px;
-}
-
-.settings-item label input[type="checkbox"] {
-  margin-right: 8px;
-  transform: translateY(1px);
-}
-
-.settings-item select,
-.settings-item input[type="text"] {
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  font-size: 14px;
-  transition: border-color 0.2s ease;
-}
-
-.settings-item select:focus,
-.settings-item input[type="text"]:focus {
-  outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px rgba(29, 128, 112, 0.18);
-}
-
-.folder-input {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.folder-input input {
-  flex: 1;
-}
-
-.folder-input .btn {
-  flex-shrink: 0;
-}
-
-.settings-note,
-.settings-hint {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  margin-top: 4px;
-  font-style: italic;
-}
-
-.settings-modal__footer {
-  padding: 16px 20px;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-bg-secondary);
-  border-radius: 0 0 8px 8px;
-}
-
-/* インライン確認（window.confirm の代替）: フッター内の確認バー */
-.settings-confirm {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-bg-primary);
+/* ボタン */
+.sm-btn {
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 6px 14px;
+  font: inherit;
   font-size: 13px;
+  cursor: pointer;
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
-.settings-confirm span { flex: 1; }
+.sm-btn:hover { background: var(--color-border); }
+.sm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.sm-btn-primary { background: var(--accent); color: #fff; }
+.sm-btn-primary:hover { background: #166a5c; }
+.sm-btn-danger { background: var(--recording); color: #fff; }
+.sm-btn-danger:hover { background: #a93a32; }
+.sm-btn-sm { padding: 3px 10px; font-size: 12px; }
 
-.settings-modal__actions {
+/* フッター */
+.sm-footer {
+  flex: none;
+  border-top: 1px solid var(--color-border);
+  padding: 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sm-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--surface-main);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.sm-confirm span { flex: 1; }
+.sm-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-
-.settings-modal__main-actions {
+.sm-actions-right {
   display: flex;
-  gap: 12px;
+  gap: 8px;
 }
-
-.settings-modal__main-actions .btn {
-  min-width: 80px;
-}
-
-/* 画面固定設定ボタン */
-.settings-button-fixed {
-  position: fixed;
-  bottom: 16px;
-  left: 16px;
-  z-index: 100;
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  cursor: pointer;
-  width: 40px;
-  height: 40px;
-  font-size: 16px;
-  color: var(--color-text-secondary);
-  transition: all 0.3s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  backdrop-filter: blur(10px);
-}
-
-.settings-button-fixed:hover {
-  background: var(--color-accent);
-  color: white;
-  transform: rotate(90deg) scale(1.1);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-}
-
-.settings-button-fixed:active {
-  transform: rotate(90deg) scale(0.95);
-}
-
-.settings-button-fixed:focus {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-/* VSCodeスタイルの従来設定ボタン（未使用） */
-.left-panel__footer {
-  border-top: 1px solid var(--color-border);
-  padding: 8px;
-  background: var(--color-bg-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.settings-button {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 4px;
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.settings-button:hover {
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  transform: rotate(45deg);
-}
-
-.settings-button:active {
-  transform: rotate(45deg) scale(0.95);
-}
-
-/* ダークテーマでの調整 */
-@media (prefers-color-scheme: dark) {
-  .settings-modal-overlay {
-    background-color: rgba(0, 0, 0, 0.8);
-  }
-  
-  .settings-modal {
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
-  }
-}
-
-/* レスポンシブ対応 */
-@media (max-width: 768px) {
-  .settings-modal {
-    width: 95%;
-    max-height: 95vh;
-  }
-  
-  .settings-modal__content {
-    padding: 16px;
-  }
-  
-  .settings-modal__actions {
-    flex-direction: column;
-    gap: 12px;
-    align-items: stretch;
-  }
-  
-  .settings-modal__main-actions {
-    justify-content: center;
-  }
-}
-
-/* アクセシビリティ対応 */
-.settings-modal input:focus,
-.settings-modal select:focus,
-.settings-modal button:focus {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-modal-overlay,
-  .settings-modal,
-  .settings-button {
-    animation: none;
-    transition: none;
-  }
+.sm-save-success {
+  font-size: 12px;
+  color: var(--success);
 }

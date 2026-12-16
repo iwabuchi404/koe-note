@@ -215,7 +215,7 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
     renderModal()
 
     // 言語を既定値（ja）から変えておく
-    const langSelect = (await screen.findByLabelText('言語:')) as HTMLSelectElement
+    const langSelect = (await screen.findByLabelText('言語')) as HTMLSelectElement
     expect(langSelect.value).toBe('ja')
     fireEvent.change(langSelect, { target: { value: 'en' } })
     expect(langSelect.value).toBe('en')
@@ -226,7 +226,7 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
     expect(langSelect.value).toBe('en')
 
     // キャンセルで閉じる
-    fireEvent.click(screen.getByTestId('settings-confirm').querySelector('.btn--secondary')!)
+    fireEvent.click(screen.getByTestId('settings-confirm').querySelector('.sm-btn')!)
     await waitFor(() => expect(screen.queryByTestId('settings-confirm')).toBeNull())
     expect(langSelect.value).toBe('en')
 
@@ -239,7 +239,7 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
 
   it('言語選択肢が TRANSCRIPTION_LANGUAGES から生成される', async () => {
     renderModal()
-    const langSelect = (await screen.findByLabelText('言語:')) as HTMLSelectElement
+    const langSelect = (await screen.findByLabelText('言語')) as HTMLSelectElement
     expect(Array.from(langSelect.options).map((option) => option.value)).toEqual(
       TRANSCRIPTION_LANGUAGES.map((language) => language.code)
     )
@@ -250,7 +250,7 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
     service.getActiveDownloads.mockReturnValue(['faster-whisper-small'])
     const onClose = renderModal()
 
-    fireEvent.click(await screen.findByText('キャンセル', { selector: '.settings-modal__main-actions .btn' }))
+    fireEvent.click(await screen.findByText('キャンセル', { selector: '.sm-actions-right .sm-btn' }))
     expect(screen.getByTestId('settings-confirm')).toBeTruthy()
     expect(screen.getByText(/ダウンロードが進行中です/)).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()

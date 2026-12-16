@@ -188,7 +188,7 @@ describe('StatusBar（S8: 状態表示）', () => {
       expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
     )
     screen.getByTestId('statusbar-engine').click()
-    expect(await screen.findByText('モデル管理')).toBeTruthy()
+    expect(await screen.findByTestId('settings-nav-models')).toBeTruthy()
   })
 
   it('選択モデルが未導入なら「モデル未インストール」になりクリックでモデル管理が開く', async () => {
@@ -199,7 +199,7 @@ describe('StatusBar（S8: 状態表示）', () => {
     expect(status).toHaveTextContent('モデル未インストール')
 
     status.click()
-    expect(await screen.findByText('モデル管理')).toBeTruthy()
+    expect(await screen.findByTestId('settings-nav-models')).toBeTruthy()
   })
 
   it('アクティブなジョブは「文字起こし中 n/m」と失敗ジョブのエラー短文を表示', async () => {

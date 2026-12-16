@@ -46,7 +46,7 @@ interface SettingsContextType {
 }
 
 // デフォルト設定
-const DEFAULT_SETTINGS: UserPreferences = {
+export const DEFAULT_SETTINGS: UserPreferences = {
   recording: {
     microphone: {
       deviceId: 'default',
