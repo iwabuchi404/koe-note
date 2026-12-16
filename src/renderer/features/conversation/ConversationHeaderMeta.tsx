@@ -64,7 +64,8 @@ export const TitleField: React.FC<TitleFieldProps> = ({ displayTitle, readOnly, 
       autoFocus
       onBlur={(e) => commit(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit((e.target as HTMLInputElement).value)
+        // IME 変換確定の Enter で編集を途中確定しないようガード（UP-2）
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) commit((e.target as HTMLInputElement).value)
         if (e.key === 'Escape') setEditing(false)
       }}
     />
@@ -107,10 +108,15 @@ export const MemoField: React.FC<MemoFieldProps> = ({ memo, onCommit }) => {
       autoFocus={open}
       ref={autoGrow}
       onInput={(e) => autoGrow(e.currentTarget)}
-      onBlur={(e) => onCommit(e.target.value)}
+      onBlur={(e) => {
+        onCommit(e.target.value)
+        // 空メモのままフォーカスアウトしたときは折りたたむ（UP-2）
+        if (!e.target.value.trim() && !memo) setOpen(false)
+      }}
       onKeyDown={(e) => {
         // Enter は改行。Ctrl+Enter / Cmd+Enter で確定（onBlur でも保存される）
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        // IME 変換確定の Enter で編集を途中確定しないようガード（UP-2）
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
           e.preventDefault()
           onCommit((e.target as HTMLTextAreaElement).value)
         }

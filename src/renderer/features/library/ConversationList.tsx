@@ -190,7 +190,8 @@ const ConversationList: React.FC = () => {
                     onMouseDown={(e) => e.stopPropagation()}
                     onBlur={(e) => void commitRename(item, e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') void commitRename(item, e.currentTarget.value)
+                      // IME 変換確定の Enter でリネームを途中確定しないようガード（UP-2）
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) void commitRename(item, e.currentTarget.value)
                       if (e.key === 'Escape') setRenamingKey(null)
                     }}
                   />

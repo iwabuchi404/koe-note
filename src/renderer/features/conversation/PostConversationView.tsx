@@ -207,6 +207,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
       <div className="mhead">
         <div className="trow">
           <TitleField
+            key={data.session?.id ?? data.audioPath ?? 'unknown'}
             displayTitle={data.displayTitle}
             readOnly={readOnly}
             onCommit={(title) => void updateSessionMeta({ title })}
@@ -249,6 +250,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         {!readOnly && (
           <div>
             <MemoField
+              key={data.session?.id ?? data.audioPath ?? 'unknown'}
               memo={data.memo}
               onCommit={(memo) => void updateSessionMeta({ memo: memo.trim() })}
             />

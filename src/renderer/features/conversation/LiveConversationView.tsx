@@ -117,6 +117,7 @@ const LiveConversationView: React.FC = () => {
       <div className="mhead">
         <div className="trow">
           <TitleField
+            key={sessionId ?? 'live'}
             displayTitle={title}
             readOnly={readOnly}
             onCommit={(t) => void updateSessionMeta({ title: t })}
@@ -158,7 +159,11 @@ const LiveConversationView: React.FC = () => {
         </div>
         {!readOnly && (
           <div>
-            <MemoField memo={memo} onCommit={(m) => void updateSessionMeta({ memo: m.trim() })} />
+            <MemoField
+              key={sessionId ?? 'live'}
+              memo={memo}
+              onCommit={(m) => void updateSessionMeta({ memo: m.trim() })}
+            />
           </div>
         )}
       </div>

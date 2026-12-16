@@ -304,6 +304,19 @@ describe('タイトルのインラインリネーム', () => {
     expect(api.sessionUpdate).not.toHaveBeenCalled()
   })
 
+  it('IME 変換中の Enter では確定しない（UP-2）', async () => {
+    renderList()
+    const title = await screen.findByText('朝会メモ')
+    fireEvent.doubleClick(title)
+
+    const input = screen.getByTestId('rename-input')
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+
+    // 入力欄は開いたままで sessionUpdate も呼ばれない
+    expect(screen.getByTestId('rename-input')).toBeTruthy()
+    expect(api.sessionUpdate).not.toHaveBeenCalled()
+  })
+
   it('空入力・変更なしの確定は sessionUpdate しない', async () => {
     renderList()
     const title = await screen.findByText('朝会メモ')

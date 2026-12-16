@@ -182,5 +182,23 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(screen.queryByTestId('line-edit')).toBeNull()
       expect(api.sessionSaveTranscript).not.toHaveBeenCalled()
     })
+
+    it('IME 変換中の Enter では確定しない（UP-2）', async () => {
+      api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
+      api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+      await renderPane()
+      await act(async () => {
+        probe.ws!.select({ kind: 'session', sessionId: SESSION_ID })
+      })
+      await waitFor(() => expect(screen.getByText('最初の発言です')).toBeTruthy())
+
+      fireEvent.doubleClick(screen.getByText('最初の発言です'))
+      const editor = screen.getByTestId('line-edit')
+      fireEvent.keyDown(editor, { key: 'Enter', isComposing: true })
+
+      // 編集は継続し保存もされない
+      expect(screen.getByTestId('line-edit')).toBeTruthy()
+      expect(api.sessionSaveTranscript).not.toHaveBeenCalled()
+    })
   })
 })
