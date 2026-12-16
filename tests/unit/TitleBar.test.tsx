@@ -88,12 +88,12 @@ describe('TitleBar（S10: 音源メニュー）', () => {
       fireEvent.click(screen.getByTestId('new-conversation-menu'))
     })
     await waitFor(() => {
-      expect(screen.getByText('Default')).toBeTruthy()
+      expect(screen.getByText('既定のマイク')).toBeTruthy()
     })
   }
 
   const defaultItem = (): HTMLElement =>
-    screen.getByText('Default').closest('button') as HTMLElement
+    screen.getByText('既定のマイク').closest('button') as HTMLElement
 
   it('デバイス未選択時は Default が選択中として表示される', async () => {
     await renderBar()

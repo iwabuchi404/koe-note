@@ -169,6 +169,28 @@ describe('StatusBar（S8: 状態表示）', () => {
     )
   })
 
+  it('通常時（health ok）でも statusbar-engine クリックでモデル画面が開く', async () => {
+    api.speechCppListModels = async () => [
+      {
+        name: 'kanaria-v1.0',
+        label: 'Kanaria',
+        task: 'recognition',
+        languages: ['ja'],
+        type: 'q4_k',
+        sizeBytes: 100,
+        fetched: true,
+        partialBytes: 0,
+        variants: [{ type: 'q4_k', sizeBytes: 100, fetched: true, partialBytes: 0 }]
+      }
+    ]
+    renderStatusBar()
+    await waitFor(() =>
+      expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
+    )
+    screen.getByTestId('statusbar-engine').click()
+    expect(await screen.findByText('モデル管理')).toBeTruthy()
+  })
+
   it('選択モデルが未導入なら「モデル未インストール」になりクリックでモデル管理が開く', async () => {
     api.getInstalledModels = async () => ['small']
     renderStatusBar()

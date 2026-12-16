@@ -301,7 +301,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   min-width: 190px;
   padding: 4px;
   background: var(--surface-main);
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   box-shadow: 0 4px 12px rgba(70, 55, 25, .12);
   display: flex;
@@ -339,7 +339,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   font-size: var(--font-size-md);
   color: var(--text-primary);
   background: var(--surface-hover);
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 1px 6px;
   min-width: 0;
@@ -690,13 +690,13 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 }
 .cmenu-item:hover { background: var(--surface-hover); }
 .cmenu-item:disabled { color: var(--text-faint); cursor: default; }
-.cmenu-item.danger { color: var(--rec); }
+.cmenu-item.danger { color: var(--recording); }
 .cmenu-form { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
 .cmenu-field { display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-sm); color: var(--text-secondary); }
 .cmenu-field select {
   font: inherit;
   color: var(--text-primary);
-  background: var(--surface-base);
+  background: var(--surface-window);
   border: 1px solid var(--text-faint);
   border-radius: 6px;
   padding: 4px 6px;
@@ -711,7 +711,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 }
 .cmenu-cancel { background: var(--surface-hover); color: var(--text-primary); }
 .cmenu-go { background: var(--accent); color: #fff; }
-.cmenu-go.danger { background: var(--rec); }
+.cmenu-go.danger { background: var(--recording); }
 
 .toast {
   position: absolute;
@@ -783,11 +783,22 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .statusbar .dot { color: var(--success); }
 .statusbar__status[data-health="recording"] .dot { color: var(--recording); }
 .statusbar__engine {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: inherit;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
   color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 320px;
+}
+.statusbar__engine:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 .statusbar__status {
   border: 0;

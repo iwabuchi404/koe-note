@@ -143,15 +143,16 @@ const TitleBar: React.FC = () => {
                 </button>
               ))}
               <div className="srcmenu-sep" />
-              {/* 未選択（null）は「Default」= 設定の既定値を使う状態として選択中に見せる */}
+              {/* 未選択（null）は設定の「デフォルトのマイク」を使う状態として選択中に見せる */}
               <button
                 className="srcmenu-item"
                 role="menuitemradio"
                 aria-checked={micDeviceId === null}
+                data-testid="mic-default"
                 onClick={() => { setMicDeviceId(null); setIsMenuOpen(false) }}
               >
                 <span className="srcmenu-check">{micDeviceId === null ? '✓' : ''}</span>
-                Default
+                既定のマイク
               </button>
               {micDevices.map((d) => (
                 <button

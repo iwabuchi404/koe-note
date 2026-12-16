@@ -55,9 +55,15 @@ const StatusBar: React.FC = () => {
       >
         <span className="dot">●</span> {statusText}
       </button>
-      <span className="statusbar__engine" data-testid="statusbar-engine">
+      <button
+        type="button"
+        className="statusbar__engine"
+        data-testid="statusbar-engine"
+        onClick={!isRecording && !isStarting ? () => openSettings('models') : undefined}
+        title={!isRecording && !isStarting ? 'クリックでモデル設定を開く' : undefined}
+      >
         {TRANSCRIPTION_ENGINE_LABELS[engine]} · {activeModel}
-      </span>
+      </button>
       {queue && (
         <span className="statusbar__queue" data-testid="transcription-queue">
           文字起こし中 {queue.current}/{queue.total}

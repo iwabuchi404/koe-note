@@ -50,7 +50,7 @@ const DEFAULT_SETTINGS: UserPreferences = {
   recording: {
     microphone: {
       deviceId: 'default',
-      deviceName: 'Microphone (Default)'
+      deviceName: 'システム既定'
     }
   },
   transcription: {
