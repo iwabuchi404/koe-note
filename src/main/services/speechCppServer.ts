@@ -102,7 +102,10 @@ interface SpeechCppModelsResponse {
 export class SpeechCppServerService {
   private process: ChildProcess | null = null
   private currentModel: string | null = null
-  private isStarting = false
+  // SH-3: 並列呼び出しの合流用。起動中は Promise を保持し、
+  // 同一モデル要求は同じ Promise に合流、別モデル要求は完了を待って再評価する
+  private startPromise: Promise<void> | null = null
+  private startingModel: string | null = null
   private isQuitting = false
   /** 稼働中/採用中サーバーの URL（transcriber が POST 先に使う） */
   private baseUrl: string | null = null
@@ -170,80 +173,98 @@ export class SpeechCppServerService {
    * （別モデルを serve 中なら誤って使わないようエラーにする）。
    */
   async ensureRunning(model: string): Promise<void> {
-    if (this.currentModel === model && (this.process || this.baseUrl)) {
-      return
+    // SH-3: 起動合流ループ。進行中の起動があれば:
+    // - 同一モデル → 同じ Promise に合流（baseUrl 確定まで待つ）
+    // - 別モデル   → 完了（成功・失敗問わず）を待って状態を再評価
+    while (this.startPromise) {
+      if (this.startingModel === model) {
+        return this.startPromise
+      }
+      await this.startPromise.catch(() => undefined)
     }
-    if (this.isStarting) {
-      throw new Error('speech.cpp サーバーが起動処理中です')
+
+    // 既に同一モデルで準備完了済み（baseUrl 確定後のみ。旧条件の
+    // `(this.process || this.baseUrl)` では spawn 直後の process 代入時点で
+    // true になり、baseUrl 未確定のまま素通りする競合があった）
+    if (this.currentModel === model && this.baseUrl !== null) {
+      return
     }
     if (this.process) {
       this.log(`speech.cpp: モデル切替 ${this.currentModel} → ${model}`)
       await this.stop()
     }
 
+    // 起動本体を startPromise に格納し、完了・失敗に関わらず解放する。
+    // finally は派生 Promise の settle 前に実行されるため、
+    // 後続の ensureRunning は必ずクリア済みの状態を見る
+    this.startingModel = model
+    this.startPromise = this.startServer(model).finally(() => {
+      this.startPromise = null
+      this.startingModel = null
+    })
+    return this.startPromise
+  }
+
+  /** 起動本体（ensureRunning から単一実行される前提）。失敗時は reject する */
+  private async startServer(model: string): Promise<void> {
     const binary = this.resolveBinary()
     if (!binary) {
       await this.adoptExternalServer(model)
       return
     }
 
-    this.isStarting = true
-    try {
-      // --port 0: OS の空きポートで起動。固定ポートだと別インスタンスや
-      // 外部サーバーと競合し、他者のサーバーを自分のものと誤認する
-      const args = ['serve', model, '--port', '0', '--host', '127.0.0.1']
-      this.log(`speech.cpp: ${binary} ${args.join(' ')}`)
+    // --port 0: OS の空きポートで起動。固定ポートだと別インスタンスや
+    // 外部サーバーと競合し、他者のサーバーを自分のものと誤認する
+    const args = ['serve', model, '--port', '0', '--host', '127.0.0.1']
+    this.log(`speech.cpp: ${binary} ${args.join(' ')}`)
 
-      this.boundUrl = null
-      this.process = this.spawnFn(binary, args, {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true
-      })
-      this.currentModel = model
+    this.boundUrl = null
+    this.process = this.spawnFn(binary, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
+    })
+    this.currentModel = model
 
-      const onData = (data: Buffer) => {
-        const out = data.toString().trim()
-        if (!out) return
-        // stderr はロード進行ログの出力先（speech.cpp の仕様）。エラーとは限らない
-        this.log(`[speech.cpp] ${out}`)
-        const ready = out.match(READY_LINE)
-        if (ready) {
-          this.boundUrl = ready[1].replace(/\/$/, '')
-        }
+    const onData = (data: Buffer) => {
+      const out = data.toString().trim()
+      if (!out) return
+      // stderr はロード進行ログの出力先（speech.cpp の仕様）。エラーとは限らない
+      this.log(`[speech.cpp] ${out}`)
+      const ready = out.match(READY_LINE)
+      if (ready) {
+        this.boundUrl = ready[1].replace(/\/$/, '')
       }
-      this.process.stdout?.on('data', onData)
-      this.process.stderr?.on('data', onData)
-      this.process.on('exit', (code) => {
-        this.log(`speech.cpp: プロセス終了 code=${code}`)
-        this.process = null
-        this.currentModel = null
-        this.baseUrl = null
-        this.boundUrl = null
-      })
-      let spawnError: string | null = null
-      this.process.on('error', (error) => {
-        spawnError = error.message
-        this.log(`speech.cpp: spawn エラー ${error.message}`)
-        this.process = null
-        this.currentModel = null
-      })
-
-      const readyUrl = await this.waitForReady()
-      if (!readyUrl) {
-        this.process = null
-        this.currentModel = null
-        // spawn 失敗・即死はタイムアウトと区別して診断しやすくする
-        throw new Error(
-          spawnError
-            ? `speech.cpp サーバーの起動に失敗しました: ${spawnError}`
-            : 'speech.cpp サーバーの起動がタイムアウトしました'
-        )
-      }
-      this.baseUrl = readyUrl
-      this.log(`speech.cpp: 準備完了（model=${model} ${readyUrl}）`)
-    } finally {
-      this.isStarting = false
     }
+    this.process.stdout?.on('data', onData)
+    this.process.stderr?.on('data', onData)
+    this.process.on('exit', (code) => {
+      this.log(`speech.cpp: プロセス終了 code=${code}`)
+      this.process = null
+      this.currentModel = null
+      this.baseUrl = null
+      this.boundUrl = null
+    })
+    let spawnError: string | null = null
+    this.process.on('error', (error) => {
+      spawnError = error.message
+      this.log(`speech.cpp: spawn エラー ${error.message}`)
+      this.process = null
+      this.currentModel = null
+    })
+
+    const readyUrl = await this.waitForReady()
+    if (!readyUrl) {
+      this.process = null
+      this.currentModel = null
+      // spawn 失敗・即死はタイムアウトと区別して診断しやすくする
+      throw new Error(
+        spawnError
+          ? `speech.cpp サーバーの起動に失敗しました: ${spawnError}`
+          : 'speech.cpp サーバーの起動がタイムアウトしました'
+      )
+    }
+    this.baseUrl = readyUrl
+    this.log(`speech.cpp: 準備完了（model=${model} ${readyUrl}）`)
   }
 
   /**
