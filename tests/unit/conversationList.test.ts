@@ -129,7 +129,7 @@ describe('listItemFromLegacyFile', () => {
 
   it('MockElectronAPI の getFileList でも isSession が混ざる', async () => {
     const { createMockElectronAPI } = await import(
-      '../../src/renderer/shared/utils/MockElectronAPI'
+      '../mocks/mockElectronAPI'
     )
     const files = await createMockElectronAPI().getFileList('/mock')
     // 再現条件: mock に isSession 項目が入っていること

@@ -17,7 +17,7 @@ import {
 import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import TitleBar from '@renderer/app/components/TitleBar/TitleBar'
-import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import { createMockElectronAPI } from '../mocks/mockElectronAPI'
 import {
   mockAudioWorklet,
   resetMockAudioWorklet,

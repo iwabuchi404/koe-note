@@ -23,7 +23,7 @@ import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import { ActiveConversationProvider } from '@renderer/features/conversation/ActiveConversationContext'
 import ConversationPane from '@renderer/features/conversation/ConversationPane'
 import RecordsPane from '@renderer/features/conversation/RecordsPane'
-import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import { createMockElectronAPI } from '../mocks/mockElectronAPI'
 import type { Session } from '@shared/session'
 import React from 'react'
 

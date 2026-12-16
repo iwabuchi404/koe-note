@@ -19,8 +19,23 @@ export class ModelDownloadService implements IModelDownloadService {
   private downloadControllers = new Map<string, AbortController>()
   private installedModels = new Set<string>()
 
-  constructor() {
-    this.initializeInstalledModels()
+  // SH-1: コンストラクタでの自動 IPC 呼び出しを廃止し遅延初期化に変更。
+  // （モジュール読込時点では window.electronAPI が未定義の可能性があり、
+  // index.tsx の Fail-Fast チェックより先に IPC を叩いてしまっていた）
+  private initPromise: Promise<void> | null = null
+
+  /**
+   * 初回のみ initializeInstalledModels() を実行する。
+   * 失敗時は initPromise をクリアして次回再試行可能にする。
+   */
+  private ensureInitialized(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = this.initializeInstalledModels().catch((error) => {
+        this.initPromise = null
+        throw error
+      })
+    }
+    return this.initPromise
   }
 
   /**
@@ -46,6 +61,7 @@ export class ModelDownloadService implements IModelDownloadService {
    * 定義は src/shared/models.json（Python と同じ1枚）が正。
    */
   async getAvailableModels(): Promise<ModelInfo[]> {
+    await this.ensureInitialized()
     return MODEL_CATALOG.map((model) => ({
       id: model.id,
       name: model.name,

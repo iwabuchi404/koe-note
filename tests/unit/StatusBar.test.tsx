@@ -17,7 +17,7 @@ import {
   useRecordingContext,
   type AdvancedRecordingConfig
 } from '@renderer/features/recording/RecordingContext'
-import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import { createMockElectronAPI } from '../mocks/mockElectronAPI'
 import {
   mockAudioWorklet,
   resetMockAudioWorklet,

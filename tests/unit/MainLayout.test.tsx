@@ -13,7 +13,7 @@ import MainLayout from '@renderer/app/components/MainLayout/MainLayout'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
 import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
-import { createMockElectronAPI } from '@renderer/shared/utils/MockElectronAPI'
+import { createMockElectronAPI } from '../mocks/mockElectronAPI'
 
 const renderLayout = () =>
   render(

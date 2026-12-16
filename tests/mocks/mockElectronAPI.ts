@@ -1,8 +1,10 @@
 /**
- * 開発時のフォールバック用 ElectronAPI モック
- * preload が読み込めなかった場合（window.electronAPI が無い）に使う。
+ * テスト用の詳細モック（ダミーセッション・ファイル一覧等を持つ）。
  * ElectronAPI 型を実装しているので、本物の API にメソッドが増減すると
  * ここが型エラーになる（以前は型注釈が無く、main 側と乖離したまま残っていた）。
+ *
+ * 注意: アプリ本体（src/）からは参照禁止。ブラウザ用フォールバックは
+ * SH-1 で廃止され、window.electronAPI が無い場合は Fail-Fast エラー画面になる。
  */
 import type { AppSettings, ElectronAPI } from '@shared/types';
 import type { Session } from '@shared/session';
@@ -519,11 +521,3 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   // 録音中ファイルの処理
 })
-
-// グローバルにモックAPIを設定
-export const setupMockElectronAPI = () => {
-  if (!window.electronAPI) {
-    mockLog('Setting up mock Electron API for browser environment')
-    ;(window as any).electronAPI = createMockElectronAPI()
-  }
-}
