@@ -92,6 +92,7 @@ const RecordsPane: React.FC = () => {
           className="sum"
           data-testid="summarize"
           disabled={lines.length === 0}
+          title="会話全体と印をまとめた AI 向けプロンプトをコピーします"
           onClick={handleSummarize}
         >
           まとめる

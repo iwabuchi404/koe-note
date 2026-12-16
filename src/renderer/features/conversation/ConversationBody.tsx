@@ -127,10 +127,9 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                 const mark = markForLine(line, marks)
                 return (
                   <p
-                    className={`ln${live && index === lines.length - 1 ? ' new' : ''}${activeLineIndex === index ? ' playing' : ''}`}
+                    className={`ln${live && index === lines.length - 1 ? ' new' : ''}${activeLineIndex === index ? ' playing' : ''}${onLineClick ? ' ln-clickable' : ''}`}
                     key={index}
                     data-i={index}
-                    title={onLineEditStart ? 'クリックで再生・ダブルクリックで編集' : undefined}
                     onClick={(e) => onLineClick?.(index, e)}
                     onDoubleClick={onLineEditStart ? () => onLineEditStart(index) : undefined}
                   >
@@ -151,7 +150,10 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                         }}
                       />
                     ) : mark ? (
-                      <mark className={mark.kind === 'important' ? 'mki' : 'mkd'}>
+                      <mark
+                        className={mark.kind === 'important' ? 'mki' : 'mkd'}
+                        title="クリックで印の変更・再生"
+                      >
                         {line.text}
                       </mark>
                     ) : (

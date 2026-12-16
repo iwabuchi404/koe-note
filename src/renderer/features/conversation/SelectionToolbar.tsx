@@ -55,7 +55,7 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
         </button>
       )}
       {showExplain && (
-        <button className="ai" data-testid="explain-button" onMouseDown={hold} onClick={onExplain}>
+        <button className="ai" data-testid="explain-button" title="選択した発言を AI に説明させるプロンプトをコピーします" onMouseDown={hold} onClick={onExplain}>
           解説
         </button>
       )}

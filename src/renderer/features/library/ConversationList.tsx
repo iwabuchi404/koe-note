@@ -165,6 +165,18 @@ const ConversationList: React.FC = () => {
         }}
       >
         {dragging && <div className="drop-hint">音声ファイルをドロップで取り込み</div>}
+        {groups.length === 0 && (
+          <div className="list-empty" data-testid="conversation-list-empty">
+            {query.trim()
+              ? '一致する会話がありません'
+              : (
+                <>
+                  <div>会話がまだありません</div>
+                  <div className="list-empty-sub">音声ファイルをここにドロップして取り込めます</div>
+                </>
+              )}
+          </div>
+        )}
         {groups.map((group) => (
           <React.Fragment key={group.label}>
             <div className="day">{group.label}</div>

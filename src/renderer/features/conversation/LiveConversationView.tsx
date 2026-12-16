@@ -185,7 +185,7 @@ const LiveConversationView: React.FC = () => {
         autoScroll
       />
       <div className="livebar" data-testid="live-toolbar">
-        <button className="ai" data-testid="ideas-button" onClick={handleIdeas}>
+        <button className="ai" data-testid="ideas-button" title="直近の会話から案を出す AI 向けプロンプトをコピーします" onClick={handleIdeas}>
           案を出す
         </button>
       </div>
