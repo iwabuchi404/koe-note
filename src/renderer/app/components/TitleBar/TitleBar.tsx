@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useWorkspace, SourceChoice, SOURCE_LABELS } from '@renderer/features/workspace/WorkspaceContext'
 import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
+import { filterSelectableAudioInputs } from '@renderer/shared/utils/audioDevices'
 
 const logger = LoggerFactory.getLogger(LogCategories.APP)
 
@@ -22,7 +23,7 @@ const TitleBar: React.FC = () => {
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
   const menuRef = useRef<HTMLDivElement>(null)
   const { isRecording, isStarting } = useRecordingContext()
-  const { sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
+  const { selection, sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
   const startConversation = useStartConversation()
 
   // 最大化状態を取得
@@ -46,7 +47,8 @@ const TitleBar: React.FC = () => {
       try {
         const devices = await navigator.mediaDevices.enumerateDevices()
         if (!cancelled) {
-          setMicDevices(devices.filter((d) => d.kind === 'audioinput'))
+          // UP-3: default/communications 仮想デバイスは除外（設定画面と共通フィルタ）
+          setMicDevices(filterSelectableAudioInputs(devices))
         }
       } catch (error) {
         logger.error('マイクデバイス列挙エラー:', error)
@@ -102,7 +104,7 @@ const TitleBar: React.FC = () => {
         KoeNote
       </div>
       <span className="sp" />
-      {!isRecording && (
+      {!isRecording && Boolean(selection) && (
         <div className="newbtn-wrap" ref={menuRef}>
           <button
             className="newbtn"
@@ -130,6 +132,7 @@ const TitleBar: React.FC = () => {
           </button>
           {isMenuOpen && (
             <div className="srcmenu" role="menu">
+              <div className="srcmenu-label">音源</div>
               {SOURCE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -143,6 +146,7 @@ const TitleBar: React.FC = () => {
                 </button>
               ))}
               <div className="srcmenu-sep" />
+              <div className="srcmenu-label">マイク</div>
               {/* 未選択（null）は設定の「デフォルトのマイク」を使う状態として選択中に見せる */}
               <button
                 className="srcmenu-item"

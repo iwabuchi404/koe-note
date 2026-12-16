@@ -3,6 +3,8 @@ import ConversationList from '@renderer/features/library/ConversationList'
 import ConversationPane from '@renderer/features/conversation/ConversationPane'
 import RecordsPane from '@renderer/features/conversation/RecordsPane'
 import { ActiveConversationProvider } from '@renderer/features/conversation/ActiveConversationContext'
+import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
+import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 
 /** ペイン幅の制限（px） */
 const LEFT_MIN = 160
@@ -56,6 +58,10 @@ const usePaneWidth = (
 const MainLayout: React.FC = () => {
   const [leftW, setLeftW] = usePaneWidth(LS_LEFT, 230, LEFT_MIN, LEFT_MAX)
   const [rightW, setRightW] = usePaneWidth(LS_RIGHT, 270, RIGHT_MIN, RIGHT_MAX)
+  const { selection } = useWorkspace()
+  const { isRecording } = useRecordingContext()
+  // UP-3: 未選択かつ非録音時は記録ペインを出さず 2 ペインにする
+  const twoPane = !selection && !isRecording
 
   // ハンドルのドラッグ開始: 押下中のポインタ移動で幅を更新する
   const beginDrag =
@@ -84,7 +90,12 @@ const MainLayout: React.FC = () => {
     <div
       className="cols"
       data-testid="main-layout"
-      style={{ gridTemplateColumns: `${leftW}px 6px 1fr 6px ${rightW}px` }}
+      data-two-pane={twoPane || undefined}
+      style={{
+        gridTemplateColumns: twoPane
+          ? `${leftW}px 6px 1fr`
+          : `${leftW}px 6px 1fr 6px ${rightW}px`
+      }}
     >
       <nav className="left" aria-label="会話一覧">
         <ConversationList />
@@ -94,10 +105,14 @@ const MainLayout: React.FC = () => {
         <main className="main">
           <ConversationPane />
         </main>
-        <div className="col-resize" data-testid="resize-right" onPointerDown={beginDrag('right')} />
-        <aside className="right" aria-label="記録">
-          <RecordsPane />
-        </aside>
+        {!twoPane && (
+          <>
+            <div className="col-resize" data-testid="resize-right" onPointerDown={beginDrag('right')} />
+            <aside className="right" aria-label="記録">
+              <RecordsPane />
+            </aside>
+          </>
+        )}
       </ActiveConversationProvider>
     </div>
   )

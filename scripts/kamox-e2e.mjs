@@ -589,12 +589,27 @@ async function checkRecording(
   // ログは実行ごとに蓄積されるため、待ち時の判定はベースラインからの差分で見る
   const baseline = await logCounts()
 
-  // 音源はタイトルバー「● 新しい会話」の ▾ メニューで選ぶ。
-  // .srcmenu-item の先頭3件は常に音源（マイク / PC 音声 / 両方）で、
-  // それ以降は列挙されたマイクデバイス。ラベル一致だとデバイス名と
-  // 衝突し得るため index で確実に選ぶ。
+  // UP-3: 開始導線は状態で分かれる。
+  //   会話選択中 … タイトルバーの「● 新しい会話」＋ ▾ メニュー
+  //   未選択     … 中央ペイン空状態の音源ラジオ＋「新しい会話を開始」
+  // どちらが出ているかを先に確かめてから操作する。
+  // 存在判定は /check-ui の DOM で行う（element の exists 系 action は
+  // 要素が無くても success を返し得るため）。testid は属性として HTML に残る。
+  const emptyStart = await domContains('data-testid="new-conversation-empty"')
+
+  // 音源はタイトルバーなら ▾ メニューの先頭3件（マイク / PC 音声 / 両方）、
+  // 空状態なら empty-source-* ラジオで選ぶ。
+  // 'separate' は UI 上の3番目（両方=separate トラック録音）に対応する。
+  const emptySourceTestid = { microphone: 'empty-source-microphone', desktop: 'empty-source-desktop', separate: 'empty-source-both' }[source]
   const sourceIndex = { microphone: 0, desktop: 1, separate: 2 }[source]
-  if (sourceIndex !== undefined) {
+  if (emptyStart) {
+    if (emptySourceTestid) {
+      step('音源を選択（空状態ラジオ）')
+      const picked = await element(`[data-testid="${emptySourceTestid}"]`, 'click', undefined, 8000).catch(() => null)
+      if (!picked) throw new Error(`空状態の音源 ${emptySourceTestid} を選べなかった`)
+      await sleep(500)
+    }
+  } else if (sourceIndex !== undefined) {
     step('音源を選択（▾ メニュー）')
     const caret = await element('[data-testid="new-conversation-menu"]', 'click', undefined, 10000).catch(() => null)
     if (!caret) throw new Error('「新しい会話」の ▾ ボタンが見つからない')
@@ -606,7 +621,11 @@ async function checkRecording(
 
   step(`録音開始（${source}, ${seconds}秒）`)
   const startAt = Date.now()
-  await element('[data-testid="new-conversation"]', 'click')
+  if (emptyStart) {
+    await element('[data-testid="new-conversation-empty"]', 'click')
+  } else {
+    await element('[data-testid="new-conversation"]', 'click')
+  }
   step(`録音中… ${seconds}秒`)
   await sleep(seconds * 1000)
   step('録音停止')

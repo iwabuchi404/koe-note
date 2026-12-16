@@ -1,5 +1,9 @@
-import React from 'react'
-import { useWorkspace, SOURCE_LABELS } from '@renderer/features/workspace/WorkspaceContext'
+import React, { useCallback, useEffect, useState } from 'react'
+import { useWorkspace, SOURCE_LABELS, SourceChoice } from '@renderer/features/workspace/WorkspaceContext'
+import { filterSelectableAudioInputs } from '@renderer/shared/utils/audioDevices'
+import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
+
+const logger = LoggerFactory.getLogger(LogCategories.APP)
 import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useActiveConversation } from './ActiveConversationContext'
@@ -30,12 +34,13 @@ const ConversationPane: React.FC = () => {
       </div>
     )
   } else if (!selection && !isRecording) {
-    // 空状態: 「● 新しい会話」ボタンだけ（説明文は置かない）
     content = (
       <div className="main-empty">
-        <button className="newbtn" data-testid="new-conversation-empty" onClick={() => { void startConversation() }}>
-          {`● 新しい会話 · ${SOURCE_LABELS[sourceChoice]}`}
-        </button>
+        <EmptyStartArea
+          sourceChoice={sourceChoice}
+          isStarting={isStarting}
+          onStart={() => { void startConversation() }}
+        />
       </div>
     )
   } else if (isRecording) {
@@ -73,6 +78,96 @@ const ConversationPane: React.FC = () => {
         </div>
       )}
     </>
+  )
+}
+
+interface EmptyStartAreaProps {
+  sourceChoice: SourceChoice
+  isStarting: boolean
+  onStart: () => void
+}
+
+/**
+ * 空状態の開始エリア（UP-3）
+ * 音源選択・マイク選択・開始ボタンを中央に集約し、
+ * 未選択時はタイトルバーに開始ボタンを出さない分ここが唯一の導線になる。
+ */
+const EmptyStartArea: React.FC<EmptyStartAreaProps> = ({ sourceChoice, isStarting, onStart }) => {
+  const { setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async (): Promise<void> => {
+      try {
+        if (!navigator.mediaDevices?.enumerateDevices) return
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        if (!cancelled) setMicDevices(filterSelectableAudioInputs(devices))
+      } catch (error) {
+        logger.error('マイクデバイス列挙エラー:', error)
+      }
+    }
+    void load()
+    return () => { cancelled = true }
+  }, [])
+
+  const SOURCE_ITEMS: Array<{ value: SourceChoice; label: string }> = [
+    { value: 'microphone', label: SOURCE_LABELS.microphone },
+    { value: 'desktop', label: SOURCE_LABELS.desktop },
+    { value: 'both', label: SOURCE_LABELS.both }
+  ]
+
+  // デスクトップ音のみのときマイク選択は意味を持たないので無効化
+  const micDisabled = sourceChoice === 'desktop'
+
+  return (
+    <div className="empty-start">
+      <div className="empty-sources" role="radiogroup" aria-label="音源">
+        {SOURCE_ITEMS.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            className={`empty-source${sourceChoice === item.value ? ' sel' : ''}`}
+            role="radio"
+            aria-checked={sourceChoice === item.value}
+            data-testid={`empty-source-${item.value}`}
+            onClick={() => setSourceChoice(item.value)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <select
+        className="empty-mic-select"
+        data-testid="empty-mic-select"
+        disabled={micDisabled}
+        value={micDeviceId ?? 'default'}
+        onChange={(e) => setMicDeviceId(e.target.value === 'default' ? null : e.target.value)}
+        title={micDisabled ? 'デスクトップ音のみのときはマイクを使いません' : undefined}
+      >
+        <option value="default">既定のマイク</option>
+        {micDevices.map((d) => (
+          <option key={d.deviceId} value={d.deviceId}>
+            {d.label || 'マイク'}
+          </option>
+        ))}
+      </select>
+      <button
+        className="newbtn newbtn-solo"
+        data-testid="new-conversation-empty"
+        disabled={isStarting}
+        onClick={onStart}
+      >
+        {isStarting ? (
+          <>
+            <span className="spin" /> 開始中…
+          </>
+        ) : (
+          '● 新しい会話を開始'
+        )}
+      </button>
+      <div className="empty-hint">音声ファイルをここにドロップして取り込めます</div>
+    </div>
   )
 }
 

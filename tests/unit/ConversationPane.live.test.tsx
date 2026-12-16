@@ -54,10 +54,52 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(screen.queryByTestId('ideas-button')).toBeNull()
   })
 
-  it('ST-1: 空状態の開始ボタンに音源ラベルが出る（保存済み選択を反映）', async () => {
+  it('ST-1: 空状態は音源ラジオに保存済み選択が反映される（UP-3）', async () => {
     window.localStorage.setItem('koeNote_sourceChoice', 'both')
     await renderPane()
-    expect(screen.getByTestId('new-conversation-empty').textContent).toBe('● 新しい会話 · 両方')
+    expect(screen.getByTestId('new-conversation-empty').textContent).toContain('新しい会話を開始')
+    expect(screen.getByTestId('empty-source-both').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByTestId('empty-source-microphone').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('UP-3: 空状態で音源を選ぶと選択が切り替わり保存される', async () => {
+    await renderPane()
+    fireEvent.click(screen.getByTestId('empty-source-desktop'))
+    expect(screen.getByTestId('empty-source-desktop').getAttribute('aria-checked')).toBe('true')
+    expect(window.localStorage.getItem('koeNote_sourceChoice')).toBe('desktop')
+  })
+
+  it('UP-3: デスクトップ音のみのときマイク選択は無効化される', async () => {
+    await renderPane()
+    // 既定はマイク → 有効
+    expect((screen.getByTestId('empty-mic-select') as HTMLSelectElement).disabled).toBe(false)
+    fireEvent.click(screen.getByTestId('empty-source-desktop'))
+    expect((screen.getByTestId('empty-mic-select') as HTMLSelectElement).disabled).toBe(true)
+    // both に戻すと有効
+    fireEvent.click(screen.getByTestId('empty-source-both'))
+    expect((screen.getByTestId('empty-mic-select') as HTMLSelectElement).disabled).toBe(false)
+  })
+
+  it('UP-3: 空状態のマイク選択肢に既定のマイクと列挙デバイスが並ぶ', async () => {
+    // default/communications 仮想デバイスは除外され、実デバイスのみ並ぶ
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { deviceId: 'default', kind: 'audioinput', label: '既定 - マイクA', groupId: 'g', toJSON: () => ({}) },
+      { deviceId: 'mic-a', kind: 'audioinput', label: 'マイクA', groupId: 'g', toJSON: () => ({}) }
+    ] as MediaDeviceInfo[])
+    await renderPane()
+    const select = screen.getByTestId('empty-mic-select') as HTMLSelectElement
+    await waitFor(() => {
+      const labels = Array.from(select.options).map((o) => o.textContent)
+      expect(labels[0]).toBe('既定のマイク')
+      expect(labels).toContain('マイクA')
+      // 'default' 仮想デバイス（既定 - マイクA）は二重表示されない
+      expect(labels).not.toContain('既定 - マイクA')
+    })
+  })
+
+  it('UP-3: 空状態に D&D 案内が出る', async () => {
+    await renderPane()
+    expect(screen.getByText('音声ファイルをここにドロップして取り込めます')).toBeTruthy()
   })
 
   it('ST-1: 開始失敗でエラーバナーが出て × で閉じられる', async () => {

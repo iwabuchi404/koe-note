@@ -14,7 +14,7 @@ import {
   useRecordingContext,
   type AdvancedRecordingConfig
 } from '@renderer/features/recording/RecordingContext'
-import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
+import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import TitleBar from '@renderer/app/components/TitleBar/TitleBar'
 import { createMockElectronAPI } from '../mocks/mockElectronAPI'
@@ -35,8 +35,13 @@ const micDevices = [
 ]
 
 const probe: { ctx: ReturnType<typeof useRecordingContext> | null } = { ctx: null }
+const wsProbe: { ws: ReturnType<typeof useWorkspace> | null } = { ws: null }
 const Probe: React.FC = () => {
   probe.ctx = useRecordingContext()
+  return null
+}
+const WsProbe: React.FC = () => {
+  wsProbe.ws = useWorkspace()
   return null
 }
 
@@ -75,11 +80,16 @@ describe('TitleBar（S10: 音源メニュー）', () => {
           <WorkspaceProvider>
             <RecordingProvider>
               <Probe />
+              <WsProbe />
               <TitleBar />
             </RecordingProvider>
           </WorkspaceProvider>
         </SettingsProvider>
       )
+    })
+    // UP-3: 開始ボタンは会話選択中のみ表示されるため選択状態にする
+    await act(async () => {
+      wsProbe.ws!.select({ kind: 'session', sessionId: 'sess-1' })
     })
   }
 
@@ -175,4 +185,22 @@ describe('TitleBar（S10: 音源メニュー）', () => {
     await renderBar()
     expect(screen.getByTestId('new-conversation').textContent).toBe('● 新しい会話 · マイク')
   })
+
+  it('UP-3: 会話未選択のときは開始ボタンを表示しない', async () => {
+    await act(async () => {
+      render(
+        <SettingsProvider>
+          <WorkspaceProvider>
+            <RecordingProvider>
+              <Probe />
+              <TitleBar />
+            </RecordingProvider>
+          </WorkspaceProvider>
+        </SettingsProvider>
+      )
+    })
+    expect(screen.queryByTestId('new-conversation')).toBeNull()
+    expect(screen.queryByTestId('new-conversation-menu')).toBeNull()
+  })
+
 })

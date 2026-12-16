@@ -129,6 +129,59 @@
 .srcmenu-item:hover { background: var(--surface-hover); }
 .srcmenu-check { width: 14px; color: var(--accent); }
 .srcmenu-sep { height: 1px; background: var(--surface-hover); margin: 4px 6px; }
+.srcmenu-label {
+  padding: 5px 12px 3px;
+  font-size: 11px;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+/* UP-3: 空状態の単独開始ボタンはピル形で主役感を出す */
+.newbtn.newbtn-solo { border-radius: var(--radius-pill); }
+
+/* UP-3: 空状態の開始エリア */
+.empty-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.empty-sources {
+  display: flex;
+  gap: 4px;
+  background: var(--surface-hover);
+  border-radius: var(--radius-pill);
+  padding: 3px;
+}
+.empty-source {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  padding: 5px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.empty-source:hover { color: var(--text-primary); }
+.empty-source.sel {
+  background: var(--surface-main);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+}
+.empty-mic-select {
+  font-size: 12.5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--surface-hover);
+  background: var(--surface-main);
+  color: var(--text-primary);
+  max-width: 280px;
+}
+.empty-mic-select:disabled { opacity: .45; cursor: default; }
+.empty-hint {
+  font-size: 12px;
+  color: var(--text-faint);
+}
 
 /* ウィンドウ操作ボタン（global.css のサイズを継承、配色のみ調整） */
 .titlebar__button { color: var(--text-primary); }
@@ -550,6 +603,8 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .who.other { color: var(--text-secondary); }
 .who .tm { color: var(--text-faint); font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
 .ln { font-size: 15px; line-height: 1.85; margin: 0; max-width: 66ch; }
+.ln-clickable { cursor: pointer; border-radius: 4px; transition: background .12s ease; }
+.ln-clickable:hover { background: var(--surface-hover); }
 .ln.playing {
   border-left: 2px solid var(--accent);
   background: rgba(29, 128, 112, .06);
