@@ -213,3 +213,95 @@ export interface SpeechCppPullProgressEvent {
   /** ユーザー操作による中断（エラーではない） */
   cancelled?: boolean
 }
+
+// ---- かんたん設定プリセット（UI-2） ----
+
+/**
+ * かんたん設定で使う 3 段階プリセット。
+ * 純粋データとしてここに置き、UI とテストの両方から参照する。
+ */
+export interface EasyModelPreset {
+  id: 'light' | 'balanced' | 'high'
+  /** カード見出し（例: 軽量・低負荷） */
+  title: string
+  /** 短い特徴説明 */
+  summary: string
+  /** 適用するエンジン */
+  engine: TranscriptionEngineId
+  /** speech.cpp モデル指定（NAME または NAME:TYPE） */
+  modelSpec: string
+  /** フォールバック表示用の目安サイズ表記（カタログ取得前など） */
+  approxSize: string
+  /** 言語タグ表示 */
+  languageLabel: string
+}
+
+export const EASY_MODEL_PRESETS: readonly EasyModelPreset[] = [
+  {
+    id: 'light',
+    title: '軽量・低負荷',
+    summary: '最速で動作。普段のメモや低スペック環境向け',
+    engine: TRANSCRIPTION_ENGINES.SPEECH_CPP,
+    modelSpec: 'kanaria-v1.0',
+    approxSize: '約 270 MB',
+    languageLabel: '日本語'
+  },
+  {
+    id: 'balanced',
+    title: '中精度・中負荷',
+    summary: '速度と認識精度のバランスが良い日本語標準モデル',
+    engine: TRANSCRIPTION_ENGINES.SPEECH_CPP,
+    modelSpec: 'haas-ja-v1.0',
+    approxSize: '約 630 MB',
+    languageLabel: '日本語'
+  },
+  {
+    id: 'high',
+    title: '高精度・高負荷',
+    summary: '高精度・多言語対応。重要な会議や英語混じりの会話向け',
+    engine: TRANSCRIPTION_ENGINES.SPEECH_CPP,
+    modelSpec: 'cohere-transcribe-2.0:q4_k',
+    approxSize: '約 1.17 GB',
+    languageLabel: '日本語・多言語（14言語）'
+  }
+]
+
+/**
+ * モデルと選択中 variant から保存・pull・serve に渡す spec（`NAME` or `NAME:TYPE`）を作る。
+ * 既定タイプ（`model.type`）と同じ variant なら冗長な `:TYPE` を付けず `NAME` のまま返す。
+ */
+export function formatSpeechCppModelSpec(
+  model: Pick<SpeechCppModelInfo, 'name' | 'type'>,
+  variantType: string | null
+): string {
+  if (variantType === null || variantType === model.type) return model.name
+  return `${model.name}:${variantType}`
+}
+
+/**
+ * 現在の (engine, modelSpec) がいずれかのプリセットと完全一致すればそれを返す。
+ * 一致しなければ null（＝詳細設定のカスタムモデル）。
+ */
+export function findMatchingEasyPreset(
+  engine: TranscriptionEngineId,
+  modelSpec: string
+): EasyModelPreset | null {
+  for (const preset of EASY_MODEL_PRESETS) {
+    if (preset.engine === engine && preset.modelSpec === modelSpec) return preset
+  }
+  return null
+}
+
+/**
+ * 指定 variantType に該当する variant を返す。
+ * variantType が null の場合は既定タイプ（`model.type`）→ `variants[0]` の優先順で解決する。
+ */
+export function getSpeechCppVariant(
+  model: SpeechCppModelInfo,
+  variantType: string | null
+): SpeechCppModelVariant | null {
+  const variants = model.variants ?? []
+  if (variants.length === 0) return null
+  const target = variantType ?? model.type ?? variants[0].type
+  return variants.find((v) => v.type === target) ?? null
+}

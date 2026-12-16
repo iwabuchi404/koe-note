@@ -9,6 +9,10 @@
 import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_SPEECH_CPP_MODEL,
+  EASY_MODEL_PRESETS,
+  findMatchingEasyPreset,
+  formatSpeechCppModelSpec,
+  getSpeechCppVariant,
   isSpeechCppModelFetched,
   listInstalledSpeechCppModels,
   parseSpeechCppModelSpec,
@@ -142,5 +146,88 @@ describe('listInstalledSpeechCppModels', () => {
 
   it('未 fetch モデルは列挙しない', () => {
     expect(listInstalledSpeechCppModels([model()])).toEqual([])
+  })
+})
+
+describe('EASY_MODEL_PRESETS', () => {
+  it('3 段階プリセットが定義され、すべて speech.cpp エンジン', () => {
+    expect(EASY_MODEL_PRESETS).toHaveLength(3)
+    expect(EASY_MODEL_PRESETS.map((p) => p.id)).toEqual(['light', 'balanced', 'high'])
+    for (const preset of EASY_MODEL_PRESETS) {
+      expect(preset.engine).toBe('speech.cpp')
+      expect(preset.title).toBeTruthy()
+      expect(preset.summary).toBeTruthy()
+      expect(preset.approxSize).toBeTruthy()
+    }
+  })
+
+  it('プリセットのモデル名は SPEECH_CPP_MODELS に存在する', () => {
+    const ids = new Set(SPEECH_CPP_MODELS.map((m) => m.id))
+    for (const preset of EASY_MODEL_PRESETS) {
+      const { name } = parseSpeechCppModelSpec(preset.modelSpec)
+      expect(ids.has(name), `${name} が未定義`).toBe(true)
+    }
+  })
+})
+
+describe('formatSpeechCppModelSpec', () => {
+  it('variantType が null なら NAME のみ', () => {
+    expect(formatSpeechCppModelSpec(model({ name: 'kanaria-v1.0', type: 'q8_0' }), null)).toBe(
+      'kanaria-v1.0'
+    )
+  })
+
+  it('variantType が既定タイプと同じなら NAME のみ（冗長な :TYPE を付けない）', () => {
+    expect(formatSpeechCppModelSpec(model({ name: 'kanaria-v1.0', type: 'q8_0' }), 'q8_0')).toBe(
+      'kanaria-v1.0'
+    )
+  })
+
+  it('variantType が既定タイプと異なるなら NAME:TYPE', () => {
+    expect(formatSpeechCppModelSpec(model({ name: 'cohere-transcribe-2.0', type: 'q8_0' }), 'q4_k')).toBe(
+      'cohere-transcribe-2.0:q4_k'
+    )
+  })
+})
+
+describe('findMatchingEasyPreset', () => {
+  it('kanaria-v1.0 は light プリセットに一致', () => {
+    expect(findMatchingEasyPreset('speech.cpp', 'kanaria-v1.0')?.id).toBe('light')
+  })
+
+  it('cohere-transcribe-2.0:q4_k は high プリセットに一致', () => {
+    expect(findMatchingEasyPreset('speech.cpp', 'cohere-transcribe-2.0:q4_k')?.id).toBe('high')
+  })
+
+  it('プリセット外（既定タイプ明示やカスタム量子化）は null', () => {
+    expect(findMatchingEasyPreset('speech.cpp', 'kanaria-v1.0:q8_0')).toBeNull()
+    expect(findMatchingEasyPreset('speech.cpp', 'nemotron-3.5-transcribe')).toBeNull()
+    expect(findMatchingEasyPreset('faster-whisper', 'small')).toBeNull()
+  })
+})
+
+describe('getSpeechCppVariant', () => {
+  const m = model({
+    type: 'q8_0',
+    variants: [
+      variant({ type: 'q8_0', sizeBytes: 600 }),
+      variant({ type: 'q4_k', sizeBytes: 300 })
+    ]
+  })
+
+  it('variantType 指定で該当 variant を返す', () => {
+    expect(getSpeechCppVariant(m, 'q4_k')?.sizeBytes).toBe(300)
+  })
+
+  it('variantType null は既定タイプ（model.type）の variant を返す', () => {
+    expect(getSpeechCppVariant(m, null)?.type).toBe('q8_0')
+  })
+
+  it('存在しない variantType は null', () => {
+    expect(getSpeechCppVariant(m, 'f16')).toBeNull()
+  })
+
+  it('variants が空なら null', () => {
+    expect(getSpeechCppVariant(model({ variants: [] }), null)).toBeNull()
   })
 })
