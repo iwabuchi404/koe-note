@@ -88,12 +88,13 @@
 }
 .mm-preset-meta {
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
 }
 .mm-preset-actions {
+  min-height: 28px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -161,7 +162,7 @@
 }
 .mm-model-sub {
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
