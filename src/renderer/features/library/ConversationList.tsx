@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   formatDurationClock,
   type ConversationListItem,
@@ -6,6 +6,8 @@ import {
 } from '@shared/conversationList'
 import type { ConversationSearchHit } from '@shared/conversationSearch'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
+import PortalMenu from '@renderer/shared/PortalMenu'
+import { IconEllipsis } from '@renderer/shared/icons'
 import { useConversationList } from './useConversationList'
 import { useAudioImport } from './useAudioImport'
 
@@ -34,22 +36,16 @@ const ConversationList: React.FC = () => {
   const [dragging, setDragging] = useState(false)
   // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
-  // 行メニュー開閉・削除確認の対象（'kind:key' で一意化）
-  const [menuKey, setMenuKey] = useState<string | null>(null)
+  // 行メニュー開閉（'kind:key' で一意化）とアンカー要素・削除確認状態。
+  // メニューはポータル描画（PortalMenu）でスクロール領域のクリップを回避する
+  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
-  // メニュー外クリックで閉じる
-  useEffect(() => {
-    if (!menuKey) return
-    const onDown = (e: MouseEvent): void => {
-      if (!(e.target as HTMLElement).closest('.sess-actions')) {
-        setMenuKey(null)
-        setConfirmingDelete(false)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [menuKey])
+  // 外クリック・Escape・スクロールでのクローズは PortalMenu 側が担う
+  const closeMenu = (): void => {
+    setMenu(null)
+    setConfirmingDelete(false)
+  }
 
   const isSelected = (item: ConversationListItem): boolean =>
     (selection?.kind === 'session' && item.kind === 'session' && selection.sessionId === item.key) ||
@@ -83,7 +79,7 @@ const ConversationList: React.FC = () => {
 
   // ファイルの場所を開く: セッションは sessions/<id>、旧形式は音声ファイル
   const revealItem = async (item: ConversationListItem): Promise<void> => {
-    setMenuKey(null)
+    closeMenu()
     try {
       await window.electronAPI.revealPath(
         item.kind === 'session' ? `sessions/${item.key}` : (item.filePath ?? item.key)
@@ -108,8 +104,7 @@ const ConversationList: React.FC = () => {
 
   // 削除: 選択中の行を消した場合は選択も解除する
   const deleteItem = async (item: ConversationListItem): Promise<void> => {
-    setMenuKey(null)
-    setConfirmingDelete(false)
+    closeMenu()
     try {
       if (item.kind === 'session') {
         await window.electronAPI.sessionDelete(item.key)
@@ -183,7 +178,7 @@ const ConversationList: React.FC = () => {
             {group.items.map((item) => {
               const rowKey = `${item.kind}:${item.key}`
               const selected = isSelected(item)
-              const menuOpen = menuKey === rowKey
+              const menuOpen = menu?.key === rowKey
               return (
               <div key={rowKey} className={`sess-row${selected ? ' sel' : ''}`}>
               <button
@@ -262,20 +257,25 @@ const ConversationList: React.FC = () => {
                   onClick={(e) => {
                     e.stopPropagation()
                     setConfirmingDelete(false)
-                    setMenuKey(menuOpen ? null : rowKey)
+                    setMenu(menuOpen ? null : { key: rowKey, anchor: e.currentTarget })
                   }}
                 >
-                  ⋯
+                  <IconEllipsis size={15} />
                 </button>
                 {menuOpen && (
-                  <div className="itemmenu" data-testid="item-menu">
+                  <PortalMenu
+                    anchor={menu?.anchor ?? null}
+                    onClose={closeMenu}
+                    className="itemmenu"
+                    testId="item-menu"
+                  >
                     {item.kind === 'session' && (
                       <button
                         type="button"
                         className="itemmenu-item"
                         data-testid="item-rename"
                         onClick={() => {
-                          setMenuKey(null)
+                          closeMenu()
                           setRenamingKey(item.key)
                         }}
                       >
@@ -319,7 +319,7 @@ const ConversationList: React.FC = () => {
                         削除
                       </button>
                     )}
-                  </div>
+                  </PortalMenu>
                 )}
               </div>
               </div>

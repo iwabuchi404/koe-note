@@ -334,23 +334,21 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .sess-snippet:hover { color: var(--text-primary); background: var(--surface-hover); }
 .sess-actions { position: relative; flex: none; }
 .sess-act {
+  width: 24px;
+  height: 24px;
   border: 0;
   background: transparent;
-  color: var(--text-faint);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  padding: 0 4px;
-  margin-top: 8px;
+  color: var(--text-secondary);
+  padding: 0;
+  margin-top: 6px;
+  margin-right: 4px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  line-height: 1.4;
+  display: grid;
+  place-items: center;
 }
 .sess-act:hover { background: var(--surface-hover); color: var(--text-primary); }
 .itemmenu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 30;
   min-width: 190px;
   padding: 4px;
   background: var(--surface-main);
@@ -456,8 +454,8 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   flex: none;
   border: 0;
   background: none;
-  color: var(--text-faint);
-  padding: 2px 4px;
+  color: var(--text-secondary);
+  padding: 3px 5px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   display: inline-flex;
@@ -499,8 +497,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   border: 0;
   background: var(--accent);
   color: #fff;
-  font-size: 13px;
-  line-height: 1;
+  padding: 0;
   cursor: pointer;
   display: grid;
   place-items: center;
@@ -528,15 +525,19 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .volmeter i { display: block; height: 100%; background: var(--accent); transition: width .12s; }
 .recbadge { color: var(--recording); font-weight: var(--font-weight-medium); font-size: var(--font-size-md); font-variant-numeric: tabular-nums; }
 .stopbtn {
-  border: 1px solid var(--text-faint);
-  background: transparent;
-  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--recording);
+  background: var(--recording);
+  color: #fff;
   border-radius: var(--radius-pill);
   padding: 3px 12px;
   font: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
+.stopbtn:hover { filter: brightness(1.08); }
 .quickmarks { display: inline-flex; gap: 4px; }
 .mkbtn {
   border: 1px solid var(--text-faint);
@@ -704,23 +705,19 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 /* 「⋯」メニュー */
 .ovf { position: relative; display: flex; align-items: center; }
 .ovfbtn {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: 50%;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 18px;
-  line-height: 1;
+  padding: 0;
   cursor: pointer;
   display: grid;
   place-items: center;
 }
 .ovfbtn:hover { background: var(--surface-hover); }
 .cmenu {
-  position: absolute;
-  top: 34px;
-  right: 0;
   min-width: 200px;
   background: var(--surface-main);
   border-radius: var(--radius-main);
@@ -729,7 +726,6 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   display: flex;
   flex-direction: column;
   gap: 2px;
-  z-index: 7;
 }
 .cmenu-grp { display: flex; flex-direction: column; gap: 2px; padding-bottom: 4px; border-bottom: 1px solid var(--surface-hover); margin-bottom: 4px; }
 .cmenu-label { font-size: 10px; color: var(--text-faint); padding: 2px 8px; }
