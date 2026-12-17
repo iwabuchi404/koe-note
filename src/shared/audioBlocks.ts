@@ -59,23 +59,76 @@ export interface AudioBlock {
   samples: Float32Array
 }
 
+/** ブロック境界をチャンク境界へ吸着させる際の探索窓（秒。SD-4） */
+export const BLOCK_SNAP_WINDOW_SECONDS = 5
+
 /**
- * 連続 PCM を固定長ブロックに分割する（末尾は端数になる）
+ * 連続 PCM をブロックに分割する（末尾は端数になる）
  *
- * 空入力は空配列。ブロック境界は固定位置（VAD 区切りは後続ステップ）。
+ * 空入力は空配列。preferredBoundariesSeconds 省略時は従来どおり固定位置で切る。
+ *
+ * SD-4（無音切りシナジー）: preferredBoundariesSeconds に録音チャンクの
+ * 境界（無音位置）を渡すと、目標位置 ±snapWindowSeconds の窓内で最も近い
+ * 境界へ切断位置を吸着させる。無音位置でブロックが切れるため、
+ * 発話途中での分断と認識精度の劣化を防ぐ。窓内に候補がなければ固定長へ
+ * フォールバックする。吸着後の次ブロックは吸着位置から blockSeconds 先を
+ * 目標にするため累積ズレは生じない。
  */
 export function splitIntoBlocks(
   samples: Float32Array,
   sampleRate: number,
-  blockSeconds: number = POST_BLOCK_SECONDS
+  blockSeconds: number = POST_BLOCK_SECONDS,
+  preferredBoundariesSeconds?: number[],
+  snapWindowSeconds: number = BLOCK_SNAP_WINDOW_SECONDS
 ): AudioBlock[] {
-  const blockLen = Math.max(1, Math.round(blockSeconds * sampleRate))
+  if (samples.length === 0) return []
+  const totalSeconds = samples.length / sampleRate
+
+  // 候補の正規化: 有限・範囲内（0 より後ろ・末尾より前）・重複除去・ソート済みにする
+  const boundaries =
+    preferredBoundariesSeconds && preferredBoundariesSeconds.length > 0
+      ? [...new Set(preferredBoundariesSeconds.filter((t) => Number.isFinite(t) && t > 0 && t < totalSeconds))].sort(
+          (a, b) => a - b
+        )
+      : []
+
   const blocks: AudioBlock[] = []
-  for (let pos = 0; pos < samples.length; pos += blockLen) {
+  let pos = 0
+  while (pos < samples.length) {
+    const currentSeconds = pos / sampleRate
+    const targetSeconds = currentSeconds + blockSeconds
+
+    // 目標が末尾を超えるなら残り全部を最終ブロックにする
+    if (targetSeconds >= totalSeconds) {
+      blocks.push({ startSeconds: currentSeconds, samples: samples.subarray(pos) })
+      break
+    }
+
+    // 窓内で目標に最も近い境界を探す（現在位置より後ろ・末尾より前のみ有効）
+    let cutSeconds = targetSeconds
+    if (boundaries.length > 0) {
+      let best: number | null = null
+      for (const b of boundaries) {
+        if (b <= currentSeconds || b >= totalSeconds) continue
+        if (b < targetSeconds - snapWindowSeconds || b > targetSeconds + snapWindowSeconds) continue
+        if (best === null || Math.abs(b - targetSeconds) < Math.abs(best - targetSeconds)) {
+          best = b
+        }
+      }
+      if (best !== null) cutSeconds = best
+    }
+
+    // 丸めで現位置以下になる異常候補は固定位置へフォールバックし、最低 1 サンプルは進む
+    let cutPos = Math.round(cutSeconds * sampleRate)
+    if (cutPos <= pos) cutPos = Math.round(targetSeconds * sampleRate)
+    if (cutPos <= pos) cutPos = pos + 1
+    cutPos = Math.min(cutPos, samples.length)
+
     blocks.push({
-      startSeconds: pos / sampleRate,
-      samples: samples.subarray(pos, Math.min(pos + blockLen, samples.length))
+      startSeconds: currentSeconds,
+      samples: samples.subarray(pos, cutPos)
     })
+    pos = cutPos
   }
   return blocks
 }

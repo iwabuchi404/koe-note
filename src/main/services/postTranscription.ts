@@ -223,7 +223,10 @@ async function transcribeSessionSource(
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koenote-post-'))
   try {
     const continuous = await loadContinuous(sessionDirPath, chunks)
-    const blocks = splitIntoBlocks(continuous.samples, continuous.sampleRate)
+    // SD-4: 録音チャンクの境界（無音切り導入後は無音位置）を優先切断候補として渡す。
+    // 先頭チャンクの 0 は境界として意味を持たないので除外する
+    const preferredBoundaries = chunks.map((c) => c.audioOffsetSeconds).filter((t) => t > 0)
+    const blocks = splitIntoBlocks(continuous.samples, continuous.sampleRate, undefined, preferredBoundaries)
     writeLog(
       `post文字起こし: session ${session.id}/${sourceId} 連続音声 ` +
         `${(continuous.samples.length / continuous.sampleRate).toFixed(1)}秒 → ${blocks.length} ブロック`

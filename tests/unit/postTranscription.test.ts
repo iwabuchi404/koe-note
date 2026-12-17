@@ -133,6 +133,32 @@ describe('createPostTranscriptionExecutor', () => {
     expect(session.transcripts.map((t) => t.id)).toContain('post-001')
   })
 
+  it('SD-4: チャンク境界が目標±5秒窓内にあると清書ブロックが吸着する', async () => {
+    // 28.4 秒にチャンク境界を追加（30 秒目標の窓 [25, 35] 内）
+    appendSessionChunk(rootDir, {
+      sessionId: SESSION_ID,
+      sourceId: 'microphone',
+      data: new Uint8Array([7, 8, 9]),
+      audioOffsetSeconds: 28.4,
+      durationSeconds: 10,
+      recordedAt: '2026-11-15T13:42:28.400Z'
+    })
+
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async () => whisperResult('x'),
+      loadContinuous: fakeLoadContinuous(40)
+    })
+
+    await executor(makeJob())
+
+    const transcript = loadSessionTranscript(rootDir, SESSION_ID, 'post-001')
+    // 吸着しなければ 2 ブロック目は 30 秒開始だが、
+    // 28.4 のチャンク境界へ吸着するため 28.4 秒開始になる
+    expect(transcript.segments[2].start).toBeCloseTo(28.4, 3)
+    expect(transcript.segments[3].start).toBeCloseTo(29.4, 3)
+  })
+
   it('session 対象: 30秒未満なら1ブロックだけ文字起こしする', async () => {
     const calls: string[] = []
     const executor = createPostTranscriptionExecutor({
