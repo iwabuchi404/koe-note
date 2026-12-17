@@ -64,7 +64,9 @@ export const api: ElectronAPI = {
 
   deleteFile: (filePath: string) => invoke('file:delete', filePath),
 
-  loadAudioFile: (filePath: string) => invoke('file:loadAudio', filePath),
+  revealPath: (filePath: string) => invoke('file:reveal', filePath),
+
+  loadAudioFile: (filePath: string, sourceId?: string) => invoke('file:loadAudio', filePath, sourceId),
 
   readFile: async (filePath: string): Promise<Uint8Array> => {
     const buffer = await invoke('file:read', filePath)
@@ -75,6 +77,8 @@ export const api: ElectronAPI = {
 
   // ---- 設定 ----
   loadSettings: () => invoke('settings:load'),
+
+  saveSettings: (settings) => invoke('settings:save', settings),
 
   // ---- 文字起こしサーバー ----
   speechGetServerStatus: () => invoke('speech:getServerStatus'),
@@ -141,12 +145,16 @@ export const api: ElectronAPI = {
   sessionLoadTranscript: (sessionId, transcriptId) =>
     invoke('sessions:loadTranscript', sessionId, transcriptId),
 
+  sessionDelete: (sessionId) => invoke('sessions:delete', sessionId),
+
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) =>
     invoke('sessions:exportAudio', sessionId, sourceId, destPath),
 
+  searchConversations: (query: string) => invoke('sessions:search', query),
+
   // ---- ライブ文字起こし（WS は main が保持） ----
-  transcriptionConnect: (serverUrl, language, connectionId) =>
-    invoke('transcription:connect', serverUrl, language, connectionId),
+  transcriptionConnect: (serverUrl, language, connectionId, options) =>
+    invoke('transcription:connect', serverUrl, language, connectionId, options),
 
   transcriptionSendChunk: async (chunk, connectionId) =>
     invoke('transcription:sendChunk', { ...chunk, data: await toUint8Array(chunk.data) }, connectionId),

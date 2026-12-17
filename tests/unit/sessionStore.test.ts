@@ -396,6 +396,35 @@ describe('updateSession', () => {
     expect(loaded.transcripts[0].error).toBe('asr failed')
   })
 
+  it('meta の既知キーをマージし他の任意キーは保持する', () => {
+    const session = createSessionOnDisk(sessionsDir, {
+      ...BASE_META,
+      meta: { title: '元のタイトル', custom: '残す値' }
+    })
+    updateSession(sessionsDir, session.id, {
+      meta: {
+        memo: '自分用メモ',
+        marks: [{ id: 'm1', kind: 'important', start: 10, end: 12 }]
+      }
+    })
+    const loaded = loadSession(sessionsDir, session.id)
+    expect(loaded.meta?.title).toBe('元のタイトル')
+    expect(loaded.meta?.memo).toBe('自分用メモ')
+    expect(loaded.meta?.marks).toEqual([{ id: 'm1', kind: 'important', start: 10, end: 12 }])
+    expect(loaded.meta?.custom).toBe('残す値')
+  })
+
+  it('meta patch で undefined のキーは上書きしない', () => {
+    const session = createSessionOnDisk(sessionsDir, {
+      ...BASE_META,
+      meta: { title: '元のタイトル' }
+    })
+    updateSession(sessionsDir, session.id, { meta: { memo: '追記' } })
+    const loaded = loadSession(sessionsDir, session.id)
+    expect(loaded.meta?.title).toBe('元のタイトル')
+    expect(loaded.meta?.memo).toBe('追記')
+  })
+
   it('存在しない transcript 参照の更新は no-op（エラーにしない）', () => {
     const session = createSessionOnDisk(sessionsDir, BASE_META)
     updateSession(sessionsDir, session.id, {

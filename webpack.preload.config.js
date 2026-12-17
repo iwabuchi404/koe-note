@@ -2,6 +2,7 @@ const path = require('path');
 
 module.exports = {
   target: 'electron-preload',
+  devtool: false,
   entry: './src/preload/preload.ts',
   output: {
     path: path.resolve(__dirname, 'dist'),

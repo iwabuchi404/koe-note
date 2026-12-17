@@ -127,6 +127,76 @@ export function missingLiveChunkNumbers(
 }
 
 /**
+ * 再生する音声ソースを選ぶ（表示中の transcript 群から）
+ *
+ * separate 録音ではトラックごとに音声が分かれる。表示している発言が
+ * 載っているトラックを優先するため、セグメントのある最初の transcript の
+ * sourceId を返す。全て空なら先頭 transcript の sourceId にフォールバック。
+ */
+export function audioSourceIdForPlayback(
+  transcripts: Array<Pick<TranscriptResult, 'sourceId' | 'segments'>>
+): string | undefined {
+  const withSpeech = transcripts.find((t) => t.segments.length > 0)
+  return (withSpeech ?? transcripts[0])?.sourceId
+}
+
+/**
+ * 同期再生する音声ソース ID 一覧（separate 録音の複数トラック対応）
+ *
+ * 表示対象 transcript の sourceId のうち、対応するセッションソースに
+ * 音声チャンクが1件以上あるものを、セッションソース順・重複なしで返す。
+ * 表示対象が空のときは、音声のある有効ソース全件にフォールバックする。
+ * 空配列は「sourceId 指定なしで1ファイル読み込み」（旧形式相当）を表す。
+ */
+export function audioSourceIdsForPlayback(
+  shownTranscripts: Array<Pick<TranscriptResult, 'sourceId'>>,
+  sessionSources: Array<{ id: string; enabled: boolean; audio: { chunks: unknown[] } }>
+): string[] {
+  const withAudio = sessionSources.filter((s) => s.enabled && s.audio.chunks.length > 0)
+  if (shownTranscripts.length === 0) {
+    return withAudio.map((s) => s.id)
+  }
+  const wanted = new Set(shownTranscripts.map((t) => t.sourceId))
+  return withAudio.filter((s) => wanted.has(s.id)).map((s) => s.id)
+}
+
+/**
+ * 「すべて」表示用に sourceId ごとの代表 transcript を1本ずつ選ぶ
+ *
+ * live と post が両方 loadedTranscripts にあると、同じ発言が2重・3重に
+ * 表示されてしまう。ソースごとに代表を1本に絞る。
+ * 優先順位: completed の post（配列末尾=最新）→ live の最新 → そのソースの最新。
+ */
+export function selectRepresentativeTranscripts(
+  transcripts: TranscriptResult[]
+): TranscriptResult[] {
+  const bySource = new Map<string, TranscriptResult[]>()
+  transcripts.forEach((t) => {
+    const list = bySource.get(t.sourceId) ?? []
+    list.push(t)
+    bySource.set(t.sourceId, list)
+  })
+  const lastMatching = (
+    list: TranscriptResult[],
+    pred: (t: TranscriptResult) => boolean
+  ): TranscriptResult | undefined => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (pred(list[i])) return list[i]
+    }
+    return undefined
+  }
+  const picked: TranscriptResult[] = []
+  bySource.forEach((list) => {
+    picked.push(
+      lastMatching(list, (t) => t.status === 'completed' && t.mode === 'post') ??
+        lastMatching(list, (t) => t.mode === 'live') ??
+        list[list.length - 1]
+    )
+  })
+  return picked
+}
+
+/**
  * transcript にセグメントをマージし、開始位置順に並べ替えて id を採番し直す
  *
  * 途中の欠けチャンクを後から埋める（session-fill）用途。

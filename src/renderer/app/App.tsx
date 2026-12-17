@@ -1,11 +1,12 @@
 import React, { useEffect } from 'react'
 import './styles/global.css'
+import './styles/shell.css'
 import TitleBar from './components/TitleBar/TitleBar'
 import MainLayout from './components/MainLayout/MainLayout'
+import StatusBar from './components/StatusBar/StatusBar'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
-import { TabProvider } from '@renderer/features/tabs/TabContext'
+import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
 import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
-import { LibraryProvider } from '@renderer/features/library/LibraryContext'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import { initializeLogger, enableLoggerDebugMode } from '@renderer/shared/utils/LoggerInitializer'
 
@@ -14,10 +15,9 @@ import { initializeLogger, enableLoggerDebugMode } from '@renderer/shared/utils/
  * VSCodeライクなレイアウトを提供
  *
  * 状態管理はドメイン別 Context に分離:
- *   SettingsContext … ユーザー設定（localStorage 永続化）
- *   LibraryContext  … ファイル一覧
+ *   SettingsContext  … ユーザー設定（localStorage 永続化）
  *   RecordingContext … 録音状態（録音中ファイル情報を含む）
- *   TabContext      … タブ
+ *   WorkspaceContext … 選択中の会話・音源選択（タブ廃止後の画面状態）
  */
 const App: React.FC = () => {
   // ログシステム初期化
@@ -51,16 +51,15 @@ const App: React.FC = () => {
 
   return (
     <SettingsProvider>
-      <LibraryProvider>
-        <RecordingProvider>
-          <TabProvider>
-            <div className="app">
-              <TitleBar />
-              <MainLayout />
-            </div>
-          </TabProvider>
-        </RecordingProvider>
-      </LibraryProvider>
+      <RecordingProvider>
+        <WorkspaceProvider>
+          <div className="app">
+            <TitleBar />
+            <MainLayout />
+            <StatusBar />
+          </div>
+        </WorkspaceProvider>
+      </RecordingProvider>
     </SettingsProvider>
   )
 }

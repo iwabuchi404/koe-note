@@ -41,6 +41,14 @@ module.exports = {
         test: /\.(png|jpe?g|gif|svg)$/,
         use: 'file-loader',
       },
+      {
+        // 同梱フォント（IBM Plex Sans JP woff2）
+        test: /\.woff2$/,
+        type: 'asset/resource',
+        generator: {
+          filename: 'fonts/[name][ext]',
+        },
+      },
     ],
   },
   plugins: [

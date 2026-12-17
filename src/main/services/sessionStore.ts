@@ -17,6 +17,7 @@ import {
   appendChunkToSource,
   createSession,
   formatSession,
+  mergeSessionMeta,
   parseSession,
   transcriptFilePath,
   updateTranscriptRef,
@@ -218,6 +219,10 @@ export function updateSession(
       error: patch.transcriptRef.error
     })
   }
+  if (patch.meta) {
+    // title/memo/marks を既存 meta にマージする（他の任意キーは保持）
+    session = mergeSessionMeta(session, patch.meta)
+  }
 
   writeJsonAtomic(sessionFilePath(rootDir, sessionId), formatSession(session))
   return session
@@ -385,4 +390,18 @@ export function listSessions(rootDir: string): Session[] {
   // 新しい順（id は日時ソート可能）
   sessions.sort((a, b) => b.id.localeCompare(a.id))
   return sessions
+}
+
+/**
+ * セッションをディレクトリごと削除する
+ *
+ * assertSafeId で sessions/ 直下の1段に限定し、rootDir 外への脱出を防ぐ。
+ */
+export function deleteSession(rootDir: string, sessionId: string): void {
+  assertSafeId(sessionId, 'sessionId')
+  const dir = sessionDir(rootDir, sessionId)
+  if (!fs.existsSync(path.join(dir, 'session.json'))) {
+    throw new Error(`セッションが見つかりません: ${sessionId}`)
+  }
+  fs.rmSync(dir, { recursive: true })
 }

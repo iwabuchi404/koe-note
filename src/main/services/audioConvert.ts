@@ -36,12 +36,13 @@ function getDecoder(): Promise<MpegDecoderInstance> {
 }
 
 /**
- * mp3 データを 16kHz モノラル WAV（16bit PCM）に変換する
+ * mp3 データを 16kHz モノラル PCM（Float32）にデコードする
  *
  * ステレオは 2ch 平均でモノラル化し、線形補間で 16kHz にリサンプル。
  * 3秒チャンクならデコードは数 ms〜数十 ms で済む。
+ * 通し音声清書（MT-1）の連続 PCM 復元でも使う。
  */
-export async function mp3ToWav16k(mp3: Uint8Array): Promise<Buffer> {
+export async function mp3ToPcm16k(mp3: Uint8Array): Promise<Float32Array> {
   const decoder = await getDecoder()
   const decoded = decoder.decode(mp3)
   if (decoded.samplesDecoded === 0 || decoded.channelData.length === 0) {
@@ -59,7 +60,14 @@ export async function mp3ToWav16k(mp3: Uint8Array): Promise<Buffer> {
     mono.set(left)
   }
 
-  const resampled = resampleFloat32(mono, decoded.sampleRate, SPEECH_INPUT_RATE)
+  return resampleFloat32(mono, decoded.sampleRate, SPEECH_INPUT_RATE)
+}
+
+/**
+ * mp3 データを 16kHz モノラル WAV（16bit PCM）に変換する
+ */
+export async function mp3ToWav16k(mp3: Uint8Array): Promise<Buffer> {
+  const resampled = await mp3ToPcm16k(mp3)
   return Buffer.from(float32ToWav16(resampled, SPEECH_INPUT_RATE))
 }
 

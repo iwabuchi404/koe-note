@@ -95,6 +95,10 @@ describe('parseCatalog', () => {
     expect(parakeet.type).toBe('q8_0')
     expect(parakeet.sizeBytes).toBe(660_000_000)
     expect(parakeet.label).toContain('Parakeet')
+    expect(parakeet.variants).toEqual([
+      { type: 'q8_0', sizeBytes: 660_000_000, fetched: true, partialBytes: 0 },
+      { type: 'f16', sizeBytes: 1_240_000_000, fetched: false, partialBytes: 0 }
+    ])
     const qwen = info.find((m) => m.name === 'qwen3-asr-0.6b')!
     expect(qwen.fetched).toBe(false)
     expect(qwen.partialBytes).toBe(1024)
@@ -103,6 +107,34 @@ describe('parseCatalog', () => {
   it('カタログ外のモデルは name をラベルにする', () => {
     const model = { ...CATALOG.models[1], name: 'unknown-model' }
     expect(toModelInfo(model).label).toBe('unknown-model')
+  })
+
+  it('SPEECH_CPP_MODELS の定義順に並べ、定義外は後ろに置く', () => {
+    const base = CATALOG.models[1]
+    const info = parseCatalog({
+      ...CATALOG,
+      models: [
+        { ...base, name: 'zzz-unknown' },
+        { ...base, name: 'klab-asr-v1.0' },
+        { ...base, name: 'qwen3-asr-0.6b' },
+        { ...base, name: 'kanaria-v1.0' }
+      ]
+    })
+    expect(info.map((m) => m.name)).toEqual([
+      'kanaria-v1.0',
+      'qwen3-asr-0.6b',
+      'klab-asr-v1.0',
+      'zzz-unknown'
+    ])
+  })
+
+  it('非商用モデルだけに nonCommercial を付与する', () => {
+    const base = CATALOG.models[1]
+    const klab = toModelInfo({ ...base, name: 'klab-asr-v1.0' })
+    const kanaria = toModelInfo({ ...base, name: 'kanaria-v1.0' })
+    expect(klab.label).toContain('KLab-ASR')
+    expect(klab.nonCommercial).toBe(true)
+    expect(kanaria.nonCommercial).toBeUndefined()
   })
 })
 

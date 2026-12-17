@@ -3,7 +3,7 @@
  *
  * すべてのハンドラは workspaceRoot() 配下に限定される（core/paths のパスガード）。
  */
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import { exec } from 'child_process'
 import fs from 'fs'
 import path from 'path'
@@ -122,8 +122,22 @@ export function registerFileIpc(): void {
     }
   });
 
+  // ファイル・フォルダを OS のファイルマネージャで表示
+  handle('file:reveal', async (event, filePath: string): Promise<boolean> => {
+    try {
+      const target = resolveWithinRoot(workspaceRoot(), filePath);
+      if (!fs.existsSync(target)) {
+        throw new AppError('NOT_FOUND', `ファイルが見つかりません: ${filePath}`);
+      }
+      shell.showItemInFolder(target);
+      return true;
+    } catch (error) {
+      throw toAppError(error, 'ファイルの場所を開けませんでした');
+    }
+  });
+
   // 音声ファイル読み込み（再生用）
-  handle('file:loadAudio', async (event, filePath: string): Promise<string> => {
+  handle('file:loadAudio', async (event, filePath: string, sourceId?: string): Promise<string> => {
     try {
       writeLog(`Audio File Loading Started: ${filePath}`);
 
@@ -135,7 +149,7 @@ export function registerFileIpc(): void {
 
       // v2 セッション（ディレクトリ）はチャンクを結合して返す
       if (fs.statSync(target).isDirectory()) {
-        const sessionAudio = readSessionAudio(target);
+        const sessionAudio = readSessionAudio(target, sourceId);
         const dataUrl = `data:${sessionAudio.mimeType};base64,${sessionAudio.data.toString('base64')}`;
         writeLog(`Session Audio Loading Completed: ${filePath} (${sessionAudio.data.length} bytes)`);
         return dataUrl;

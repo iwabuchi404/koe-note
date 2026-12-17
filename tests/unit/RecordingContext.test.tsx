@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * RecordingContext の録音オーケストレーション
  *
@@ -17,10 +18,16 @@ import {
   useRecordingContext,
   type AdvancedRecordingConfig
 } from '@renderer/features/recording/RecordingContext'
+import { createMockElectronAPI } from '../mocks/mockElectronAPI'
+import type { Session } from '@shared/session'
 import React from 'react'
 
 // ---- AudioWorkletRecordingService のモック ----
 const serviceState = vi.hoisted(() => ({
+  /** true の間 startWithConfig を失敗させる（開始失敗→リトライ検証用） */
+  failStart: false,
+  /** このリストに含まれるソース種別の startWithConfig のみ失敗させる */
+  failTypes: [] as string[],
   instances: [] as Array<{
     onChunkReady: (event: ChunkReadyEvent) => Promise<void>
     onError: (error: Error) => void
@@ -45,7 +52,11 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
     setTranscriptionConfig = vi.fn()
     setChunkSizeThreshold = vi.fn()
     setOutputFormat = vi.fn()
-    startWithConfig = vi.fn().mockResolvedValue(undefined)
+    startWithConfig = vi.fn().mockImplementation((config: { type: string }) =>
+      serviceState.failStart || serviceState.failTypes.includes(config.type)
+        ? Promise.reject(new Error('start failed'))
+        : Promise.resolve(undefined)
+    )
     stop = vi.fn().mockResolvedValue(new Blob(['final']))
 
     constructor(
@@ -145,6 +156,8 @@ const emitTranscription = async (chunkNumber: number, text = 'テスト') => {
 describe('RecordingContext', () => {
   beforeEach(() => {
     serviceState.instances = []
+    serviceState.failStart = false
+    serviceState.failTypes = []
     vi.clearAllMocks()
     sessionStore.createSession.mockResolvedValue({ id: '20261115_134200_x4f2' })
     sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.wav' })
@@ -186,6 +199,98 @@ describe('RecordingContext', () => {
     })
 
     expect(serviceState.instances).toHaveLength(1)
+  })
+
+  it('開始処理中の二重呼び出しは1回分しか起動しない', async () => {
+    // createSession を保留にし、開始処理が await の途中にある状態を作る。
+    // isRecording は完了まで立たないため、以前は2回目が並走して
+    // サービスが二重に起動されていた（取り残しサービス混入事故の再現）
+    let resolveCreate: ((value: { id: string }) => void) | null = null
+    sessionStore.createSession.mockImplementation(
+      () => new Promise((resolve) => { resolveCreate = resolve })
+    )
+    await renderProvider()
+
+    await act(async () => {
+      const first = probe.ctx!.startRecording(makeConfig())
+      const second = probe.ctx!.startRecording(makeConfig())
+      // 開始処理はサービス起動 → セッション作成の順なので、
+      // createSession が呼ばれるまでマイクロタスクを回す
+      await new Promise((r) => setTimeout(r, 0))
+      resolveCreate!({ id: '20261115_134200_x4f2' })
+      await Promise.all([first, second])
+    })
+
+    expect(sessionStore.createSession).toHaveBeenCalledTimes(1)
+    expect(serviceState.instances).toHaveLength(1)
+    expect(probe.ctx!.isRecording).toBe(true)
+  })
+
+  it('開始に失敗した場合は再度開始できる', async () => {
+    serviceState.failStart = true
+    await renderProvider()
+
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow(
+        '[microphone] 録音開始失敗'
+      )
+    })
+
+    // 失敗しても startingRef が解除されるためリトライできる
+    serviceState.failStart = false
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+
+    expect(probe.ctx!.isRecording).toBe(true)
+    expect(serviceState.instances).toHaveLength(2)
+  })
+
+  it('separate で片方の開始に失敗: 開始済みサービスも停止・セッション未作成・startError 設定', async () => {
+    // desktop だけ失敗させる（「両方」指定時の片肺録音禁止の検証）
+    serviceState.failTypes = ['desktop']
+    await renderProvider()
+
+    await act(async () => {
+      await expect(
+        probe.ctx!.startRecording(
+          makeConfig({
+            recordingSettings: { ...makeConfig().recordingSettings, source: 'separate' }
+          })
+        )
+      ).rejects.toThrow('[desktop] 録音開始失敗')
+    })
+
+    // 開始済みの microphone サービスも停止される
+    expect(serviceState.instances).toHaveLength(2)
+    expect(serviceState.instances[0].stop).toHaveBeenCalled()
+    expect(serviceState.instances[1].stop).toHaveBeenCalled()
+    // ゴミセッションが残らないようセッションは未作成
+    expect(sessionStore.createSession).not.toHaveBeenCalled()
+    expect(probe.ctx!.isRecording).toBe(false)
+    // 失敗はバナー表示用に保持される
+    expect(probe.ctx!.startError).toContain('[desktop]')
+
+    // 次回開始でクリアされる
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(probe.ctx!.startError).toBeNull()
+    expect(probe.ctx!.isRecording).toBe(true)
+  })
+
+  it('clearStartError で startError を消せる', async () => {
+    serviceState.failStart = true
+    await renderProvider()
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow()
+    })
+    expect(probe.ctx!.startError).not.toBeNull()
+
+    act(() => {
+      probe.ctx!.clearStartError()
+    })
+    expect(probe.ctx!.startError).toBeNull()
   })
 
   it('チャンク到着でセッションに保存され、一覧に追加される', async () => {
@@ -436,5 +541,132 @@ describe('RecordingContext', () => {
         durationSeconds: expect.any(Number)
       })
     )
+  })
+
+  // ---- ST-2: 停止時の末尾欠落自動補完 ----
+
+  const finishedSession = (chunkNumbers: number[]): Session => ({
+    version: 2,
+    id: '20261115_134200_x4f2',
+    createdAt: new Date().toISOString(),
+    state: 'completed',
+    recording: {
+      startedAt: new Date().toISOString(),
+      endedAt: new Date().toISOString(),
+      durationSeconds: 10
+    },
+    sources: [
+      {
+        id: 'microphone',
+        kind: 'microphone',
+        enabled: true,
+        audio: {
+          dir: 'audio/microphone',
+          format: 'mp3',
+          encoding: { sampleRate: 44100, channels: 1, bitDepth: 16, mp3BitrateKbps: 128 },
+          chunks: chunkNumbers.map((n) => ({
+            file: `audio/microphone/chunk_${String(n).padStart(3, '0')}.mp3`,
+            bytes: 1000,
+            audioOffsetSeconds: (n - 1) * 3,
+            durationSeconds: 3,
+            recordedAt: new Date().toISOString(),
+            chunkNumber: n
+          }))
+        }
+      }
+    ],
+    transcripts: [
+      {
+        id: 'live-001',
+        file: 'transcripts/live-001.json',
+        mode: 'live',
+        engine: 'faster-whisper',
+        model: 'small',
+        sourceId: 'microphone',
+        language: 'ja',
+        status: 'completed',
+        createdAt: new Date().toISOString()
+      }
+    ],
+    meta: {}
+  })
+
+  const liveTranscript = (coveredChunkNumbers: number[]) => ({
+    version: 1 as const,
+    id: 'live-001',
+    sessionId: '20261115_134200_x4f2',
+    mode: 'live' as const,
+    engine: 'faster-whisper',
+    model: 'small',
+    sourceId: 'microphone',
+    language: 'ja',
+    status: 'completed' as const,
+    createdAt: new Date().toISOString(),
+    edited: false,
+    segments: coveredChunkNumbers.map((n) => ({
+      start: (n - 1) * 3,
+      end: n * 3,
+      text: `発言${n}`,
+      chunkNumber: n
+    }))
+  })
+
+  it('ST-2: 停止時に欠けチャンクがあれば session-fill を録音時設定で投入する', async () => {
+    const api = createMockElectronAPI()
+    api.sessionLoad = vi.fn().mockResolvedValue(finishedSession([1, 2]))
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(liveTranscript([1]))
+    api.transcriptionEnqueueJob = vi.fn().mockResolvedValue({
+      id: 'job-1',
+      target: { type: 'session-fill', sessionId: '20261115_134200_x4f2', sourceId: 'microphone', transcriptId: 'live-001' },
+      engine: 'faster-whisper',
+      model: 'small',
+      language: 'ja',
+      status: 'queued',
+      createdAt: new Date().toISOString()
+    })
+    window.electronAPI = api
+
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+      await probe.ctx!.stopRecording()
+    })
+
+    // チャンク#2 だけ欠けている → fill ジョブを録音時の言語/モデル/エンジンで投入
+    await waitFor(() => {
+      expect(api.transcriptionEnqueueJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: {
+            type: 'session-fill',
+            sessionId: '20261115_134200_x4f2',
+            sourceId: 'microphone',
+            transcriptId: 'live-001'
+          },
+          language: 'ja',
+          model: 'small',
+          engine: 'faster-whisper'
+        })
+      )
+    })
+  })
+
+  it('ST-2: 欠けがなければジョブは投入しない', async () => {
+    const api = createMockElectronAPI()
+    api.sessionLoad = vi.fn().mockResolvedValue(finishedSession([1, 2]))
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(liveTranscript([1, 2]))
+    api.transcriptionEnqueueJob = vi.fn()
+    window.electronAPI = api
+
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+      await probe.ctx!.stopRecording()
+    })
+
+    // fire-and-forget の補完処理が走り切るのを待ってから確認する
+    await waitFor(() => {
+      expect(api.sessionLoadTranscript).toHaveBeenCalled()
+    })
+    expect(api.transcriptionEnqueueJob).not.toHaveBeenCalled()
   })
 })

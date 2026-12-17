@@ -96,6 +96,41 @@ function createWindow(): void {
     // icon: path.join(__dirname, '../../assets/icon.png'), // アイコン（後で追加）
   });
 
+  // preload 失敗の可観測性（SH-2）: スタックトレースを app.log に残す
+  mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
+    writeLog(`ERROR preload-error (${preloadPath}): ${error?.stack ?? String(error)}`);
+  });
+
+  // 開発モードの起動競合対策（SH-2）:
+  // webpack-dev-server 起動前に Electron が開くと ERR_CONNECTION_REFUSED になるためリトライする
+  if (isDev) {
+    let retryCount = 0;
+    let retryTimer: NodeJS.Timeout | null = null;
+    const DEV_URL = 'http://localhost:3000';
+    const MAX_RETRIES = 15;
+
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+      if (errorCode === -102 && validatedURL.startsWith(DEV_URL) && retryCount < MAX_RETRIES) {
+        retryCount += 1;
+        writeLog(`dev-server 未起動のため再試行します (${retryCount}/${MAX_RETRIES}): ${errorDescription}`);
+        retryTimer = setTimeout(() => {
+          if (!mainWindow?.isDestroyed()) {
+            mainWindow?.loadURL(DEV_URL);
+          }
+        }, 1000);
+      } else if (errorCode === -102 && validatedURL.startsWith(DEV_URL)) {
+        writeLog(`ERROR dev-server への接続が ${MAX_RETRIES} 回のリトライ後も失敗しました`);
+      }
+    });
+
+    mainWindow.on('closed', () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    });
+  }
+
   // HTMLファイルの読み込み
   if (isDev) {
     mainWindow.loadURL('http://localhost:3000');
@@ -178,11 +213,8 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   createWindow();
 
-  // Pythonサーバーの自動起動を試行（非ブロッキング・失敗してもアプリは継続）
-  writeLog('Pythonサーバー自動起動を試行...');
-  whisperServer.start()
-    .then(success => writeLog(success ? 'Pythonサーバー自動起動成功' : 'Pythonサーバー自動起動失敗 - 手動起動を使用してください'))
-    .catch(error => writeLog(`Pythonサーバー自動起動エラー: ${error} - 手動起動を使用してください`));
+  // Pythonサーバーは faster-whisper 選択・利用時に遅延起動する
+  // （speech.cpp 既定利用時は起動しない）
 
   app.on('activate', () => {
     // macOS対応: ドックアイコンがクリックされた際の処理

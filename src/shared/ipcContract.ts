@@ -26,9 +26,11 @@ import type {
 import type {
   CreateSessionParams,
   Session,
+  SessionMeta,
   SessionState,
   SessionTranscriptRef
 } from './session'
+import type { ConversationSearchResult } from './conversationSearch'
 import type { TranscriptResult } from './transcript'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 
@@ -67,13 +69,15 @@ export interface IpcContract {
   'file:read': { req: [filePath: string]; res: Uint8Array }
   'file:getList': { req: [folderPath: string]; res: AudioFile[] }
   'file:delete': { req: [filePath: string]; res: boolean }
-  'file:loadAudio': { req: [filePath: string]; res: string }
+  'file:reveal': { req: [filePath: string]; res: boolean }
+  'file:loadAudio': { req: [filePath: string, sourceId?: string]; res: string }
   'file:saveText': { req: [filePath: string, content: string]; res: boolean }
   'file:saveToPath': { req: [filePath: string, data: Uint8Array]; res: boolean }
   'file:getWorkingDirectory': { req: []; res: string }
 
   // ---- 設定 ----
   'settings:load': { req: []; res: AppSettings }
+  'settings:save': { req: [settings: AppSettings]; res: void }
 
   // ---- 文字起こしサーバー ----
   'speech:getServerStatus': { req: []; res: SpeechServerStatus }
@@ -112,11 +116,23 @@ export interface IpcContract {
   'sessions:list': { req: []; res: Session[] }
   'sessions:load': { req: [sessionId: string]; res: Session }
   'sessions:loadTranscript': { req: [sessionId: string, transcriptId: string]; res: TranscriptResult }
+  /** セッションをディレクトリごと削除する */
+  'sessions:delete': { req: [sessionId: string]; res: void }
   /** F3: セッション音声をチャンクから単一ファイルへ書き出す。戻り値は書き込みバイト数 */
   'sessions:exportAudio': { req: [sessionId: string, sourceId: string | undefined, destPath: string]; res: number }
+  /** MT-2: タイトル・メモ・本文の全文検索 */
+  'sessions:search': { req: [query: string]; res: ConversationSearchResult[] }
 
-  // ---- ライブ文字起こし（Phase 2: renderer→main→WS） ----
-  'transcription:connect': { req: [serverUrl: string, language?: string, connectionId?: string]; res: boolean }
+  // ---- ライブ文字起こし（Phase 2: renderer→main→WS/HTTP） ----
+  'transcription:connect': {
+    req: [
+      serverUrl: string,
+      language?: string,
+      connectionId?: string,
+      options?: LiveTranscriptionConnectOptions
+    ]
+    res: boolean
+  }
   'transcription:sendChunk': { req: [chunk: LiveTranscriptionChunkRequest, connectionId?: string]; res: boolean }
   'transcription:disconnect': { req: [connectionId?: string]; res: void }
 
@@ -171,6 +187,14 @@ export interface SessionAppendChunkRequest {
   chunkNumber?: number
 }
 
+/** transcription:connect のエンジン選択（省略時は faster-whisper WS 接続） */
+export interface LiveTranscriptionConnectOptions {
+  /** 'faster-whisper' | 'speech.cpp'（TRANSCRIPTION_ENGINES） */
+  engine?: string
+  /** speech.cpp 使用時のモデル名（faster-whisper は接続後の changeModel で切替） */
+  model?: string
+}
+
 /** transcription:sendChunk の引数（wire 上の data は Uint8Array） */
 export interface LiveTranscriptionChunkRequest {
   chunkNumber: number
@@ -186,6 +210,8 @@ export interface SessionUpdateRequest {
   durationSeconds?: number
   /** transcript 参照の部分更新（status/error のみ） */
   transcriptRef?: { id: string } & Partial<Pick<SessionTranscriptRef, 'status' | 'error'>>
+  /** meta の部分更新（title/memo/marks を既存 meta にマージ。他キーは保持） */
+  meta?: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>
 }
 
 /** push イベントチャンネル → ペイロード */

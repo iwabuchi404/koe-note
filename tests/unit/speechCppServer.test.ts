@@ -240,3 +240,64 @@ describe('defaultResolveSpeechCppBinary', () => {
     }
   })
 })
+
+describe('SpeechCppServerService 並列起動の合流（SH-3 回帰）', () => {
+  it('同一モデルの並列 2 呼び出しで spawnFn は 1 回のみ、両方 baseUrl 確定後に resolve する', async () => {
+    const spawnFn = vi.fn(() => fakeChild(1234, 'http://127.0.0.1:51234'))
+    const svc = makeService({ spawnFn: spawnFn as never })
+
+    // resolve 時点での baseUrl を記録（早期 resolve だと null になる）
+    const urlsAtResolve: Array<string | null> = []
+    const p1 = svc.ensureRunning('m1').then(() => { urlsAtResolve.push(svc.getBaseUrl()) })
+    const p2 = svc.ensureRunning('m1').then(() => { urlsAtResolve.push(svc.getBaseUrl()) })
+
+    await Promise.all([p1, p2])
+
+    expect(spawnFn).toHaveBeenCalledTimes(1)
+    // 両方とも baseUrl 確定後に resolve している（waitForReady 完了前の早期 resolve 防止）
+    expect(urlsAtResolve).toEqual(['http://127.0.0.1:51234', 'http://127.0.0.1:51234'])
+  })
+
+  it('m1 起動中に m2 を要求しても落ちず、m1 完了後に m2 へ切り替わる', async () => {
+    const children = [
+      fakeChild(100, 'http://127.0.0.1:51001'),
+      fakeChild(200, 'http://127.0.0.1:51002')
+    ]
+    const spawnFn = vi.fn(() => children.shift() ?? fakeChild())
+    const svc = makeService({ spawnFn: spawnFn as never })
+
+    // 旧実装では p2 が 'speech.cpp サーバーが起動処理中です' で reject した
+    const p1 = svc.ensureRunning('m1')
+    const p2 = svc.ensureRunning('m2')
+
+    await Promise.all([p1, p2])
+
+    expect(spawnFn).toHaveBeenCalledTimes(2)
+    expect(svc.getStatus().model).toBe('m2')
+    expect(svc.getBaseUrl()).toBe('http://127.0.0.1:51002')
+  })
+
+  it('起動失敗（タイムアウト）時に並列待機側も reject され、次の呼び出しで再試行できる', async () => {
+    let healthOk = false
+    const switchableHealth = vi.fn(async () => {
+      if (!healthOk) throw new Error('ECONNREFUSED')
+      return { ok: true, json: async () => ({ status: 'ok' }) }
+    }) as unknown as typeof fetch
+    const svc = makeService({
+      fetchFn: switchableHealth,
+      timings: { readyMaxAttempts: 3, readyIntervalMs: 1 }
+    })
+
+    const p1 = svc.ensureRunning('m1')
+    const p2 = svc.ensureRunning('m1')
+
+    await expect(p1).rejects.toThrow('タイムアウト')
+    await expect(p2).rejects.toThrow('タイムアウト')
+
+    // startPromise がクリアされているので、health が回復すれば再試行できる
+    healthOk = true
+    await svc.ensureRunning('m1')
+    expect(svc.getBaseUrl()).not.toBeNull()
+    expect(svc.getStatus().model).toBe('m1')
+  })
+})

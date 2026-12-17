@@ -8,12 +8,15 @@ import { describe, it, expect } from 'vitest'
 import {
   TRANSCRIPT_VERSION,
   appendTranscriptSegment,
+  audioSourceIdForPlayback,
+  audioSourceIdsForPlayback,
   createTranscript,
   formatTranscript,
   markTranscriptEdited,
   mergeTranscriptSegments,
   missingLiveChunkNumbers,
   parseTranscript,
+  selectRepresentativeTranscripts,
   transcriptSegmentId,
   validateTranscript,
   withTranscriptStatus
@@ -39,6 +42,36 @@ describe('createTranscript', () => {
     expect(t.edited).toBe(false)
     expect(t.sessionId).toBe('20261115_134200_x4f2')
     expect(t.mode).toBe('live')
+  })
+})
+
+describe('audioSourceIdForPlayback', () => {
+  const t = (sourceId: string, count: number) => ({
+    sourceId,
+    segments: Array.from({ length: count }, (_, i) => ({
+      id: `seg-${i}`,
+      start: i,
+      end: i + 1,
+      text: 'x'
+    }))
+  })
+
+  it('セグメントのある transcript のソースを返す', () => {
+    // マイク無音・デスクトップに発言がある separate 録音では
+    // desktop を再生する（以前は常に先頭ソース=無音になっていた）
+    expect(audioSourceIdForPlayback([t('microphone', 0), t('desktop', 3)])).toBe('desktop')
+  })
+
+  it('単一 transcript はそのソースを返す', () => {
+    expect(audioSourceIdForPlayback([t('desktop', 2)])).toBe('desktop')
+  })
+
+  it('全て空なら先頭 transcript のソースにフォールバック', () => {
+    expect(audioSourceIdForPlayback([t('microphone', 0), t('desktop', 0)])).toBe('microphone')
+  })
+
+  it('transcript 0件なら undefined', () => {
+    expect(audioSourceIdForPlayback([])).toBeUndefined()
   })
 })
 
@@ -226,5 +259,92 @@ describe('mergeTranscriptSegments', () => {
     ])
     expect(merged.segments.map((s) => s.text)).toEqual(['a', 'b1', 'b2', 'c', 'd'])
     expect(validateTranscript(merged)).toEqual([])
+  })
+})
+
+describe('audioSourceIdsForPlayback（ST-3: 同期再生ソース選出）', () => {
+  const src = (id: string, chunks: number, enabled = true) => ({
+    id,
+    enabled,
+    audio: { chunks: Array.from({ length: chunks }, (_, i) => ({ chunkNumber: i + 1 })) }
+  })
+
+  it('表示中 transcript のソースのうち音声のあるものをセッション順で返す', () => {
+    const sources = [src('microphone', 3), src('desktop', 2)]
+    const shown = [{ sourceId: 'desktop' }, { sourceId: 'microphone' }]
+    expect(audioSourceIdsForPlayback(shown, sources)).toEqual(['microphone', 'desktop'])
+  })
+
+  it('音声チャンクが無いソースは除外される（片肺録音の無音防止）', () => {
+    const sources = [src('microphone', 0), src('desktop', 2)]
+    const shown = [{ sourceId: 'microphone' }, { sourceId: 'desktop' }]
+    expect(audioSourceIdsForPlayback(shown, sources)).toEqual(['desktop'])
+  })
+
+  it('transcript の無いソースは再生対象にしない', () => {
+    const sources = [src('microphone', 3), src('desktop', 2)]
+    expect(audioSourceIdsForPlayback([{ sourceId: 'desktop' }], sources)).toEqual(['desktop'])
+  })
+
+  it('表示対象が空なら音声のある全ソースにフォールバック', () => {
+    const sources = [src('microphone', 3), src('desktop', 0), src('mixed', 1)]
+    expect(audioSourceIdsForPlayback([], sources)).toEqual(['microphone', 'mixed'])
+  })
+
+  it('無効なソースはフォールバックにも含めない', () => {
+    const sources = [src('microphone', 0), src('desktop', 2, false)]
+    expect(audioSourceIdsForPlayback([], sources)).toEqual([])
+  })
+})
+
+describe('selectRepresentativeTranscripts（ST-5: ソース別代表選出）', () => {
+  const tr = (
+    id: string,
+    sourceId: string,
+    mode: 'live' | 'post',
+    status: 'completed' | 'running' | 'failed' = 'completed'
+  ) => ({ ...createTranscript({ ...PARAMS, id, sourceId, mode }), status })
+
+  it('live と post が同じソースにあれば post(completed) を選ぶ', () => {
+    const list = [tr('live-1', 'microphone', 'live'), tr('post-1', 'microphone', 'post')]
+    const picked = selectRepresentativeTranscripts(list)
+    expect(picked.map((t) => t.id)).toEqual(['post-1'])
+  })
+
+  it('post が複数あれば末尾（最新）を選ぶ', () => {
+    const list = [
+      tr('post-old', 'microphone', 'post'),
+      tr('live-1', 'microphone', 'live'),
+      tr('post-new', 'microphone', 'post')
+    ]
+    expect(selectRepresentativeTranscripts(list).map((t) => t.id)).toEqual(['post-new'])
+  })
+
+  it('completed post が無ければ live の最新を選ぶ', () => {
+    const list = [
+      tr('post-failed', 'microphone', 'post', 'failed'),
+      tr('live-old', 'microphone', 'live'),
+      tr('live-new', 'microphone', 'live')
+    ]
+    expect(selectRepresentativeTranscripts(list).map((t) => t.id)).toEqual(['live-new'])
+  })
+
+  it('live も無ければそのソースの末尾を選ぶ', () => {
+    const list = [tr('post-old', 'microphone', 'post', 'running'), tr('post-new', 'microphone', 'post', 'running')]
+    expect(selectRepresentativeTranscripts(list).map((t) => t.id)).toEqual(['post-new'])
+  })
+
+  it('ソースごとに1本ずつ返す', () => {
+    const list = [
+      tr('live-mic', 'microphone', 'live'),
+      tr('post-mic', 'microphone', 'post'),
+      tr('live-pc', 'desktop', 'live')
+    ]
+    const picked = selectRepresentativeTranscripts(list)
+    expect(picked.map((t) => t.id).sort()).toEqual(['live-pc', 'post-mic'])
+  })
+
+  it('空配列は空を返す', () => {
+    expect(selectRepresentativeTranscripts([])).toEqual([])
   })
 })

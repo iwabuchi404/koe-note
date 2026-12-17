@@ -15,6 +15,7 @@ import { writeLog } from '../services/appLog'
 import {
   appendSessionChunk,
   createSessionOnDisk,
+  deleteSession,
   exportSessionAudio,
   listSessions,
   loadSession,
@@ -23,6 +24,8 @@ import {
   updateSession
 } from '../services/sessionStore'
 import { handle } from './handle'
+import { searchWorkspace } from '../services/sessionSearch'
+import type { ConversationSearchResult } from '@shared/conversationSearch'
 
 /** セッションルートを解決する（workspaceRoot 配下に固定） */
 function sessionsRoot(): string {
@@ -91,6 +94,16 @@ export function registerSessionsIpc(): void {
     }
   })
 
+  // 全文検索（タイトル・メモ・本文横断）
+  handle('sessions:search', async (event, query: string): Promise<ConversationSearchResult[]> => {
+    try {
+      if (typeof query !== 'string') return []
+      return searchWorkspace(workspaceRoot(), sessionsRoot(), query)
+    } catch (error) {
+      throw toAppError(error, '会話の検索に失敗しました')
+    }
+  })
+
   // セッション読み込み
   handle('sessions:load', async (event, sessionId: string): Promise<Session> => {
     try {
@@ -111,6 +124,16 @@ export function registerSessionsIpc(): void {
       }
     }
   )
+
+  // セッション削除（sessions/<id>/ ごと）
+  handle('sessions:delete', async (event, sessionId: string): Promise<void> => {
+    try {
+      deleteSession(sessionsRoot(), sessionId)
+      writeLog(`セッション削除: ${sessionId}`)
+    } catch (error) {
+      throw toAppError(error, 'セッションの削除に失敗しました')
+    }
+  })
 
   // セッション音声の書き出し（F3: チャンク → 単一ファイル再構成）
   // destPath はユーザーが保存ダイアログで選んだ絶対パス（workspace 外を許可）

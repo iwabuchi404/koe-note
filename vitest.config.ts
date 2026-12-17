@@ -4,9 +4,10 @@ import path from 'path'
 export default defineConfig({
   test: {
     globals: true,
-    environment: 'jsdom',
+    environment: 'node',
     setupFiles: ['./tests/setup.ts'],
-    exclude: ['**/e2e/**', '**/node_modules/**'],
+    // ttsAccuracy は実 ASR サーバー依存のため通常実行から除外（test:accuracy で実行）
+    exclude: ['**/e2e/**', '**/node_modules/**', '**/tests/integration/ttsAccuracy.test.ts'],
   },
   resolve: {
     alias: {

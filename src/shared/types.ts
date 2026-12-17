@@ -17,6 +17,7 @@
 import type {
   FileFilter,
   LiveTranscriptionChunkRequest,
+  LiveTranscriptionConnectOptions,
   ModelDownloadProgressEvent,
   SelectedFileResult,
   SessionAppendChunkRequest,
@@ -24,6 +25,7 @@ import type {
   SpeechServerStatusEvent,
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
+import type { ConversationSearchResult } from './conversationSearch'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 import type { TranscriptResult } from './transcript'
 import type {
@@ -363,8 +365,10 @@ export interface ElectronAPI {
   saveTextFile: (filePath: string, content: string) => Promise<boolean>
   getFileList: (folderPath: string) => Promise<AudioFile[]>
   deleteFile: (filePath: string) => Promise<boolean>
+  /** ファイル・フォルダを OS のファイルマネージャで表示する */
+  revealPath: (filePath: string) => Promise<boolean>
   /** 音声ファイルを data URL として読む。存在しない場合は NOT_FOUND */
-  loadAudioFile: (filePath: string) => Promise<string>
+  loadAudioFile: (filePath: string, sourceId?: string) => Promise<string>
   /**
    * ファイル全体を読み込む
    *
@@ -376,6 +380,7 @@ export interface ElectronAPI {
 
   // ---- 設定 ----
   loadSettings: () => Promise<AppSettings>
+  saveSettings: (settings: AppSettings) => Promise<void>
 
   // ---- 文字起こしサーバー ----
   speechGetServerStatus: () => Promise<{ isRunning: boolean; pid?: number }>
@@ -414,12 +419,20 @@ export interface ElectronAPI {
   sessionList: () => Promise<Session[]>
   sessionLoad: (sessionId: string) => Promise<Session>
   sessionLoadTranscript: (sessionId: string, transcriptId: string) => Promise<TranscriptResult>
+  sessionDelete: (sessionId: string) => Promise<void>
   /** セッション音声をチャンクから単一ファイルへ書き出す（戻り値はバイト数） */
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) => Promise<number>
+  /** MT-2: タイトル・メモ・本文の全文検索 */
+  searchConversations: (query: string) => Promise<ConversationSearchResult[]>
 
   // ---- ライブ文字起こし（Phase 2: WS は main が保持） ----
   /** WS 接続を main 側に張る。同時に1接続のみ */
-  transcriptionConnect: (serverUrl: string, language?: string, connectionId?: string) => Promise<boolean>
+  transcriptionConnect: (
+    serverUrl: string,
+    language?: string,
+    connectionId?: string,
+    options?: LiveTranscriptionConnectOptions
+  ) => Promise<boolean>
   /** チャンクを送信。未接続・サイズ超過は false（エラーは onTranscriptionError でも通知） */
   transcriptionSendChunk: (chunk: LiveTranscriptionChunkInput, connectionId?: string) => Promise<boolean>
   transcriptionDisconnect: (connectionId?: string) => Promise<void>

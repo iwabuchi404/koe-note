@@ -11,14 +11,26 @@
  * 同一 connectionId で再 connect した場合は既存接続を破棄して張り替える。
  */
 import type { WebContents } from 'electron'
-import type { IpcEvents } from '@shared/ipcContract'
+import type { IpcEvents, LiveTranscriptionChunkRequest } from '@shared/ipcContract'
+import type { ChunkTranscriptionProgress, ChunkTranscriptionResult } from '@shared/types'
+import { TRANSCRIPTION_ENGINES, DEFAULT_SPEECH_CPP_MODEL, DEFAULT_TRANSCRIPTION_ENGINE } from '@shared/speechCpp'
 import { LiveTranscriptionEngine } from '../services/liveTranscription'
+import { SpeechCppLiveEngine } from '../services/speechCppLive'
+import { getSpeechCppServer } from '../services/speechCppRuntime'
 import { writeLog } from '../services/appLog'
 import { handle } from './handle'
+import type { MainContext } from './context'
 
 const DEFAULT_CONNECTION_ID = 'default'
 
-const engines = new Map<string, LiveTranscriptionEngine>()
+/** ライブ文字起こしエンジンの共通面（faster-whisper WS / speech.cpp HTTP） */
+interface LiveEngine {
+  connect(): Promise<boolean>
+  sendChunk(chunk: LiveTranscriptionChunkRequest): boolean
+  disconnect(): void
+}
+
+const engines = new Map<string, LiveEngine>()
 
 /** window が生きている時だけ push する（終了後の送信を防ぐ） */
 const sendTo = <E extends keyof IpcEvents>(
@@ -29,30 +41,44 @@ const sendTo = <E extends keyof IpcEvents>(
   if (!sender.isDestroyed()) sender.send(channel, payload)
 }
 
-export function registerLiveTranscriptionIpc(): void {
-  handle('transcription:connect', async (event, serverUrl, language, connectionId) => {
+export function registerLiveTranscriptionIpc(ctx: MainContext): void {
+  handle('transcription:connect', async (event, serverUrl, language, connectionId, options) => {
     const connId = connectionId ?? DEFAULT_CONNECTION_ID
     // 同一 connectionId の既存接続が残っていれば破棄（録音停止漏れ等の後始末）
     engines.get(connId)?.disconnect()
 
     const sender = event.sender
-    const engine = new LiveTranscriptionEngine({
-      serverUrl,
-      language,
-      callbacks: {
-        onConnectionChange: (connected) =>
-          sendTo(sender, 'transcription:connection', { connected, connectionId: connId }),
-        onChunkResult: (result) =>
-          sendTo(sender, 'transcription:result', { ...result, connectionId: connId }),
-        onChunkProgress: (progress) =>
-          sendTo(sender, 'transcription:progress', { ...progress, connectionId: connId }),
-        onError: (message) =>
-          sendTo(sender, 'transcription:error', { message, connectionId: connId })
-      }
-    })
+    const callbacks = {
+      onConnectionChange: (connected: boolean) =>
+        sendTo(sender, 'transcription:connection', { connected, connectionId: connId }),
+      onChunkResult: (result: ChunkTranscriptionResult) =>
+        sendTo(sender, 'transcription:result', { ...result, connectionId: connId }),
+      onChunkProgress: (progress: ChunkTranscriptionProgress) =>
+        sendTo(sender, 'transcription:progress', { ...progress, connectionId: connId }),
+      onError: (message: string) =>
+        sendTo(sender, 'transcription:error', { message, connectionId: connId })
+    }
+
+    const engineId = options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
+    if (engineId === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
+      // faster-whisper 利用時のみ Python サーバーを遅延起動する
+      await ctx.whisperServer.ensureRunning().catch((error) => {
+        writeLog(`Pythonサーバー遅延起動エラー: ${error}`)
+      })
+    }
+    const engine: LiveEngine =
+      engineId === TRANSCRIPTION_ENGINES.SPEECH_CPP
+        ? new SpeechCppLiveEngine({
+            model: options?.model ?? DEFAULT_SPEECH_CPP_MODEL,
+            language,
+            callbacks,
+            server: getSpeechCppServer()
+          })
+        : new LiveTranscriptionEngine({ serverUrl, language, callbacks })
+
     engines.set(connId, engine)
 
-    writeLog(`ライブ文字起こし 接続要求: ${serverUrl} (conn=${connId})`)
+    writeLog(`ライブ文字起こし 接続要求: ${serverUrl} (conn=${connId}, engine=${engineId})`)
     return engine.connect()
   })
 

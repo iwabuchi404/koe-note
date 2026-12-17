@@ -135,6 +135,13 @@ export class LoggerInitializer {
   }
 
   /**
+   * ブラウザ環境（process シム）でも安全にメモリ使用量を取得する
+   */
+  private static safeMemoryUsage(): NodeJS.MemoryUsage | null {
+    return typeof process.memoryUsage === 'function' ? process.memoryUsage() : null
+  }
+
+  /**
    * システム情報のログ出力
    */
   private static logSystemInfo(): void {
@@ -149,7 +156,7 @@ export class LoggerInitializer {
       chromeVersion: process.versions.chrome,
       processId: process.pid,
       workingDirectory: process.cwd(),
-      memoryUsage: process.memoryUsage()
+      memoryUsage: LoggerInitializer.safeMemoryUsage()
     })
 
     // Logger統計情報
@@ -169,7 +176,8 @@ export class LoggerInitializer {
     
     // メモリ使用量監視
     setInterval(() => {
-      const memUsage = process.memoryUsage()
+      const memUsage = LoggerInitializer.safeMemoryUsage()
+      if (!memUsage) return
       perfLogger.perf('メモリ使用量', {
         rss: `${Math.round(memUsage.rss / 1024 / 1024)}MB`,
         heapUsed: `${Math.round(memUsage.heapUsed / 1024 / 1024)}MB`,

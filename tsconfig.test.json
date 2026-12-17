@@ -9,6 +9,6 @@
     "tests/**/*",
     "scripts/**/*",
     "vitest.config.ts",
-    "playwright.config.ts"
+    "vitest.accuracy.config.ts"
   ]
 }

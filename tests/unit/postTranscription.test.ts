@@ -1,10 +1,11 @@
 /**
- * postTranscription executor のセッション対象テスト
+ * postTranscription executor のセッション対象テスト（MT-1 通し音声清書）
  *
- * セッションのチャンクを順に文字起こしし、チャンクの
- * audioOffsetSeconds にセグメント相対値を足した実値タイムスタンプを
- * 持つ TranscriptResult を transcripts/post-NNN.json に保存する。
+ * チャンクを連続 PCM に復元し、固定長ブロックごとに文字起こしする。
+ * ブロック先頭オフセットを足した実値タイムスタンプを持つ
+ * TranscriptResult を transcripts/post-NNN.json に保存する。
  * 途中失敗は部分結果を failed で残し、ジョブは失敗にする。
+ * （連続音声ローダは注入で差し替え、executor の責務だけを検証する）
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
@@ -53,6 +54,13 @@ const whisperResult = (text: string): TranscriptionResult => ({
   segment_count: 2
 })
 
+/** 指定秒数の合成連続音声（16kHz）を返す loadContinuous 注入 */
+const fakeLoadContinuous = (seconds: number) =>
+  (async () => ({
+    samples: new Float32Array(Math.round(seconds * 16000)),
+    sampleRate: 16000
+  }))
+
 describe('createPostTranscriptionExecutor', () => {
   let rootDir: string
 
@@ -92,42 +100,59 @@ describe('createPostTranscriptionExecutor', () => {
     fs.rmSync(rootDir, { recursive: true, force: true })
   })
 
-  it('session 対象: チャンク順に文字起こしし offset を実値で足す', async () => {
+  it('session 対象: 連続音声をブロック分割して文字起こしし offset を実値で足す', async () => {
     const calls: string[] = []
     const executor = createPostTranscriptionExecutor({
       sessionsRoot: () => rootDir,
       transcribeFile: async (filePath) => {
         calls.push(filePath)
         return whisperResult(`c${calls.length}`)
-      }
+      },
+      loadContinuous: fakeLoadContinuous(40) // 40秒 → 30秒+10秒の2ブロック
     })
 
     const output = await executor(makeJob())
 
     // post-001 に保存される
     expect(output.transcriptId).toBe('post-001')
-    // 2 チャンク分のファイルが対象（パスにチャンク名が含まれる）
+    // ブロックごとの一時 WAV が対象（チャンクファイルではない）
     expect(calls).toHaveLength(2)
-    expect(calls[0]).toContain('chunk_000')
-    expect(calls[1]).toContain('chunk_001')
+    expect(calls[0]).toContain('block_000.wav')
+    expect(calls[1]).toContain('block_001.wav')
 
     const transcript = loadSessionTranscript(rootDir, SESSION_ID, 'post-001')
     expect(transcript.status).toBe('completed')
     expect(transcript.mode).toBe('post')
     expect(transcript.segments).toHaveLength(4)
-    // チャンク2 のセグメントは audioOffsetSeconds=10 が足される
-    expect(transcript.segments[2]).toMatchObject({ start: 10, end: 11 })
-    expect(transcript.segments[3]).toMatchObject({ start: 11, end: 12 })
+    // 2ブロック目のセグメントはブロック先頭 30秒が足される
+    expect(transcript.segments[2]).toMatchObject({ start: 30, end: 31 })
+    expect(transcript.segments[3]).toMatchObject({ start: 31, end: 32 })
 
     // session.json の参照にも載る
     const session = loadSession(rootDir, SESSION_ID)
     expect(session.transcripts.map((t) => t.id)).toContain('post-001')
   })
 
+  it('session 対象: 30秒未満なら1ブロックだけ文字起こしする', async () => {
+    const calls: string[] = []
+    const executor = createPostTranscriptionExecutor({
+      sessionsRoot: () => rootDir,
+      transcribeFile: async (filePath) => {
+        calls.push(filePath)
+        return whisperResult('x')
+      },
+      loadContinuous: fakeLoadContinuous(20)
+    })
+
+    await executor(makeJob())
+    expect(calls).toHaveLength(1)
+  })
+
   it('2回目の実行は post-002 を採番する', async () => {
     const executor = createPostTranscriptionExecutor({
       sessionsRoot: () => rootDir,
-      transcribeFile: async () => whisperResult('x')
+      transcribeFile: async () => whisperResult('x'),
+      loadContinuous: fakeLoadContinuous(20)
     })
 
     const first = await executor(makeJob())
@@ -137,7 +162,7 @@ describe('createPostTranscriptionExecutor', () => {
     expect(second.transcriptId).toBe('post-002')
   })
 
-  it('途中チャンク失敗: 部分結果を failed で保存しジョブは失敗', async () => {
+  it('途中ブロック失敗: 部分結果を failed で保存しジョブは失敗', async () => {
     let call = 0
     const executor = createPostTranscriptionExecutor({
       sessionsRoot: () => rootDir,
@@ -145,14 +170,15 @@ describe('createPostTranscriptionExecutor', () => {
         call++
         if (call === 2) throw new Error('decode error')
         return whisperResult('ok')
-      }
+      },
+      loadContinuous: fakeLoadContinuous(40) // 2ブロック目で失敗させる
     })
 
     await expect(executor(makeJob())).rejects.toThrow('decode error')
 
     const transcript = loadSessionTranscript(rootDir, SESSION_ID, 'post-001')
     expect(transcript.status).toBe('failed')
-    // 1チャンク目の2セグメントだけ残る
+    // 1ブロック目の2セグメントだけ残る
     expect(transcript.segments).toHaveLength(2)
   })
 
@@ -202,7 +228,8 @@ describe('createPostTranscriptionExecutor', () => {
       transcribeFileFor: (engine, model) => {
         calls.push({ engine, model })
         return async () => whisperResult('via-speechcpp')
-      }
+      },
+      loadContinuous: fakeLoadContinuous(20)
     })
 
     const output = await executor(

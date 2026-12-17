@@ -165,6 +165,7 @@ export class WhisperServerService {
   private isShuttingDown = false
   private isStopping = false
   private isQuitting = false
+  private ensureStartPromise: Promise<boolean> | null = null
   private reconnectAttempts = 0
   private readonly maxReconnectAttempts = 3
 
@@ -207,6 +208,34 @@ export class WhisperServerService {
 
   getStatus(): { isRunning: boolean; pid?: number } {
     return { isRunning: this.isRunning, pid: this.process?.pid }
+  }
+
+  /**
+   * 遅延起動: 必要になった時だけサーバーを起動する
+   *
+   * - 既に起動済み、または外部サーバーが応答していれば起動しない
+   * - 起動処理が進行中なら同じ Promise に合流して二重起動を防ぐ
+   */
+  async ensureRunning(): Promise<boolean> {
+    if (this.isRunning) return true
+    if (this.ensureStartPromise) return this.ensureStartPromise
+
+    if (await this.isServerReachable()) {
+      this.log('外部のKotoba-Whisperサーバーを検出しました')
+      this.isRunning = false
+      this.isExternalServer = true
+      this.onStatus('external', this.process?.pid)
+      return true
+    }
+
+    if (this.ensureStartPromise) return this.ensureStartPromise
+    const startPromise = this.start().finally(() => {
+      if (this.ensureStartPromise === startPromise) {
+        this.ensureStartPromise = null
+      }
+    })
+    this.ensureStartPromise = startPromise
+    return startPromise
   }
 
   /**

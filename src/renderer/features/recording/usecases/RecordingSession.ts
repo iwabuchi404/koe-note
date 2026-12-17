@@ -233,9 +233,17 @@ export class RecordingSession {
       return
     }
 
+    // 同一チャンクの結果が二度届いても1セグメントに抑える
+    // （切断済みの旧エンジンが同じ result イベントを転送する事故対策）
+    const seen = state.transcript.segments.some((s) => s.chunkNumber === chunkNumber)
     const timing = state.chunkTimings.get(chunkNumber)
     if (!timing) {
-      state.pendingTranscriptions.push({ chunkNumber, text })
+      if (!seen && !state.pendingTranscriptions.some((p) => p.chunkNumber === chunkNumber)) {
+        state.pendingTranscriptions.push({ chunkNumber, text })
+      }
+      return
+    }
+    if (seen) {
       return
     }
 

@@ -7,6 +7,24 @@ if (typeof window !== 'undefined') {
 // モック: Electron APIs（ElectronAPI 型に追従するため mocks/electronAPI.ts に定義）
 installElectronAPI()
 
+// モック: HTMLMediaElement（jsdom は未実装のためエラーになる）
+// 個別テストが上書きできるよう configurable / writable にしておく
+Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+  value: vi.fn().mockResolvedValue(undefined),
+  configurable: true,
+  writable: true
+})
+Object.defineProperty(HTMLMediaElement.prototype, 'pause', {
+  value: vi.fn(),
+  configurable: true,
+  writable: true
+})
+Object.defineProperty(HTMLMediaElement.prototype, 'load', {
+  value: vi.fn(),
+  configurable: true,
+  writable: true
+})
+
 // モック: MediaRecorder
 Object.defineProperty(window, 'MediaRecorder', {
   value: class MockMediaRecorder {

@@ -12,7 +12,7 @@
  *   ├── transcripts/<transcript-id>.json   … shared/transcript.ts
  *   └── work/                 … 一時・復旧領域
  *
- * recordingManifest.ts と同じ方針で書く:
+ * 設計方針:
  *   - 純粋関数のみ（fs・Electron に触れない）
  *   - 更新はイミュータブルに新オブジェクトを返す
  *   - 派生値（合計バイト数等）は保持せず計算する
@@ -28,7 +28,7 @@ export const SESSIONS_DIR = 'sessions'
 
 export type SessionState = 'recording' | 'finalizing' | 'completed' | 'interrupted'
 
-export type SessionSourceKind = 'microphone' | 'desktop' | 'mixed'
+export type SessionSourceKind = 'microphone' | 'desktop' | 'mixed' | 'imported'
 
 export type TranscriptStatus = 'running' | 'completed' | 'failed'
 
@@ -96,6 +96,38 @@ export interface SessionRecording {
   durationSeconds: number
 }
 
+/** 記録用の印の種類（重要=黄 / 決定=青） */
+export type SessionMarkKind = 'important' | 'decision'
+
+/**
+ * 記録用の印（meta.marks に保存）
+ *
+ * 印は「発言」に付ける。start/end はその発言のセッション相対秒を
+ * そのまま保存し、表示時は発言との時間帯の重なりで対応付ける。
+ */
+export interface SessionMark {
+  id: string
+  kind: SessionMarkKind
+  /** セッション開始からの位置（秒） */
+  start: number
+  /** セッション開始からの終了位置（秒） */
+  end: number
+}
+
+/**
+ * session.json の meta。UI が使う既知キーに型を付けつつ、
+ * 将来の拡張のため任意キーも許可する。
+ */
+export interface SessionMeta {
+  /** 会話タイトル（未設定なら日時から生成して表示する） */
+  title?: string
+  /** 自分用メモ */
+  memo?: string
+  /** 記録用の印 */
+  marks?: SessionMark[]
+  [key: string]: unknown
+}
+
 export interface Session {
   version: number
   /** ディレクトリ名でもある（例: 20261115_134200_x4f2） */
@@ -105,7 +137,7 @@ export interface Session {
   recording: SessionRecording
   sources: SessionSource[]
   transcripts: SessionTranscriptRef[]
-  meta?: Record<string, unknown>
+  meta?: SessionMeta
 }
 
 /* ---------- ID・ファイル名 ---------- */
@@ -173,7 +205,7 @@ export interface CreateSessionParams {
     format: AudioFormat
     encoding: AudioEncoding
   }>
-  meta?: Record<string, unknown>
+  meta?: SessionMeta
 }
 
 /**
@@ -275,6 +307,24 @@ export function withRecordingEnded(
       durationSeconds: durationSeconds ?? session.recording.durationSeconds
     }
   }
+}
+
+/**
+ * meta を部分更新した次の session を返す
+ *
+ * title/memo/marks の既知キーのみ更新対象。undefined のキーは
+ * 上書きしない（marks を空配列で消したい場合は [] を渡す）。
+ * meta の他の任意キーは既存値を保持する。
+ */
+export function mergeSessionMeta(
+  session: Session,
+  patch: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>
+): Session {
+  const defined: SessionMeta = {}
+  if (patch.title !== undefined) defined.title = patch.title
+  if (patch.memo !== undefined) defined.memo = patch.memo
+  if (patch.marks !== undefined) defined.marks = patch.marks
+  return { ...session, meta: { ...session.meta, ...defined } }
 }
 
 /** transcript 参照を追加する（ファイル生成のインデックス） */

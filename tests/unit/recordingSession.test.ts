@@ -160,6 +160,32 @@ describe('RecordingSession', () => {
     expect(saved.segments[0].chunkNumber).toBe(1)
   })
 
+  it('同一チャンクの重複結果はセグメントを二重にしない', async () => {
+    const { store, session } = makeSession()
+    await session.start(SINGLE_CONFIG)
+    await session.appendChunk('microphone', 1, new Uint8Array(16000).buffer, '2026-11-15T13:42:01.000Z')
+
+    // 切断済みの旧エンジン経由などで同じ結果が二度届くケース
+    await session.appendTranscription('microphone', 1, 'こんにちは')
+    await session.appendTranscription('microphone', 1, 'こんにちは')
+
+    const saved = store.transcripts[store.transcripts.length - 1].transcript
+    expect(saved.segments).toHaveLength(1)
+    expect(saved.segments[0].text).toBe('こんにちは')
+  })
+
+  it('ペンディング中の重複結果も1件だけ保持する', async () => {
+    const { store, session } = makeSession()
+    await session.start(SINGLE_CONFIG)
+
+    await session.appendTranscription('microphone', 1, '早すぎた結果')
+    await session.appendTranscription('microphone', 1, '早すぎた結果')
+    await session.appendChunk('microphone', 1, new Uint8Array(16000).buffer, '2026-11-15T13:42:01.000Z')
+
+    const saved = store.transcripts[store.transcripts.length - 1].transcript
+    expect(saved.segments).toHaveLength(1)
+  })
+
   it('transcription 無効なら transcript を作らない', async () => {
     const { store, session } = makeSession()
     const config: RecordingSessionConfig = {
