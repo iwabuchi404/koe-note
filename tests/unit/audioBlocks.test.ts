@@ -5,7 +5,7 @@
  * splitIntoBlocks: 連続 PCM を固定長ブロックに分割する
  */
 import { describe, it, expect } from 'vitest'
-import { assembleContinuousPcm, splitIntoBlocks, POST_BLOCK_SECONDS } from '@shared/audioBlocks'
+import { assembleContinuousPcm, splitIntoBlocks, POST_BLOCK_SECONDS, BLOCK_SNAP_WINDOW_SECONDS } from '@shared/audioBlocks'
 
 const ones = (len: number): Float32Array => new Float32Array(len).fill(1)
 
@@ -99,5 +99,81 @@ describe('splitIntoBlocks', () => {
     const blocks = splitIntoBlocks(ones(16000 * 5), 16000, 30)
     expect(blocks).toHaveLength(1)
     expect(blocks[0].samples.length).toBe(16000 * 5)
+  })
+})
+
+describe('splitIntoBlocks（SD-4: チャンク境界吸着）', () => {
+  const RATE = 16000
+  const sec = (t: number) => Math.round(t * RATE)
+
+  it('目標30秒の±5秒窓内にあるチャンク境界へ吸着する（28.4秒）', () => {
+    // 75秒の音声、チャンク境界が 28.4 秒にある
+    const blocks = splitIntoBlocks(ones(RATE * 75), RATE, 30, [28.4])
+    // 1 ブロック目は 30 秒ではなく 28.4 秒で切れる
+    expect(blocks[0].samples.length).toBe(sec(28.4))
+    expect(blocks[0].startSeconds).toBe(0)
+    // 全サンプルが漏れなく重複なくカバーされる
+    const total = blocks.reduce((sum, b) => sum + b.samples.length, 0)
+    expect(total).toBe(RATE * 75)
+  })
+
+  it('目標より後ろの境界（31.2秒）にも吸着する', () => {
+    const blocks = splitIntoBlocks(ones(RATE * 75), RATE, 30, [31.2])
+    expect(blocks[0].samples.length).toBe(sec(31.2))
+  })
+
+  it('窓内に複数候補があれば目標に最も近い境界を選ぶ', () => {
+    // 目標 30 秒に対し 28.0（差 2.0）と 31.5（差 1.5）→ 31.5 を選ぶ
+    const blocks = splitIntoBlocks(ones(RATE * 75), RATE, 30, [28.0, 31.5])
+    expect(blocks[0].samples.length).toBe(sec(31.5))
+  })
+
+  it('窓の外（±5秒超）の候補は無視して固定 30 秒へフォールバックする', () => {
+    // 24.9 秒は 30-5=25 より前なので窓外
+    const blocks = splitIntoBlocks(ones(RATE * 75), RATE, 30, [24.9])
+    expect(blocks[0].samples.length).toBe(sec(30))
+  })
+
+  it('吸着後の次ブロックは吸着位置から blockSeconds 先を目標にする（累積ズレなし）', () => {
+    // 1 ブロック目が 28.4 に吸着 → 次の目標は 28.4+30=58.4
+    // 58.4 ±5 の窓内にある 57.0 の境界に吸着するはず
+    const blocks = splitIntoBlocks(ones(RATE * 100), RATE, 30, [28.4, 57.0])
+    expect(blocks[0].samples.length).toBe(sec(28.4))
+    expect(blocks[1].startSeconds).toBeCloseTo(28.4, 5)
+    expect(blocks[1].samples.length).toBe(sec(57.0) - sec(28.4))
+    // 全サンプルが漏れなく重複なくカバーされる
+    const total = blocks.reduce((sum, b) => sum + b.samples.length, 0)
+    expect(total).toBe(RATE * 100)
+    // startSeconds が単調増加
+    for (let i = 1; i < blocks.length; i++) {
+      expect(blocks[i].startSeconds).toBeGreaterThan(blocks[i - 1].startSeconds)
+    }
+  })
+
+  it('未ソート・重複・範囲外の候補を含んでも安全に動作する', () => {
+    // 範囲外（負・末尾超）、重複、未ソート、現位置以前の候補を混ぜる
+    const boundaries = [57.0, -3, 28.4, 28.4, 200, 5]
+    const blocks = splitIntoBlocks(ones(RATE * 100), RATE, 30, boundaries)
+    expect(blocks[0].samples.length).toBe(sec(28.4))
+    const total = blocks.reduce((sum, b) => sum + b.samples.length, 0)
+    expect(total).toBe(RATE * 100)
+  })
+
+  it('preferredBoundariesSeconds 省略時は従来と完全に同一の固定分割', () => {
+    const samples = ones(RATE * 75)
+    const legacy = splitIntoBlocks(samples, RATE, POST_BLOCK_SECONDS)
+    const explicit = splitIntoBlocks(samples, RATE, POST_BLOCK_SECONDS, undefined)
+    expect(explicit.map((b) => [b.startSeconds, b.samples.length])).toEqual(
+      legacy.map((b) => [b.startSeconds, b.samples.length])
+    )
+    // 空配列を渡しても固定分割（フォールバックと同じ）
+    const empty = splitIntoBlocks(samples, RATE, POST_BLOCK_SECONDS, [])
+    expect(empty.map((b) => [b.startSeconds, b.samples.length])).toEqual(
+      legacy.map((b) => [b.startSeconds, b.samples.length])
+    )
+  })
+
+  it('BLOCK_SNAP_WINDOW_SECONDS は 5 秒', () => {
+    expect(BLOCK_SNAP_WINDOW_SECONDS).toBe(5)
   })
 })

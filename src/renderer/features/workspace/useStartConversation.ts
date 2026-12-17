@@ -27,7 +27,7 @@ export const buildStartConfig = (
       deviceId: deviceId === 'default' ? undefined : deviceId,
       chunkSize: 64,
       chunkDuration: 3.0,
-      chunkSizeMode: 'duration',
+      chunkSizeMode: 'silence',
       format: 'mp3'
     },
     transcriptionSettings: {

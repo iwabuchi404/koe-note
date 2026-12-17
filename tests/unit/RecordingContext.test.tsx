@@ -36,6 +36,7 @@ const serviceState = vi.hoisted(() => ({
     onTranscriptionProgress: (progress: unknown) => void
     setTranscriptionConfig: ReturnType<typeof vi.fn>
     setChunkSizeThreshold: ReturnType<typeof vi.fn>
+    setChunkingConfig: ReturnType<typeof vi.fn>
     setOutputFormat: ReturnType<typeof vi.fn>
     startWithConfig: ReturnType<typeof vi.fn>
     stop: ReturnType<typeof vi.fn>
@@ -51,6 +52,7 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
     onTranscriptionProgress: (progress: unknown) => void
     setTranscriptionConfig = vi.fn()
     setChunkSizeThreshold = vi.fn()
+    setChunkingConfig = vi.fn()
     setOutputFormat = vi.fn()
     startWithConfig = vi.fn().mockImplementation((config: { type: string }) =>
       serviceState.failStart || serviceState.failTypes.includes(config.type)
@@ -187,6 +189,51 @@ describe('RecordingContext', () => {
     // duration モード(3.0s)は実フォーマット(mp3=16,000B/s)で閾値を計算する
     expect(lastService().setChunkSizeThreshold).toHaveBeenCalledWith(48_000)
     expect(lastService().startWithConfig).toHaveBeenCalledWith({ type: 'microphone' })
+  })
+
+  it('SD-3: silence モードでは setChunkingConfig({mode:silence}) が呼ばれバイト閾値は設定しない', async () => {
+    await renderProvider()
+
+    const silenceConfig = makeConfig()
+    silenceConfig.recordingSettings.chunkSizeMode = 'silence'
+    await act(async () => {
+      await probe.ctx!.startRecording(silenceConfig)
+    })
+
+    expect(lastService().setChunkingConfig).toHaveBeenCalledWith({ mode: 'silence' })
+    expect(lastService().setChunkSizeThreshold).not.toHaveBeenCalled()
+  })
+
+  it('SD-3: 可変長チャンクの offsetSeconds/durationSeconds がソース別に累積記録される', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+
+    // 可変長チャンクを durationSeconds 付きで 3 件 emit する
+    const durations = [3.9, 10.0, 4.4]
+    for (const [i, dur] of durations.entries()) {
+      await act(async () => {
+        await lastService().onChunkReady({
+          chunk: new Blob([new Uint8Array(100)]),
+          chunkNumber: i + 1,
+          timestamp: Date.now(),
+          size: 100,
+          durationSeconds: dur
+        })
+      })
+    }
+
+    const chunks = probe.ctx!.recordingData.chunks
+    expect(chunks).toHaveLength(3)
+    // offsetSeconds は累積（0 → 3.9 → 13.9）
+    expect(chunks[0].offsetSeconds).toBeCloseTo(0, 5)
+    expect(chunks[1].offsetSeconds).toBeCloseTo(3.9, 5)
+    expect(chunks[2].offsetSeconds).toBeCloseTo(13.9, 5)
+    // durationSeconds はチャンクごとの実測値
+    expect(chunks[0].durationSeconds).toBeCloseTo(3.9, 5)
+    expect(chunks[1].durationSeconds).toBeCloseTo(10.0, 5)
+    expect(chunks[2].durationSeconds).toBeCloseTo(4.4, 5)
   })
 
   it('二重開始はしない', async () => {

@@ -63,7 +63,7 @@ export interface AdvancedRecordingConfig {
     deviceId?: string
     chunkSize: number
     chunkDuration: number
-    chunkSizeMode: 'bytes' | 'duration'
+    chunkSizeMode: 'bytes' | 'duration' | 'silence'
     format: 'mp3' | 'wav'
     /** WAV 出力時のサンプルレート（未指定は 44100） */
     wavSampleRate?: number
@@ -153,6 +153,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // サービス参照（グローバル）。separate 録音ではソースごとに1本ずつ持つ
   const audioWorkletServicesRef = useRef<Map<string, AudioWorkletRecordingService>>(new Map())
   const statsBySourceRef = useRef<Map<string, RecordingStats>>(new Map())
+  // SD-3: ソース別のチャンク累積オフセット（秒。可変長チャンクの実測位置）
+  const chunkOffsetsBySourceRef = useRef<Map<string, number>>(new Map())
   const recordingStartTimeRef = useRef<number>(0)
   const baseFileNameRef = useRef<string>('')
   // 開始処理中フラグ。isRecording は全 await 完了後にしか立たないため、
@@ -185,13 +187,22 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const handleChunkReady = useCallback((sourceId: string) => async (event: ChunkReadyEvent) => {
     logger.info(`グローバル録音 [${sourceId}] チャンク#${event.chunkNumber}生成`, { size: event.size })
 
+    // SD-3: ソース別累積オフセットを実測タイムスタンプとして記録する。
+    // 可変長チャンクでは event.durationSeconds がチャンクごとに異なるため、
+    // 固定 chunkDuration による近似（ライブ行時刻のズレ）を避ける
+    const offsetSeconds = chunkOffsetsBySourceRef.current.get(sourceId) ?? 0
+    const durationSeconds = event.durationSeconds
+    chunkOffsetsBySourceRef.current.set(sourceId, offsetSeconds + (durationSeconds ?? 0))
+
     const newChunk = {
       id: event.chunkNumber,
       sourceId,
       size: event.size,
       timestamp: new Date(event.timestamp),
       blob: event.chunk,
-      transcriptionStatus: 'pending' as const
+      transcriptionStatus: 'pending' as const,
+      offsetSeconds,
+      durationSeconds
     }
 
     setRecordingData(prev => ({
@@ -387,6 +398,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // （「両方」指定時の片肺録音を禁止する）
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
+      chunkOffsetsBySourceRef.current = new Map()
       const startedServices: AudioWorkletRecordingService[] = []
       for (const pipeline of pipelines) {
         const service = new AudioWorkletRecordingService(
@@ -407,16 +419,21 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             model: config.transcriptionSettings.model
           })
         }
-        // duration モードは実フォーマットで閾値を再計算する
-        // （UI の chunkSize は MP3 前提の表示値なので WAV ではずれる）
-        const thresholdBytes = config.recordingSettings.chunkSizeMode === 'duration'
-          ? chunkBytesForDuration(
-              config.recordingSettings.chunkDuration,
-              config.recordingSettings.format,
-              recordingEncoding
-            )
-          : config.recordingSettings.chunkSize * 1024
-        service.setChunkSizeThreshold(thresholdBytes)
+        if (config.recordingSettings.chunkSizeMode === 'silence') {
+          // SD-3: 無音切り可変長チャンク分割
+          service.setChunkingConfig({ mode: 'silence' })
+        } else {
+          // duration モードは実フォーマットで閾値を再計算する
+          // （UI の chunkSize は MP3 前提の表示値なので WAV ではずれる）
+          const thresholdBytes = config.recordingSettings.chunkSizeMode === 'duration'
+            ? chunkBytesForDuration(
+                config.recordingSettings.chunkDuration,
+                config.recordingSettings.format,
+                recordingEncoding
+              )
+            : config.recordingSettings.chunkSize * 1024
+          service.setChunkSizeThreshold(thresholdBytes)
+        }
         service.setOutputFormat(
           config.recordingSettings.format,
           config.recordingSettings.wavSampleRate ?? DEFAULT_WAV_SAMPLE_RATE
@@ -582,6 +599,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // サービスクリーンアップ
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
+      chunkOffsetsBySourceRef.current = new Map()
       recordingStartTimeRef.current = 0
 
       // 左ペインとの連携: 録音中状態をクリア
