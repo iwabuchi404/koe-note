@@ -18,6 +18,11 @@ import type {
 import { AudioMixingService, MixingConfig } from './AudioMixingService';
 import { resampleFloat32 } from '@shared/audioFormat';
 import { captureDesktopAudioStream, toUserFacingDesktopAudioError } from './desktopAudioSource';
+import {
+  SilenceChunkDetector,
+  type ChunkBoundaryDetector,
+  type SilenceDetectConfig
+} from '@shared/silenceDetect';
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
 
@@ -26,6 +31,15 @@ export interface AudioSourceConfig {
   deviceId?: string;
   desktopSourceId?: string;
 }
+
+/**
+ * チャンク分割モード設定（SD-2）
+ * - bytes: 従来のバイト閾値分割（後方互換）
+ * - silence: 無音検出による可変長分割。detector 差し替え可能
+ */
+export type ChunkingConfig =
+  | { mode: 'bytes'; thresholdBytes: number }
+  | { mode: 'silence'; detector?: ChunkBoundaryDetector; config?: Partial<SilenceDetectConfig> };
 
 export interface ChunkReadyEvent {
   chunk: Blob;
@@ -75,6 +89,9 @@ export class AudioWorkletRecordingService {
   // Blob は遅延評価なので参照保持のメモリコストは実質ゼロ）
   private emittedChunks: Blob[] = [];
   private chunkSizeThreshold: number = 64 * 1024; // 64KB（文字起こし送信を考慮してサイズを縮小）
+  // SD-2: チャンク分割モード。'silence' 時は chunkDetector で切断位置を決める
+  private chunkingMode: 'bytes' | 'silence' = 'bytes';
+  private chunkDetector: ChunkBoundaryDetector | null = null;
   
   // 録音状態
   private isRecording: boolean = false;
@@ -347,6 +364,8 @@ export class AudioWorkletRecordingService {
       this.mp3Buffer = [];
       this.emittedChunks = [];
       this.pendingChunkFrames = 0;
+      // SD-2: 無音検出の蓄積・ノイズフロアを初期化して録音ごとに独立させる
+      this.chunkDetector?.reset();
       
       // 統計更新開始
       this.startStatsUpdates();
@@ -596,8 +615,22 @@ export class AudioWorkletRecordingService {
 
       this.processedSamples += frameCount;
 
-      // チャンクサイズチェック
-      this.checkAndFlushChunk();
+      // チャンクサイズチェック（SD-2: モードで分岐）
+      if (this.chunkingMode === 'silence' && this.chunkDetector) {
+        // リサンプル前の生 PCM を入力レートで検出器へ渡す
+        const inputSampleRate = this.audioContext?.sampleRate ?? 44100;
+        const decision = this.chunkDetector.processFrame(pcmData, inputSampleRate);
+        if (decision.shouldFlush && this.mp3Buffer.length > 0) {
+          logger.debug('🎵 無音切りチャンク分割:', {
+            reason: decision.reason,
+            duration: decision.chunkDurationSeconds.toFixed(2),
+            noiseFloor: decision.noiseFloor.toFixed(4)
+          });
+          this.flushChunk();
+        }
+      } else {
+        this.checkAndFlushChunk();
+      }
       
     } catch (error) {
       logger.error('🎵 PCMデータ処理エラー:', error);
@@ -973,8 +1006,29 @@ export class AudioWorkletRecordingService {
    * チャンクサイズ閾値設定
    */
   setChunkSizeThreshold(sizeInBytes: number): void {
+    // 後方互換: 明示呼び出しはバイト閾値モードへ切り替える（SD-2）
+    this.chunkingMode = 'bytes';
+    this.chunkDetector = null;
     this.chunkSizeThreshold = Math.max(64 * 1024, sizeInBytes); // 最小64KB
     logger.debug('🎵 チャンクサイズ閾値更新:', this.chunkSizeThreshold);
+  }
+
+  /**
+   * チャンク分割モードを設定する（SD-2）
+   * 'silence' の場合は無音検出で可変長チャンクに切り替わる。
+   * detector 省略時は既定パラメータの SilenceChunkDetector を使う。
+   */
+  setChunkingConfig(config: ChunkingConfig): void {
+    if (config.mode === 'silence') {
+      this.chunkingMode = 'silence';
+      this.chunkDetector = config.detector ?? new SilenceChunkDetector(config.config);
+      logger.debug('🎵 チャンク分割モード: silence（無音切り可変長）');
+    } else {
+      this.chunkingMode = 'bytes';
+      this.chunkDetector = null;
+      this.chunkSizeThreshold = Math.max(64 * 1024, config.thresholdBytes);
+      logger.debug('🎵 チャンク分割モード: bytes', this.chunkSizeThreshold);
+    }
   }
 
   /**
