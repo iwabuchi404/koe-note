@@ -2,9 +2,9 @@
 /**
  * ConversationPane - 会話中→会話後の遷移（S5 完了条件）
  *
- * - 録音開始で会話中ビュー（経過時間・終了・案を出す・音量メーター）
+ * - 録音開始で会話中ビュー（経過時間・停止・案を出す・音量メーター）
  * - 文字起こし結果がライブ本文に並ぶ
- * - 終了すると同じセッションが会話後ビューで開く
+ * - 停止すると同じセッションが会話後ビューで開く
  */
 import { describe, it, expect, vi } from 'vitest'
 import { act, screen, waitFor, fireEvent } from '@testing-library/react'
@@ -21,7 +21,7 @@ import {
 } from '../helpers/conversationPaneHarness'
 
 describe('ConversationPane（S5: 会話中→会話後）', () => {
-  it('録音開始→ライブ表示→終了で同じ会話が会話後で開く', async () => {
+  it('録音開始→ライブ表示→停止で同じ会話が会話後で開く', async () => {
     await renderPane()
 
     // 空状態
@@ -42,7 +42,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(screen.getByText('ライブの発言です')).toBeTruthy()
     })
 
-    // 終了 → 会話後ビューで同じセッションが開く
+    // 停止 → 会話後ビューで同じセッションが開く
     await act(async () => {
       screen.getByTestId('stop-recording').click()
     })

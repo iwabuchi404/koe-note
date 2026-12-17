@@ -4,6 +4,7 @@ import type { SessionMarkKind } from '@shared/session'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useActiveConversation } from './ActiveConversationContext'
+import { IconStop } from '@renderer/shared/icons'
 import ConversationBody from './ConversationBody'
 import { TitleField, MemoField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
@@ -16,10 +17,10 @@ const formatElapsed = (seconds: number): string => {
 }
 
 /**
- * 中央ペイン（会話中）: 音量・経過時間・終了、ライブ本文、案を出す
+ * 中央ペイン（会話中）: 音量・経過時間・停止、ライブ本文、案を出す
  *
  * 本文・印は ActiveConversationContext（チャンク→行の変換はコンテキスト側）。
- * 終了で同じセッションを会話後ビューで開く。
+ * 停止で同じセッションを会話後ビューで開く。
  */
 const LiveConversationView: React.FC = () => {
   const { recordingData, stopRecording, recordingFile } = useRecordingContext()
@@ -153,7 +154,8 @@ const LiveConversationView: React.FC = () => {
               </span>
             )}
             <button className="stopbtn" data-testid="stop-recording" onClick={() => { void handleStop() }}>
-              終了
+              <IconStop size={11} />
+              停止
             </button>
           </div>
         </div>

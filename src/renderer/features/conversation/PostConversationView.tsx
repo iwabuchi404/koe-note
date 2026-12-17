@@ -12,6 +12,7 @@ import { useActiveConversation } from './ActiveConversationContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import type { ConversationData } from './useConversationData'
 import { useAudioPlayback, usePlaybackShortcuts } from './useAudioPlayback'
+import { IconPause, IconPlay } from '@renderer/shared/icons'
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
@@ -236,7 +237,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
                 aria-label={playing ? '一時停止' : '再生'}
                 onClick={toggle}
               >
-                {playing ? '⏸' : '▶'}
+                {playing ? <IconPause size={14} /> : <IconPlay size={15} />}
               </button>
               <span data-testid="play-position">
                 {formatDurationClock(position)} / {formatDurationClock(totalSec)}

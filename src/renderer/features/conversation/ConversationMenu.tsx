@@ -13,6 +13,8 @@ import { enqueueSessionFill, enqueueSessionTranscription } from '@renderer/featu
 import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
+import PortalMenu from '@renderer/shared/PortalMenu'
+import { IconEllipsis } from '@renderer/shared/icons'
 import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
 
@@ -44,7 +46,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const [installedFwModels, setInstalledFwModels] = useState<string[]>([])
   const [retranscribeSource, setRetranscribeSource] = useState<string>('all')
   const [exportSourceId, setExportSourceId] = useState('')
-  const rootRef = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
 
   const session = data.session
   const sources = session?.sources.filter((s) => s.enabled) ?? []
@@ -84,18 +86,11 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
     }
   }, [panel, settings.transcription.model])
 
-  // メニュー外クリックで閉じる
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false)
-        setPanel('menu')
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
+  // 外クリック・Escape・スクロールでのクローズは PortalMenu 側が担う
+  const closeMenu = (): void => {
+    setOpen(false)
+    setPanel('menu')
+  }
 
   // 欠けチャンクを持つ live transcript（先頭1件）
   const fillTarget = (() => {
@@ -278,8 +273,9 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   }
 
   return (
-    <div className="ovf" ref={rootRef}>
+    <div className="ovf">
       <button
+        ref={btnRef}
         className="ovfbtn"
         data-testid="conversation-menu"
         aria-label="メニュー"
@@ -289,10 +285,15 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
           setPanel('menu')
         }}
       >
-        ⋯
+        <IconEllipsis size={16} />
       </button>
       {open && (
-        <div className="cmenu" data-testid="conversation-menu-panel">
+        <PortalMenu
+          anchor={btnRef.current}
+          onClose={closeMenu}
+          className="cmenu"
+          testId="conversation-menu-panel"
+        >
           {panel === 'menu' && (
             <>
               {session && transcriptRefs.length > 1 && (
@@ -476,7 +477,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
               </div>
             </div>
           )}
-        </div>
+        </PortalMenu>
       )}
     </div>
   )
