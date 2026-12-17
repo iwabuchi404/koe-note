@@ -8,7 +8,7 @@
  * - 全チャンクの durationSeconds 合計が入力 PCM 総時間と一致し無音区間が欠落しないこと
  * を検証する。mp3Encoder.flush() は使わない（stop() 相当は残余の flushChunk で代替）。
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   AudioWorkletRecordingService,
   type ChunkReadyEvent

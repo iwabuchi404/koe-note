@@ -600,7 +600,6 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
       chunkOffsetsBySourceRef.current = new Map()
-      chunkOffsetsBySourceRef.current = new Map()
       recordingStartTimeRef.current = 0
 
       // 左ペインとの連携: 録音中状態をクリア

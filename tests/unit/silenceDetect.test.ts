@@ -183,9 +183,10 @@ describe('SilenceChunkDetector', () => {
     // flush 直後のフレームでもフロアは保持されている（初期値に戻っていない）
     const dNext = feedSeconds(det, 0.1, 0, RATE, st)
     expect(dNext[0].noiseFloor).toBeLessThan(DEFAULT_SILENCE_DETECT_CONFIG.initialNoiseFloor)
-    // reset() で初期値へ戻る
+    // reset() で初期値へ戻る（低下していた floorAfterFlush ≈ 0.001 から 0.005 付近へ復帰）
     det.reset()
     const dAfterReset = feedSeconds(det, 0.05, 0, RATE, st)
+    expect(dAfterReset[0].noiseFloor).toBeGreaterThan(0.004)
     expect(dAfterReset[0].noiseFloor).toBeLessThanOrEqual(
       DEFAULT_SILENCE_DETECT_CONFIG.initialNoiseFloor + 1e-9
     )
