@@ -81,10 +81,14 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     return recordingData.chunks
       .filter((c) => c.transcriptionText && c.transcriptionText.trim().length > 0)
       .map((c) => {
-        const offset = Math.max(0, (c.timestamp.getTime() - start) / 1000)
+        // SD-3: 無音切りの可変長チャンクでは実測の offset/duration を優先し、
+        // ライブ行の時刻と録音中 M/D 印がズレないようにする。
+        // 未指定（旧来の固定長モック等）のみ従来計算へフォールバック
+        const offset = c.offsetSeconds ?? Math.max(0, (c.timestamp.getTime() - start) / 1000)
+        const dur = c.durationSeconds ?? chunkDur
         return {
           start: offset,
-          end: offset + chunkDur,
+          end: offset + dur,
           text: c.transcriptionText!.trim(),
           speaker: sourceSpeaker(c.sourceId),
           sourceId: c.sourceId ?? ''

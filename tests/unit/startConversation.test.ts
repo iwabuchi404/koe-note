@@ -83,4 +83,9 @@ describe('buildStartConfig', () => {
     )
     expect(unknown.transcriptionSettings.language).toBe('ja')
   })
+
+  it('SD-3: チャンク分割は無音切り（silence）が既定になる', () => {
+    const config = buildStartConfig(base, 'microphone', null)
+    expect(config.recordingSettings.chunkSizeMode).toBe('silence')
+  })
 })

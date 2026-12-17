@@ -32,6 +32,7 @@ export class MockAudioWorkletRecordingService {
   onTranscriptionProgress: (progress: unknown) => void
   setTranscriptionConfig = vi.fn()
   setChunkSizeThreshold = vi.fn()
+  setChunkingConfig = vi.fn()
   setOutputFormat = vi.fn()
   startWithConfig = vi.fn().mockImplementation(() => {
     if (mockAudioWorklet.mode === 'reject') return Promise.reject(new Error('start failed'))

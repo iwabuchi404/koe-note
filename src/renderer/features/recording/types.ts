@@ -16,7 +16,7 @@ export interface RecordingState {
     deviceId?: string
     chunkSize: number  // KB単位
     chunkDuration: number // 秒数での設定
-    chunkSizeMode: 'bytes' | 'duration' // バイト指定か秒数指定か
+    chunkSizeMode: 'bytes' | 'duration' | 'silence' // バイト指定か秒数指定か無音切りか
     format: 'mp3' | 'wav'  // lamejs MP3またはWAV直接書き出し
     /** WAV 出力時のサンプルレート（未指定は 44100） */
     wavSampleRate?: number
@@ -40,6 +40,10 @@ export interface RecordingState {
     blob: Blob
     transcriptionStatus: 'pending' | 'processing' | 'completed' | 'failed'
     transcriptionText?: string
+    /** 録音開始からのチャンク開始位置（秒。無音切りの可変長チャンクで正確な時刻を出す用） */
+    offsetSeconds?: number
+    /** チャンクの実測の長さ（秒。可変長ではチャンクごとに異なる） */
+    durationSeconds?: number
   }>
 
   // 統計情報

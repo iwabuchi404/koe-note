@@ -16,7 +16,8 @@ import {
   setFailStart,
   makeConfig,
   emitChunkAndTranscription,
-  renderPane
+  renderPane,
+  lastService
 } from '../helpers/conversationPaneHarness'
 
 describe('ConversationPane（S5: 会話中→会話後）', () => {
@@ -237,6 +238,49 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(mark.start).toBeGreaterThanOrEqual(0)
       expect(mark.start).toBeLessThan(1)
       expect(mark.end - mark.start).toBeCloseTo(3, 0)
+    })
+
+    it('SD-3: 可変長チャンクの offsetSeconds/durationSeconds がライブ行の印範囲に反映される', async () => {
+      await renderPane()
+      await act(async () => {
+        await probe.ctx!.startRecording(makeConfig())
+      })
+      // 10 秒の可変長チャンクを emit（durationSeconds 付き）
+      await act(async () => {
+        await lastService().onChunkReady({
+          chunk: new Blob([new Uint8Array(100)]),
+          chunkNumber: 1,
+          timestamp: Date.now(),
+          size: 100,
+          durationSeconds: 10.0
+        })
+      })
+      await act(async () => {
+        await lastService().onTranscriptionResult({
+          chunkNumber: 1,
+          text: '長い無音切りチャンクの発言',
+          segments: [],
+          timestamp: Date.now()
+        })
+      })
+      await waitFor(() => expect(screen.getByText('長い無音切りチャンクの発言')).toBeTruthy())
+
+      await act(async () => {
+        screen.getByTestId('quickmark-important').click()
+      })
+      await waitFor(() => {
+        expect(api.sessionUpdate).toHaveBeenCalledWith(
+          SESSION_ID,
+          expect.objectContaining({
+            meta: expect.objectContaining({
+              marks: expect.arrayContaining([expect.objectContaining({ kind: 'important' })])
+            })
+          })
+        )
+      })
+      // 行の長さは固定 3 秒ではなく実測の 10 秒になる
+      const mark = lastMarkCall()[0]
+      expect(mark.end - mark.start).toBeCloseTo(10, 0)
     })
 
     it('D キーで「決定」の印が付き、入力欄フォーカス中は無効', async () => {

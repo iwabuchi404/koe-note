@@ -39,6 +39,7 @@ const serviceState = vi.hoisted(() => ({
     onTranscriptionProgress: (progress: unknown) => void
     setTranscriptionConfig: ReturnType<typeof vi.fn>
     setChunkSizeThreshold: ReturnType<typeof vi.fn>
+    setChunkingConfig: ReturnType<typeof vi.fn>
     setOutputFormat: ReturnType<typeof vi.fn>
     startWithConfig: ReturnType<typeof vi.fn>
     stop: ReturnType<typeof vi.fn>
@@ -54,6 +55,7 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
     onTranscriptionProgress: (progress: unknown) => void
     setTranscriptionConfig = vi.fn()
     setChunkSizeThreshold = vi.fn()
+    setChunkingConfig = vi.fn()
     setOutputFormat = vi.fn()
     startWithConfig = vi.fn().mockImplementation(() =>
       serviceState.failStart
