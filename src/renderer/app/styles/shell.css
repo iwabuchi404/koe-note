@@ -755,7 +755,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 
 /* 右: 記録 */
 .right { display: flex; flex-direction: column; min-height: 0; }
-.rhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px 8px; }
+.rhead { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
 .rhead-title { margin: 0; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--text-secondary); white-space: nowrap; }
 .rhead .sp { flex: 1; }
 .rbody { flex: 1; overflow: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -800,10 +800,11 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 
 .basebar-select {
   flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   font: inherit;
   font-size: var(--font-size-sm);
-  padding: 3px 4px;
+  padding: 3px 2px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--surface-main);
