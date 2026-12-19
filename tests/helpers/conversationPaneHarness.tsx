@@ -22,7 +22,7 @@ import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/Wo
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import { ActiveConversationProvider } from '@renderer/features/conversation/ActiveConversationContext'
 import ConversationPane from '@renderer/features/conversation/ConversationPane'
-import RecordsPane from '@renderer/features/conversation/RecordsPane'
+import ContextPane from '@renderer/features/conversation/ContextPane'
 import { createMockElectronAPI } from '../mocks/mockElectronAPI'
 import type { Session } from '@shared/session'
 import React from 'react'
@@ -325,7 +325,7 @@ export const renderPane = async () => {
             <ActiveConversationProvider>
               <Probe />
               <ConversationPane />
-              <RecordsPane />
+              <ContextPane />
             </ActiveConversationProvider>
           </RecordingProvider>
         </WorkspaceProvider>

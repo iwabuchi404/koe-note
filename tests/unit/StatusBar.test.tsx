@@ -12,6 +12,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import StatusBar from '@renderer/app/components/StatusBar/StatusBar'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import { SettingsModalProvider } from '@renderer/features/settings/SettingsModalContext'
 import {
   RecordingProvider,
   useRecordingContext,
@@ -50,8 +51,10 @@ const renderStatusBar = () =>
   render(
     <SettingsProvider>
       <RecordingProvider>
-        <Probe />
-        <StatusBar />
+        <SettingsModalProvider>
+          <Probe />
+          <StatusBar />
+        </SettingsModalProvider>
       </RecordingProvider>
     </SettingsProvider>
   )

@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { searchWorkspace } from '@main/services/sessionSearch'
-import { createSession } from '@shared/session'
+import { createSession, type SessionMeta } from '@shared/session'
 import { DEFAULT_ENCODING } from '@shared/audioFormat'
 import type { TranscriptResult } from '@shared/transcript'
 
@@ -40,7 +40,7 @@ const buildTranscript = (texts: string[]): TranscriptResult => ({
 /** sessions/<id>/ に session.json＋transcript を書き出す */
 const writeSession = (
   id: string,
-  meta: { title?: string; memo?: string },
+  meta: SessionMeta,
   transcripts: TranscriptResult[] = []
 ): void => {
   const dir = join(sessionsDir, id)
@@ -130,6 +130,48 @@ describe('searchWorkspace', () => {
     writeSession('sess-1', { title: '会議' }, [buildTranscript(['メモ'])])
     expect(searchWorkspace(root, sessionsDir, '   ')).toHaveLength(0)
     expect(searchWorkspace(root, sessionsDir, '存在しない語')).toHaveLength(0)
+  })
+
+  it('コンテキストノートのメモ本文と引用補足が memo ヒットになる', () => {
+    writeSession('sess-1', {
+      title: '朝会',
+      contextPacks: [
+        {
+          id: 'pack-default',
+          basePromptPreset: 'summary',
+          blocks: [
+            { id: 'mb1', type: 'memo', label: 'note', text: '稟議書の締切は金曜' },
+            { id: 'q1', type: 'quote', tag: 'important', start: 0, end: 3, note: '監査対応の補足' }
+          ]
+        }
+      ]
+    })
+
+    const memoHit = searchWorkspace(root, sessionsDir, '稟議書')
+    expect(memoHit).toHaveLength(1)
+    expect(memoHit[0].hits.some((h) => h.where === 'memo' && h.snippet.includes('稟議書'))).toBe(true)
+
+    const noteHit = searchWorkspace(root, sessionsDir, '監査')
+    expect(noteHit).toHaveLength(1)
+    expect(noteHit[0].hits.some((h) => h.where === 'memo' && h.snippet.includes('監査対応'))).toBe(true)
+  })
+
+  it('旧 meta.memo と同文のメモブロックは重複ヒットしない', () => {
+    const sameText = '重複するメモ文'
+    writeSession('sess-1', {
+      memo: sameText,
+      contextPacks: [
+        {
+          id: 'pack-default',
+          basePromptPreset: 'summary',
+          blocks: [{ id: 'mb1', type: 'memo', label: 'note', text: sameText }]
+        }
+      ]
+    })
+
+    const results = searchWorkspace(root, sessionsDir, '重複する')
+    expect(results).toHaveLength(1)
+    expect(results[0].hits.filter((h) => h.where === 'memo')).toHaveLength(1)
   })
 
   it('壊れた session.json があっても他の結果は返る', () => {

@@ -13,10 +13,16 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installElectronAPI, type ElectronAPIMock } from '../mocks/electronAPI'
 import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import { AudioImportProvider } from '@renderer/features/library/AudioImportContext'
+import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
 import ConversationList from '@renderer/features/library/ConversationList'
 import { createSession, type Session } from '@shared/session'
 import { DEFAULT_ENCODING } from '@shared/audioFormat'
 import type { AudioFile } from '@shared/types'
+vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', async () => ({
+  AudioWorkletRecordingService: (await import('../mocks/audioWorklet')).MockAudioWorkletRecordingService
+}))
+
 
 const SESSION_ID = '20261123-140000-ab12'
 
@@ -66,10 +72,14 @@ const renderList = (sessions: Session[] = [buildSession('朝会メモ')], files:
   })
   render(
     <SettingsProvider>
-      <WorkspaceProvider>
-        <Probe />
-        <ConversationList />
-      </WorkspaceProvider>
+      <RecordingProvider>
+        <WorkspaceProvider>
+          <AudioImportProvider>
+            <Probe />
+            <ConversationList />
+          </AudioImportProvider>
+        </WorkspaceProvider>
+      </RecordingProvider>
     </SettingsProvider>
   )
   return api

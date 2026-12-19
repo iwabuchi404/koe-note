@@ -154,7 +154,7 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                       />
                     ) : mark ? (
                       <mark
-                        className={mark.kind === 'important' ? 'mki' : 'mkd'}
+                        className={mark.kind === 'important' ? 'mki' : mark.kind === 'question' ? 'mkq' : 'mkd'}
                         title="クリックで印の変更・再生"
                       >
                         {line.text}

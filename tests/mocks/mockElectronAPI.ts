@@ -419,6 +419,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
 
   // 追加のファイル操作
   selectFile: async () => null,
+  selectAudioFile: async () => null,
   saveFileDialog: async () => null,
   saveFileToPath: async (filePath: string, data: Blob | ArrayBuffer) => {
     mockLog('Mock saveFileToPath:', filePath, data)

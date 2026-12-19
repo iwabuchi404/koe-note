@@ -55,6 +55,45 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(screen.queryByTestId('ideas-button')).toBeNull()
   })
 
+
+  it('録音中に過去の会話を選択すると会話後ビューに切り替わり、録音セッションに戻すとライブに戻る', async () => {
+    await renderPane()
+
+    // 録音開始 → ライブ表示
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(screen.getByTestId('rec-badge')).toBeTruthy()
+    const recordingSessionId = probe.ctx!.recordingFile?.sessionId
+    expect(recordingSessionId).toBeTruthy()
+
+    // 過去の会話を選択 → ライブ UI が消えて会話後ビューが開く（録音は継続）
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID + '_past' })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+    expect(screen.queryByTestId('rec-badge')).toBeNull()
+    expect(screen.queryByTestId('stop-recording')).toBeNull()
+    // 録音自体は継続している
+    expect(probe.ctx!.isRecording).toBe(true)
+
+    // 録音中セッションに選択を戻す → ライブビューに復帰
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: recordingSessionId! })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('rec-badge')).toBeTruthy()
+    })
+    expect(screen.getByTestId('stop-recording')).toBeTruthy()
+
+    // 停止して後始末
+    await act(async () => {
+      screen.getByTestId('stop-recording').click()
+    })
+  })
+
   it('ST-1: 空状態は音源ラジオに保存済み選択が反映される（UP-3）', async () => {
     window.localStorage.setItem('koeNote_sourceChoice', 'both')
     await renderPane()
@@ -187,20 +226,26 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       })
     })
 
-    // メモ: 「＋ メモ」→ textarea に複数行入力 → blur で保存
+    // メモ: 右ペイン「＋ メモ」→ textarea に複数行入力 → blur でメモブロックとして保存
     await act(async () => {
-      fireEvent.click(screen.getByTestId('memo-toggle'))
+      fireEvent.click(screen.getByTestId('add-memo-block'))
     })
-    const memo = screen.getByTestId('memo-input')
-    expect(memo.tagName).toBe('TEXTAREA')
-    fireEvent.change(memo, { target: { value: '1行目のメモ\n2行目のメモ' } })
+    const memoTextarea = document.querySelector<HTMLTextAreaElement>('[data-testid^="memo-text-"]')!
+    expect(memoTextarea).toBeTruthy()
+    fireEvent.change(memoTextarea, { target: { value: '1行目のメモ\n2行目のメモ' } })
     await act(async () => {
-      fireEvent.blur(memo)
+      fireEvent.blur(memoTextarea)
     })
     await waitFor(() => {
-      expect(api.sessionUpdate).toHaveBeenCalledWith(SESSION_ID, {
-        meta: { memo: '1行目のメモ\n2行目のメモ' }
-      })
+      const calls = vi.mocked(api.sessionUpdate).mock.calls
+      const withPacks = calls
+        .map(([, patch]) => patch)
+        .filter((pp) => pp?.meta?.contextPacks)
+        .at(-1)
+      expect(withPacks).toBeTruthy()
+      const packs = withPacks!.meta!.contextPacks!
+      const memoBlocks = packs[0].blocks.filter((b) => b.type === 'memo')
+      expect(memoBlocks.some((b) => b.type === 'memo' && b.text === '1行目のメモ\n2行目のメモ')).toBe(true)
     })
   })
 
@@ -298,14 +343,15 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
         expect(marks.some((m) => m.kind === 'decision')).toBe(true)
       })
 
-      // メモ入力中のキー押下は印を付けない
-      vi.mocked(api.sessionUpdate).mockClear()
+      // メモ入力中のキー押下は印を付けない（右ペインのメモブロック textarea）
       await act(async () => {
-        screen.getByTestId('memo-toggle').click()
+        screen.getByTestId('add-memo-block').click()
       })
-      const memo = screen.getByTestId('memo-input')
+      // メモブロック作成の永続化（marks 同パッチ）をクリアしてから打鍵する
+      vi.mocked(api.sessionUpdate).mockClear()
+      const memoArea = document.querySelector<HTMLTextAreaElement>('[data-testid^="memo-text-"]')!
       await act(async () => {
-        fireEvent.keyDown(memo, { key: 'm' })
+        fireEvent.keyDown(memoArea, { key: 'm' })
       })
       expect(vi.mocked(api.sessionUpdate).mock.calls.some(([, p]) => p?.meta?.marks)).toBe(false)
     })

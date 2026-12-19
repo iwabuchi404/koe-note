@@ -62,6 +62,7 @@ export interface IpcContract {
   // ---- ダイアログ ----
   'dialog:selectFolder': { req: []; res: string | null }
   'dialog:selectFile': { req: [filters?: FileFilter[]]; res: SelectedFileResult | null }
+  'dialog:selectAudioFile': { req: []; res: { name: string; data: Uint8Array } | null }
   'dialog:saveFile': { req: [defaultName?: string, filters?: FileFilter[]]; res: { path: string } | null }
 
   // ---- ファイル操作 ----
@@ -210,8 +211,8 @@ export interface SessionUpdateRequest {
   durationSeconds?: number
   /** transcript 参照の部分更新（status/error のみ） */
   transcriptRef?: { id: string } & Partial<Pick<SessionTranscriptRef, 'status' | 'error'>>
-  /** meta の部分更新（title/memo/marks を既存 meta にマージ。他キーは保持） */
-  meta?: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>
+  /** meta の部分更新（title/memo/marks/contextPacks を既存 meta にマージ。他キーは保持） */
+  meta?: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>
 }
 
 /** push イベントチャンネル → ペイロード */

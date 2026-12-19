@@ -14,6 +14,8 @@ interface SelectionToolbarProps {
   onExplain: () => void
   onMark: (kind: SessionMarkKind) => void
   onUnmark: () => void
+  /** ラベルなし引用として右ペインのノートへ追加（テキスト選択時のみ） */
+  onQuote?: () => void
   /** 印付き行からの再生（会話後のみ。未指定ならボタンを出さない） */
   onPlayFrom?: () => void
   refCb?: React.Ref<HTMLDivElement>
@@ -21,7 +23,8 @@ interface SelectionToolbarProps {
 
 const MARK_BUTTONS: Array<{ kind: SessionMarkKind; label: string; varName: string }> = [
   { kind: 'important', label: '重要', varName: 'var(--mark-important-dot)' },
-  { kind: 'decision', label: '決定', varName: 'var(--mark-decision-dot)' }
+  { kind: 'decision', label: '決定', varName: 'var(--mark-decision-dot)' },
+  { kind: 'question', label: '疑問', varName: 'var(--mark-question-dot)' }
 ]
 
 /**
@@ -36,6 +39,7 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   onExplain,
   onMark,
   onUnmark,
+  onQuote,
   onPlayFrom,
   refCb
 }) => {
@@ -72,6 +76,16 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
             {m.label}
           </button>
         ))}
+      {canMark && onQuote && showExplain && (
+        <button
+          data-testid="quote-to-note"
+          title="選択範囲をラベルなし引用として右ペインのノートへ追加します"
+          onMouseDown={hold}
+          onClick={onQuote}
+        >
+          ノートへ引用
+        </button>
+      )}
       {showUnmark && (
         <button data-testid="unmark" onMouseDown={hold} onClick={onUnmark}>
           外す

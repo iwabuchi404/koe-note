@@ -143,12 +143,21 @@ async function checkServer() {
       ok('サーバー状態通知', `最終状態=${last}（通知 ${statuses.length} 回）`)
       return
     }
+    // speech.cpp 環境では Python サーバーは起動しない。
+    // 代わりに speech.cpp 側の準備完了ログを正常系として扱う
+    if (lines.some((l) => l.includes('speech.cpp: 準備完了'))) {
+      ok('サーバー状態通知', 'speech.cpp 準備完了（Python サーバーは未使用）')
+      return
+    }
     if (Date.now() >= deadline) break
     await sleep(3000)
   }
 
   if (statuses.length === 0) {
-    ng('サーバー状態通知', 'Server status notification がログにない')
+    // speech.cpp 環境では Python サーバーはオンデマンド起動のため、
+    // 起動直後の時点ではどちらのサーバーログも存在しないのが正常。
+    // 文字起こしの実動作は後続の録音・再文字起こしチェックで検証する
+    warn('サーバー状態通知', '起動時点でサーバーログなし（speech.cpp 環境では正常。実動作は後続チェックで検証）')
   } else {
     ng('サーバー状態通知', `最終状態が ${statuses[statuses.length - 1]}（通知 ${statuses.length} 回）`)
   }
@@ -177,7 +186,7 @@ async function openSession(sessionId) {
   if (!listReady) return false
 
   step('  検索バーでセッションを絞り込み')
-  const filled = await element('input[placeholder="会話を検索"]', 'fill', sessionId, 10000).catch(() => null)
+  const filled = await element('.search-input', 'fill', sessionId, 10000).catch(() => null)
   if (!filled) return false
   await sleep(1500)
 
@@ -194,7 +203,7 @@ async function openSession(sessionId) {
 
 /** 検索欄の絞り込みを解除する（後続チェックが一覧を見るため） */
 async function clearConversationSearch() {
-  await element('input[placeholder="会話を検索"]', 'fill', '', 10000).catch(() => null)
+  await element('.search-input', 'fill', '', 10000).catch(() => null)
   await sleep(1000)
 }
 
@@ -1035,6 +1044,69 @@ function resolveRecordingsDir() {
 // ---------------------------------------------------------------------------
 // 実行
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// 2.6 コンテキストノート（右ペイン）: メモ追加・コピー・session.json 永続化の検証
+// ---------------------------------------------------------------------------
+async function checkContextNote(sessionDir) {
+  const label = 'コンテキストノート'
+  const sessionId = path.basename(sessionDir)
+  // 直前のチェックで別セッションが開かれていることがあるため開き直す
+  const opened = await openSession(sessionId)
+  if (!opened) {
+    warn(label, `セッション行を開けなかった: ${sessionId}`)
+    return
+  }
+  await sleep(1500)
+
+  // 右ペインにノートのベース用途セレクタがあるか
+  if (!(await domContains('data-testid="base-preset-select"'))) {
+    ng(label, 'ベース用途セレクタが DOM にない')
+    return
+  }
+  ok(`${label}の表示`, '右ペインにノートが出ている')
+
+  // ＋メモ → 入力 → blur で session.json に永続化されるか
+  step('  ＋メモでブロック追加 → 入力 → blur')
+  const addClicked = await element('[data-testid="add-memo-block"]', 'click', undefined, 8000).catch(() => null)
+  if (!addClicked) {
+    ng(label, '＋メモボタンを押せなかった')
+    return
+  }
+  await sleep(600)
+  // 新規メモの textarea はブロック id 依存の testid のため class で引く
+  const memoText = 'E2E動作確認メモ'
+  const typed = await element('textarea.cmemo', 'fill', memoText, 8000).catch(() => null)
+  if (!typed) {
+    ng(label, 'メモ入力欄が見つからない')
+    return
+  }
+  // blur させるため中央ペイン側をクリック
+  await element('.search-input', 'click', undefined, 5000).catch(() => null)
+  await sleep(2000)
+
+  const sessionJson = path.join(sessionDir, 'session.json')
+  try {
+    const session = JSON.parse(fs.readFileSync(sessionJson, 'utf8'))
+    const packs = session.meta?.contextPacks ?? []
+    const memos = packs.flatMap((p) => (p.blocks ?? []).filter((b) => b.type === 'memo'))
+    if (memos.some((b) => typeof b.text === 'string' && b.text.includes(memoText))) {
+      ok(`${label}のメモ永続化`, 'session.json の contextPacks に保存された')
+    } else {
+      ng(`${label}のメモ永続化`, 'contextPacks にメモブロックがない')
+    }
+  } catch (error) {
+    ng(`${label}のメモ永続化`, `session.json を読めない: ${error.message}`)
+  }
+
+  // 「AI 用にコピー」ボタンが出ていて押せるか（内容はユニットテストで検証済み）
+  const copyClicked = await element('[data-testid="copy-for-ai"]', 'click', undefined, 8000).catch(() => null)
+  if (copyClicked) {
+    ok(`${label}のコピー`, 'AI 用にコピーを実行できた')
+  } else {
+    ng(`${label}のコピー`, 'copy-for-ai ボタンを押せなかった')
+  }
+}
+
 async function main() {
   console.log('KamoX E2E スモーク開始')
   console.log(`  target: ${BASE} / source: ${SOURCE} / record: ${RECORD_SECONDS}秒\n`)
@@ -1116,6 +1188,7 @@ for (let attempt = 1; attempt <= 5; attempt++) {
     if (created.length > 0) {
       await checkSessionFill(created[0])
       await checkSessionExport(created[0])
+      await checkContextNote(created[0])
     }
   } catch (error) {
     ng('セッション再文字起こし', String(error.message ?? error))

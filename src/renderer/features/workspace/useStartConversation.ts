@@ -50,16 +50,22 @@ export const buildStartConfig = (
 export const useStartConversation = (): (() => Promise<void>) => {
   const { settings } = useSettings()
   const { startRecording } = useRecordingContext()
-  const { sourceChoice, micDeviceId } = useWorkspace()
+  const { sourceChoice, micDeviceId, select, refreshConversations } = useWorkspace()
 
   return useCallback(
     async () => {
       try {
-        await startRecording(buildStartConfig(settings, sourceChoice, micDeviceId))
+        const sessionId = await startRecording(buildStartConfig(settings, sourceChoice, micDeviceId))
+        // 録音中アイテムを左ペインへ出し、ライブビューを選択状態にする
+        // （一覧は session.json 作成済みのため refresh で即座に現れる）
+        refreshConversations()
+        if (sessionId) {
+          select({ kind: 'session', sessionId })
+        }
       } catch {
         // 失敗メッセージは RecordingContext.startError に格納済み（バナー表示）
       }
     },
-    [settings, startRecording, sourceChoice, micDeviceId]
+    [settings, startRecording, sourceChoice, micDeviceId, select, refreshConversations]
   )
 }

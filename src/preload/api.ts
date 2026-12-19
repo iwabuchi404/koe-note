@@ -47,6 +47,8 @@ export const api: ElectronAPI = {
 
   selectFile: (filters) => invoke('dialog:selectFile', filters),
 
+  selectAudioFile: () => invoke('dialog:selectAudioFile'),
+
   saveFileDialog: (defaultName?: string, filters?: FileFilter[]) =>
     invoke('dialog:saveFile', defaultName, filters),
 

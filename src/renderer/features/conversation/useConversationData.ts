@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session, SessionMark, SessionMeta } from '@shared/session'
+import { mergeSessionMeta } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
 import { audioSourceIdsForPlayback, selectRepresentativeTranscripts } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
@@ -53,8 +54,8 @@ interface LoadedSession {
 export function useConversationData(selection: ConversationSelection | null): {
   data: ConversationData | null
   error: string | null
-  /** meta（title/memo/marks）更新後に session を再反映する */
-  updateSessionMeta: (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>) => Promise<void>
+  /** meta（title/memo/contextPacks）更新後に session を再反映する */
+  updateSessionMeta: (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>) => Promise<void>
   /** transcript / セッション更新後に読み直す（再文字起こし・欠け補完の完了時） */
   reload: () => Promise<void>
   /** 表示する transcript を切り替える（null=すべて） */
@@ -163,8 +164,13 @@ export function useConversationData(selection: ConversationSelection | null): {
   }, [loadedSession, legacyLines, activeTranscriptId])
 
   const updateSessionMeta = useCallback(
-    async (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>) => {
+    async (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>) => {
       if (!selection || selection.kind !== 'session') return
+      // ブロック並べ替え等の操作感を損なわないよう先にローカル反映し、
+      // 永続化後にサーバー側の正で上書きする
+      setLoadedSession((prev) =>
+        prev ? { ...prev, session: mergeSessionMeta(prev.session, meta) } : prev
+      )
       await window.electronAPI.sessionUpdate(selection.sessionId, { meta })
       const session = await window.electronAPI.sessionLoad(selection.sessionId)
       setLoadedSession((prev) => (prev ? { ...prev, session } : prev))

@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { SessionMark } from '@shared/session'
 import { markForLine } from '@shared/conversation'
 import { findHitLineIndex } from '@shared/conversationSearch'
 import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
 import ConversationBody from './ConversationBody'
 import ConversationMenu from './ConversationMenu'
-import { TitleField, MemoField } from './ConversationHeaderMeta'
+import { TitleField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
 import { useActiveConversation } from './ActiveConversationContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
@@ -19,15 +18,11 @@ const pad2 = (n: number): string => String(n).padStart(2, '0')
 const formatMeta = (d: Date): string =>
   `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 
-const overlaps = (m: SessionMark, range: { start: number; end: number }): boolean =>
-  range.start < m.end && m.start < range.end
-
 interface PostConversationViewProps {
   data: ConversationData
   updateSessionMeta: (meta: {
     title?: string
     memo?: string
-    marks?: SessionMark[]
   }) => Promise<void>
 }
 
@@ -50,7 +45,8 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom,
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
-  const { showToast, selectTranscript, updateTranscript } = useActiveConversation()
+  const { showToast, selectTranscript, updateTranscript, addMark, removeMarks, addQuoteBlock } =
+    useActiveConversation()
   // 発言のインライン修正（MT-5）: 編集中の行 index
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const conversationKey = data.session?.id ?? data.audioPath ?? 'unknown'
@@ -87,14 +83,10 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     onExplain: (text, idxs) => {
       void copyText(buildExplainPrompt(promptInput, text, idxs), '解説')
     },
-    onAddMark: (mark) => {
-      // 対象行に既にある印は新しい印で置き換える（1行1印）
-      const kept = marks.filter((m) => !overlaps(m, mark))
-      void updateSessionMeta({ marks: [...kept, { ...mark, id: crypto.randomUUID() }] })
-    },
-    onRemoveMarks: (range) => {
-      void updateSessionMeta({ marks: marks.filter((m) => !overlaps(m, range)) })
-    },
+    // 印操作は引用ブロックの SSOT へ流す（重なる既存引用のタグ更新はコンテキスト側）
+    onAddMark: addMark,
+    onRemoveMarks: removeMarks,
+    onQuote: (range) => addQuoteBlock({ tag: 'none', ...range }),
     // 印付き行のツールバーに「▶ 再生」を出す（音声読込済みのときのみ）
     onPlayFrom: ready ? playFrom : undefined
   })
@@ -254,15 +246,6 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
           )}
           <ConversationMenu data={data} />
         </div>
-        {!readOnly && (
-          <div>
-            <MemoField
-              key={conversationKey}
-              memo={data.memo}
-              onCommit={(memo) => void updateSessionMeta({ memo: memo.trim() })}
-            />
-          </div>
-        )}
       </div>
       <div
         ref={trackRef}
@@ -289,7 +272,9 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
                 background:
                   m.kind === 'important'
                     ? 'var(--mark-important-dot)'
-                    : 'var(--mark-decision-dot)'
+                    : m.kind === 'question'
+                      ? 'var(--mark-question-dot)'
+                      : 'var(--mark-decision-dot)'
               }}
             />
           ))}

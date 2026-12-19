@@ -14,6 +14,8 @@
   --mark-important-dot: #e2b200;
   --mark-decision-bg: rgba(70, 130, 230, .20);
   --mark-decision-dot: #3d78d8;
+  --mark-question-bg: rgba(150, 90, 220, .22);
+  --mark-question-dot: #8a5cd6;
   --shadow-float: 0 4px 18px rgba(70, 55, 25, .12);
   --radius-sm: 4px;
   --radius-main: 6px;
