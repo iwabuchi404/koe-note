@@ -799,8 +799,8 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .rhead .sp { flex: 1; }
 
 .basebar-select {
-  flex: 1;
-  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
   font: inherit;
   font-size: var(--font-size-sm);
   padding: 3px 4px;
@@ -813,9 +813,9 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   border: 1px solid var(--color-border);
   background: var(--surface-main);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
