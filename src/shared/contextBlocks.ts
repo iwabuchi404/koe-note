@@ -39,6 +39,8 @@ export interface QuoteContextBlock {
    * 将来の編集で消えた場合にプロンプトへ載せる退避用。
    */
   fallbackText?: string
+  /** 追加日時（ISO8601・任意） */
+  createdAt?: string
 }
 
 /** メモブロック: ユーザーが自由入力する補足・訂正・背景 */
@@ -47,6 +49,10 @@ export interface MemoContextBlock {
   type: 'memo'
   label: MemoLabel
   text: string
+  /** 録音中に書いた場合などの関連時刻（セッション相対秒・任意） */
+  atSeconds?: number
+  /** 追加日時（ISO8601・任意） */
+  createdAt?: string
 }
 
 export type ContextBlock = QuoteContextBlock | MemoContextBlock
@@ -55,6 +61,12 @@ export type ContextBlock = QuoteContextBlock | MemoContextBlock
 export interface ContextPack {
   id: string
   basePromptPreset: BasePromptPresetId
+  /** パック表示名（Step 2 の複数パック時に使用。未設定ならプリセット名） */
+  title?: string
+  /** カスタム指示文（空ならプリセット既定文言を使う） */
+  customPrompt?: string
+  /** 引用・メモに加えて会話全文も添付するか（既定 true） */
+  includeFullTranscript?: boolean
   blocks: ContextBlock[]
 }
 
@@ -117,7 +129,8 @@ function sanitizeBlock(value: unknown): ContextBlock | null {
       start: value.start,
       end: value.end,
       ...(typeof value.note === 'string' && value.note.length > 0 ? { note: value.note } : {}),
-      ...(typeof value.fallbackText === 'string' ? { fallbackText: value.fallbackText } : {})
+      ...(typeof value.fallbackText === 'string' ? { fallbackText: value.fallbackText } : {}),
+      ...(typeof value.createdAt === 'string' ? { createdAt: value.createdAt } : {})
     }
   }
   if (value.type === 'memo') {
@@ -126,7 +139,9 @@ function sanitizeBlock(value: unknown): ContextBlock | null {
       id: value.id,
       type: 'memo',
       label: sanitizeMemoLabel(value.label),
-      text: value.text
+      text: value.text,
+      ...(typeof value.atSeconds === 'number' ? { atSeconds: value.atSeconds } : {}),
+      ...(typeof value.createdAt === 'string' ? { createdAt: value.createdAt } : {})
     }
   }
   return null
@@ -140,6 +155,13 @@ function sanitizePack(value: unknown): ContextPack | null {
   return {
     id: value.id,
     basePromptPreset: sanitizePreset(value.basePromptPreset),
+    ...(typeof value.title === 'string' && value.title.length > 0 ? { title: value.title } : {}),
+    ...(typeof value.customPrompt === 'string' && value.customPrompt.length > 0
+      ? { customPrompt: value.customPrompt }
+      : {}),
+    ...(typeof value.includeFullTranscript === 'boolean'
+      ? { includeFullTranscript: value.includeFullTranscript }
+      : {}),
     blocks
   }
 }
@@ -168,8 +190,12 @@ export function resolveContextPacks(meta: SessionMeta | undefined): ContextPack[
   }
 
   const blocks: ContextBlock[] = []
+  const memo = meta?.memo?.trim()
+  if (memo) {
+    blocks.push({ id: nextLegacyId('legacy-memo'), type: 'memo', label: 'note', text: memo })
+  }
   if (meta?.marks) {
-    for (const mark of meta.marks) {
+    for (const mark of [...meta.marks].sort((a, b) => a.start - b.start)) {
       blocks.push({
         id: `legacy-mark-${mark.id}`,
         type: 'quote',
@@ -179,14 +205,11 @@ export function resolveContextPacks(meta: SessionMeta | undefined): ContextPack[
       })
     }
   }
-  const memo = meta?.memo?.trim()
-  if (memo) {
-    blocks.push({ id: nextLegacyId('legacy-memo'), type: 'memo', label: 'note', text: memo })
-  }
 
   return [{
     id: DEFAULT_PACK_ID,
     basePromptPreset: DEFAULT_BASE_PRESET,
+    includeFullTranscript: true,
     blocks
   }]
 }

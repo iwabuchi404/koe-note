@@ -195,8 +195,8 @@ describe('buildContextPackPrompt', () => {
 
   it('ブロック 0 件なら注目箇所セクションを出さず会話記録全体を載せる', () => {
     const out = buildContextPackPrompt(packOf([]), baseInput)
-    expect(out).not.toContain('注目箇所と補足:')
-    expect(out).toContain('会話記録:')
+    expect(out).not.toContain('## 注目箇所・メモ')
+    expect(out).toContain('## 会話全体')
     expect(out).toContain('[14:00 自分] 定例始めます。')
     expect(out).toContain(BASE_PROMPT_PRESETS.summary.request.split('\n')[0].slice(0, 10))
   })
@@ -208,9 +208,9 @@ describe('buildContextPackPrompt', () => {
       { id: 'q2', type: 'quote', tag: 'question', start: 2 * 60, end: 2 * 60 + 30, note: '後で確認' }
     ])
     const out = buildContextPackPrompt(pack, baseInput)
-    expect(out).toContain('注目箇所と補足:')
+    expect(out).toContain('## 注目箇所・メモ')
     // 【訂正】はリクエスト文言内にも出るため注目箇所セクション以降で順序を見る
-    const section = out.slice(out.indexOf('注目箇所と補足:'))
+    const section = out.slice(out.indexOf('## 注目箇所・メモ'))
     const decisionIdx = section.indexOf('【決定】')
     const correctionIdx = section.indexOf('【訂正】')
     const questionIdx = section.indexOf('【疑問】')
@@ -235,11 +235,47 @@ describe('buildContextPackPrompt', () => {
   it('plain プリセットでは指示文を出力しない', () => {
     const out = buildContextPackPrompt(packOf([], 'plain'), baseInput)
     expect(out).not.toContain('整理してください')
-    expect(out).toContain('会話記録:')
+    expect(out).toContain('## 会話全体')
   })
 
   it('summary プリセットは訂正優先の指示を含む', () => {
     const out = buildContextPackPrompt(packOf([], 'summary'), baseInput)
     expect(out).toContain('【訂正】のメモがある場合は')
+  })
+
+  it('customPrompt があるときプリセット既定文言を上書きする', () => {
+    const pack: ContextPack = {
+      id: 'p1',
+      basePromptPreset: 'summary',
+      customPrompt: '3行で要約して',
+      blocks: []
+    }
+    const out = buildContextPackPrompt(pack, baseInput)
+    expect(out).toContain('3行で要約して')
+    expect(out).not.toContain('要点・決定事項・TODO')
+  })
+
+  it('includeFullTranscript: false かつブロックがあれば会話全体を省略する', () => {
+    const pack: ContextPack = {
+      id: 'p1',
+      basePromptPreset: 'summary',
+      includeFullTranscript: false,
+      blocks: [{ id: 'm1', type: 'memo', label: 'note', text: 'メモだけ' }]
+    }
+    const out = buildContextPackPrompt(pack, baseInput)
+    expect(out).toContain('## 注目箇所・メモ')
+    expect(out).not.toContain('## 会話全体')
+    expect(out).not.toContain('[14:00 自分] 定例始めます。')
+  })
+
+  it('includeFullTranscript: false でもブロック 0 件なら空コピー防止で全文を載せる', () => {
+    const pack: ContextPack = {
+      id: 'p1',
+      basePromptPreset: 'summary',
+      includeFullTranscript: false,
+      blocks: []
+    }
+    const out = buildContextPackPrompt(pack, baseInput)
+    expect(out).toContain('## 会話全体')
   })
 })

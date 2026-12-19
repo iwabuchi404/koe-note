@@ -213,13 +213,15 @@ export const BASE_PROMPT_PRESETS: Record<BasePromptPresetId, { label: string; re
  */
 export function buildContextPackPrompt(pack: ContextPack, input: PromptInput): string {
   const preset = BASE_PROMPT_PRESETS[pack.basePromptPreset]
+  // カスタム指示文があればプリセット既定文言を上書きする
+  const request = pack.customPrompt?.trim() || preset.request
   const out: string[] = [...headerLines(input), '']
-  if (preset.request.length > 0) {
-    out.push(preset.request, '')
+  if (request.length > 0) {
+    out.push(request, '')
   }
 
   if (pack.blocks.length > 0) {
-    out.push('注目箇所と補足:')
+    out.push('## 注目箇所・メモ')
     for (const block of pack.blocks) {
       if (block.type === 'quote') {
         const resolved = resolveQuoteText(block, input.lines)
@@ -238,12 +240,19 @@ export function buildContextPackPrompt(pack: ContextPack, input: PromptInput): s
       }
     }
     out.push('')
-    out.push('（必要に応じて後述の会話記録全体も参照してください）', '')
   }
 
-  out.push('会話記録:')
-  const body = input.lines.map((l) => formatConversationLine(l, input.startedAt))
-  out.push(...body)
+  // includeFullTranscript は既定 true。false かつブロックがあれば会話全体を省き、
+  // 選んだブロック＋メモだけをコンパクトに渡せる。ブロック 0 件では空コピーを防ぐため必ず全文を載せる
+  const includeFull = pack.includeFullTranscript !== false || pack.blocks.length === 0
+  if (includeFull) {
+    if (pack.blocks.length > 0) {
+      out.push('（必要に応じて後述の会話全体も参照してください）', '')
+    }
+    out.push('## 会話全体')
+    const body = input.lines.map((l) => formatConversationLine(l, input.startedAt))
+    out.push(...body)
+  }
   return out.join('\n')
 }
 
