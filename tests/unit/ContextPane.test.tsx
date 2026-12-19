@@ -182,8 +182,10 @@ describe('ContextPane', () => {
     const lower = screen.getByTestId('quote-block-legacy-mark-m2')
     const dataTransfer = { effectAllowed: '' }
     // m1（上）を m2（下）の下半分へドロップ → [m2, m1] になる
+    // dragover 中にリアルタイムで移動する（clientY が大きい = 下半分 = m2 の後ろへ）
     fireEvent.dragStart(upper, { dataTransfer })
-    fireEvent.drop(lower, { dataTransfer, clientY: 9999 })
+    fireEvent.dragOver(lower, { dataTransfer, clientY: 9999 })
+    fireEvent.dragEnd(upper, { dataTransfer })
 
     await waitFor(() => {
       const ids = lastPacks()[0].blocks.map((b) => b.id)

@@ -785,6 +785,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .rhead h3 { margin: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-bold); }
 .rhead .n { font-size: var(--font-size-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .rbody { flex: 1; overflow: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.rbody > * { flex-shrink: 0; }
 .grp { display: flex; flex-direction: column; gap: 4px; }
 .gh { display: flex; align-items: center; gap: 6px; padding: 0 4px; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
 .gh i { width: 8px; height: 8px; border-radius: 50%; }
@@ -811,13 +812,14 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 
 /* ---- コンテキストノート（右ペイン） ---- */
 .note-addmemo {
-  border: 1px solid var(--color-border);
-  background: var(--surface-main);
+  border: 1px dashed var(--color-border);
+  background: none;
   color: var(--text-secondary);
-  border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
-  padding: 2px 8px;
+  padding: 6px 0;
+  width: 100%;
   cursor: pointer;
+  text-align: center;
 }
 .note-addmemo:hover { color: var(--text-primary); border-color: var(--text-faint); }
 .rhead .sp { flex: 1; }
@@ -842,17 +844,64 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   color: var(--text-primary);
 }
 .basebar-tune, .npreview-toggle {
-  border: 0;
-  background: none;
-  color: var(--accent);
+  border: 1px solid var(--color-border);
+  background: var(--surface-main);
+  color: var(--text-secondary);
   font-size: 10px;
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 3px 10px;
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
-.basebar-tune:hover, .npreview-toggle:hover { text-decoration: underline; }
-.basebar-tune.open, .npreview-toggle.open { font-weight: var(--font-weight-bold); }
+.basebar-tune:hover, .npreview-toggle:hover { color: var(--text-primary); border-color: var(--text-faint); }
+.basebar-tune.open, .npreview-toggle.open { color: var(--accent); border-color: var(--accent); font-weight: var(--font-weight-medium); }
+
+/* 展開セクション（指示を調整・プレビュー共通の枠） */
+.xsection {
+  margin: 0 12px 8px;
+  border: 1px solid var(--color-border);
+  background: var(--surface-main);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.xsection-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 8px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+.xsection-head .sp { flex: 1; }
+.xsection-close {
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.xsection-close:hover { background: var(--surface-hover); color: var(--text-primary); }
+.xsection-body { overflow: hidden; display: flex; flex-direction: column; }
+.xsection-resize {
+  height: 6px;
+  cursor: ns-resize;
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-border);
+  background:
+    linear-gradient(var(--color-border), var(--color-border)) center / 24px 1px no-repeat;
+}
+.xsection-resize:hover { background-color: var(--surface-hover); }
+.rfoot .xsection { margin: 0 0 8px; }
+
+/* セクション内にフィットさせる */
+.xsection-body .cprompt { flex: 1; display: flex; flex-direction: column; padding: 6px 8px 4px; min-height: 0; }
+.xsection-body .cprompt-input { flex: 1; resize: none; min-height: 0; }
+.xsection-body .npreview { flex: 1; margin: 0; max-height: none; border: 0; }
 
 .cprompt { padding: 0 16px 8px; }
 .cprompt-input {
@@ -873,9 +922,8 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 /* ブロックカード */
 .cblock {
   position: relative;
-  border-radius: var(--radius-sm);
   background: var(--surface-main);
-  padding: 6px 8px 8px 10px;
+  padding: 6px 8px 8px 5px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -888,8 +936,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .cblock.memo { border-left-color: #c9a35c; }
 .cblock.memo.label-correction { border-left-color: #c05a4e; }
 .cblock.memo.label-context { border-left-color: #5a8ec0; }
-.cblock.drop-before { box-shadow: 0 -2px 0 0 var(--accent); }
-.cblock.drop-after { box-shadow: 0 2px 0 0 var(--accent); }
+.cblock.dragging { opacity: .45; }
 .cblock[draggable='true'] { cursor: grab; }
 
 .cblock-head { display: flex; align-items: center; gap: 6px; min-height: 20px; }
@@ -988,8 +1035,8 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .nfullcheck input { margin: 0; }
 .nfullnote { margin: 0 0 6px; font-size: 10px; color: var(--text-faint); }
 .npreview {
-  margin: 0 0 8px;
-  max-height: 180px;
+  margin: 0;
+  min-height: 0;
   overflow: auto;
   font-size: 10px;
   line-height: 1.5;
