@@ -155,16 +155,9 @@ const ContextPane: React.FC = () => {
 
   return (
     <>
-      <div className="rhead">
-        <h3>ノート</h3>
-        <span className="n" data-testid="note-block-count">
-          {blocks.length > 0 ? blocks.length : ''}
-        </span>
-      </div>
-
       {pack && (
-        <div className="basebar">
-          <label className="basebar-label">用途</label>
+        <div className="rhead">
+          <h3 className="rhead-title">コンテキスト</h3>
           <select
             className="basebar-select"
             data-testid="base-preset-select"
@@ -181,12 +174,13 @@ const ContextPane: React.FC = () => {
               </option>
             ))}
           </select>
-          {!readOnly && (
+          <span className="sp" />
+          {!readOnly && !promptEditorOpen && (
             <button
-              className={`basebar-tune${promptEditorOpen ? ' open' : ''}`}
+              className="basebar-tune"
               data-testid="custom-prompt-toggle"
               title="この会話専用の指示文を上書きします"
-              onClick={() => setPromptEditorOpen((v) => !v)}
+              onClick={() => setPromptEditorOpen(true)}
             >
               指示を調整
             </button>
@@ -286,13 +280,15 @@ const ContextPane: React.FC = () => {
               />
               会話全体もあわせて渡す
             </label>
-            <button
-              className={`npreview-toggle${previewOpen ? ' open' : ''}`}
-              data-testid="preview-toggle"
-              onClick={() => setPreviewOpen((v) => !v)}
-            >
-              プレビュー
-            </button>
+            {!previewOpen && (
+              <button
+                className="npreview-toggle"
+                data-testid="preview-toggle"
+                onClick={() => setPreviewOpen(true)}
+              >
+                プレビュー
+              </button>
+            )}
           </div>
           {blocks.length === 0 && (
             <p className="nfullnote">ブロック未追加のため会話全体を対象にします</p>

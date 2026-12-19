@@ -76,7 +76,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
 
     // 旧 meta.marks（決定・重要）が引用ブロックとして時刻順に並ぶ
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(document.querySelectorAll('.cblock').length).toBe(2)
     })
     expect(screen.getByTestId('quote-tag-legacy-mark-m1').textContent).toBe('決定')
     expect(screen.getByTestId('quote-tag-legacy-mark-m2').textContent).toBe('重要')

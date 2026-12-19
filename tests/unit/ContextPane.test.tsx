@@ -61,6 +61,9 @@ const lastPacks = (): ContextPack[] => {
   return patches.at(-1)!.meta!.contextPacks!
 }
 
+/** 表示中のブロックカード数（見出しカウントは廃止したため DOM を数える） */
+const blockCount = (): number => document.querySelectorAll('.cblock').length
+
 const memoTextarea = (): HTMLTextAreaElement =>
   document.querySelector<HTMLTextAreaElement>('[data-testid^="memo-text-"]')!
 
@@ -89,7 +92,7 @@ describe('ContextPane', () => {
     await act(async () => {
       screen.getByTestId('add-memo-block').click()
     })
-    expect(screen.getByTestId('note-block-count').textContent).toBe('1')
+    expect(blockCount()).toBe(1)
 
     fireEvent.change(memoTextarea(), { target: { value: '訂正: コエノトは KoeNote' } })
     await act(async () => {
@@ -110,13 +113,13 @@ describe('ContextPane', () => {
     await act(async () => {
       screen.getByTestId('add-memo-block').click()
     })
-    expect(screen.getByTestId('note-block-count').textContent).toBe('1')
+    expect(blockCount()).toBe(1)
     // 未入力のまま blur
     await act(async () => {
       fireEvent.blur(memoTextarea())
     })
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('')
+      expect(blockCount()).toBe(0)
     })
   })
 
@@ -157,7 +160,7 @@ describe('ContextPane', () => {
     await selectSession()
     // 旧 marks 由来の 2 引用ブロックがある
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     await act(async () => {
@@ -175,7 +178,7 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     const upper = screen.getByTestId('quote-block-legacy-mark-m1')
@@ -199,7 +202,7 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     await act(async () => {
@@ -229,7 +232,7 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     expect(screen.getByTestId('copy-for-ai').textContent).toContain('まとめる')
@@ -254,7 +257,7 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     expect(screen.queryByTestId('copy-preview')).toBeNull()
@@ -274,7 +277,7 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     fireEvent.click(screen.getByTestId('include-full-transcript'))
@@ -297,7 +300,7 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
     await waitFor(() => {
-      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+      expect(blockCount()).toBe(2)
     })
 
     // m1 は decision。1 回押すと question になる

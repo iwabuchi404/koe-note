@@ -463,32 +463,6 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 }
 .title-edit-btn:hover { color: var(--accent); background: var(--surface-hover); }
 .meta { color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.memo-toggle {
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  padding: 0;
-  cursor: pointer;
-}
-.memo-toggle:hover { color: var(--accent); }
-.memo {
-  width: 100%;
-  box-sizing: border-box;
-  border: 0;
-  background: var(--surface-hover);
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-  resize: vertical;
-  max-height: 240px;
-  overflow-y: auto;
-  display: block;
-}
 .play { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .playbtn {
   width: 32px;
@@ -781,9 +755,9 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 
 /* 右: 記録 */
 .right { display: flex; flex-direction: column; min-height: 0; }
-.rhead { display: flex; align-items: baseline; gap: 8px; padding: 6px 16px 8px; }
-.rhead h3 { margin: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-bold); }
-.rhead .n { font-size: var(--font-size-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.rhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px 8px; }
+.rhead-title { margin: 0; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--text-secondary); white-space: nowrap; }
+.rhead .sp { flex: 1; }
 .rbody { flex: 1; overflow: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .rbody > * { flex-shrink: 0; }
 .grp { display: flex; flex-direction: column; gap: 4px; }
@@ -824,14 +798,6 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .note-addmemo:hover { color: var(--text-primary); border-color: var(--text-faint); }
 .rhead .sp { flex: 1; }
 
-.basebar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 16px 8px;
-  font-size: var(--font-size-sm);
-}
-.basebar-label { color: var(--text-secondary); }
 .basebar-select {
   flex: 1;
   min-width: 0;
