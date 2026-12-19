@@ -40,7 +40,8 @@ export const PROMPT_TEXT = {
 
 const MARK_LABEL: Record<SessionMarkKind, string> = {
   important: '重要',
-  decision: '決定'
+  decision: '決定',
+  question: '疑問'
 }
 
 const SPEAKER_LABEL: Record<NonNullable<ConversationLine['speaker']>, string> = {

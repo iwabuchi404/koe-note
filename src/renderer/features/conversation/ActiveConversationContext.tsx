@@ -2,19 +2,50 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import type { SessionMark, SessionMarkKind } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
+import {
+  addBlock,
+  createDefaultPack,
+  deriveMarksFromPacks,
+  duplicateBlock as duplicateBlockPure,
+  moveBlock as moveBlockPure,
+  removeBlock as removeBlockPure,
+  resolveContextPacks,
+  resolveQuoteText,
+  updateBlock as updateBlockPure,
+  type BasePromptPresetId,
+  type ContextPack,
+  type MemoContextBlock,
+  type MemoLabel,
+  type QuoteContextBlock,
+  type QuoteTag
+} from '@shared/contextBlocks'
 import { defaultConversationTitle } from '@shared/conversationList'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useConversationData } from './useConversationData'
 import type { ConversationData } from './useConversationData'
-import { useSessionMarks } from './useSessionMarks'
+import { useSessionContextPacks } from './useSessionContextPacks'
 import { useSessionMeta } from './useSessionMeta'
 
-const overlaps = (m: SessionMark, range: { start: number; end: number }): boolean =>
-  range.start < m.end && m.start < range.end
+const overlapsRange = (a: { start: number; end: number }, b: { start: number; end: number }): boolean =>
+  a.start < b.end && b.start < a.end
 
 const sourceSpeaker = (sourceId: string | undefined): ConversationLine['speaker'] =>
   sourceId === 'microphone' ? 'me' : sourceId === 'desktop' ? 'other' : null
+
+/**
+ * 先頭パックだけを差し替えるヘルパー（Step 1 は単一パック運用）
+ *
+ * パック未生成（録音開始直後の読込完了前など）では既定パックを種にする。
+ * ここで追加を落とすと、録音開始直後のワンキー印が消えてしまうため。
+ */
+const mutateFirstPack = (
+  packs: ContextPack[],
+  mutate: (pack: ContextPack) => ContextPack
+): ContextPack[] => {
+  if (packs.length === 0) return [mutate(createDefaultPack())]
+  return [mutate(packs[0]), ...packs.slice(1)]
+}
 
 export interface ActiveConversationValue {
   /** 会話中（ライブ表示中）か */
@@ -24,6 +55,7 @@ export interface ActiveConversationValue {
   error: string | null
   /** 表示中の発言列（会話後はマージ済み、会話中はライブ） */
   lines: ConversationLine[]
+  /** 本文ハイライト用の印。SSOT は引用ブロックで、ここは導出値 */
   marks: SessionMark[]
   title: string
   memo: string | undefined
@@ -33,11 +65,31 @@ export interface ActiveConversationValue {
   updateSessionMeta: (meta: {
     title?: string
     memo?: string
-    marks?: SessionMark[]
   }) => Promise<void>
+  /** 右ペインのコンテキストノート先頭パック（未選択・旧形式以外で利用可能） */
+  activePack: ContextPack | null
+  /** ベース用途・カスタム指示・全文添付の更新 */
+  updateActivePack: (patch: {
+    basePromptPreset?: BasePromptPresetId
+    customPrompt?: string
+    includeFullTranscript?: boolean
+  }) => void
+  /** 引用ブロックの追加。重なる既存引用があるときはタグの更新になる */
+  addQuoteBlock: (input: { tag: QuoteTag; start: number; end: number }) => void
+  /** 空のメモブロックを末尾へ追加し id を返す（即フォーカス用）。不可時は null */
+  addMemoBlock: (label?: MemoLabel, atSeconds?: number) => string | null
+  updateBlock: (
+    id: string,
+    patch: Partial<Pick<MemoContextBlock, 'text' | 'label'>> & Partial<Pick<QuoteContextBlock, 'note' | 'tag'>>
+  ) => void
+  moveBlock: (id: string, direction: -1 | 1) => void
+  duplicateBlock: (id: string) => void
+  removeBlock: (id: string) => void
+  /** 印の追加（互換 API。内部では引用ブロックの追加・タグ更新になる） */
   addMark: (mark: { kind: SessionMarkKind; start: number; end: number }) => void
+  /** 範囲に重なる引用ブロックを外す（互換 API） */
   removeMarks: (range: { start: number; end: number }) => void
-  /** 中央本文の該当行へスクロール（記録パネルからのジャンプ用） */
+  /** 中央本文の該当行へスクロール（右ペインからのジャンプ用） */
   scrollToLine: (index: number) => void
   /** コピー結果のトースト（中央ペイン上部に2秒表示） */
   toast: string | null
@@ -61,8 +113,9 @@ export const useActiveConversation = (): ActiveConversationValue => {
 /**
  * 表示中の会話（選択中 or 録音中）を中央・右ペインで共有する
  *
- * 中央・右が別々に sessionLoad すると印の更新が同期しないため、
+ * 中央・右が別々に sessionLoad すると印・ブロックの更新が同期しないため、
  * ここを唯一のデータソースにする。
+ * 印（marks）は引用ブロックから導出する派生値で、SSOT は meta.contextPacks。
  */
 export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }> = ({
   children
@@ -71,7 +124,7 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
   const { isRecording, recordingData, recordingFile } = useRecordingContext()
   const post = useConversationData(selection)
   const sessionId = isRecording ? recordingFile?.sessionId ?? null : null
-  const liveMarks = useSessionMarks(sessionId)
+  const livePacks = useSessionContextPacks(sessionId)
   const liveMeta = useSessionMeta(sessionId)
 
   // 会話中: 録音チャンクの文字起こしテキストを時刻順の会話行に変換
@@ -100,13 +153,161 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
   const live = isRecording
   const data = live ? null : post.data
   const lines = live ? liveLines : data?.lines ?? []
-  const marks = live ? liveMarks.marks : data?.marks ?? []
   const readOnly = live ? sessionId === null : (data?.readOnly ?? true)
 
-  const updateSessionMeta = useCallback(
-    async (meta: { title?: string; memo?: string; marks?: SessionMark[] }): Promise<void> => {
+  // コンテキストノートのパック列（Step 1 は先頭のみ操作）
+  const packs = useMemo<ContextPack[]>(() => {
+    if (live) return livePacks.packs
+    if (!data?.session) return []
+    return resolveContextPacks(data.session.meta)
+  }, [live, livePacks.packs, data?.session])
+
+  const activePack = packs[0] ?? null
+
+  // 印は引用ブロックから導出する（本文ハイライト・帯・プロンプト共通の SSOT）
+  const marks = useMemo(() => deriveMarksFromPacks(packs), [packs])
+
+  // 会話後パックの永続化。contextPacks と導出 marks を同じパッチで書き、
+  // session.json を直接読む経路（検索等）とも整合させる
+  const mutatePostPacks = useCallback(
+    (mutator: (packs: ContextPack[]) => ContextPack[]): void => {
+      if (!data?.session || data.readOnly) return
+      const next = mutator(resolveContextPacks(data.session.meta))
+      void post.updateSessionMeta({ contextPacks: next, marks: deriveMarksFromPacks(next) })
+    },
+    [data, post]
+  )
+
+  const mutatePacks = useCallback(
+    (mutator: (packs: ContextPack[]) => ContextPack[]): void => {
       if (live) {
-        // 会話中も当該セッションの title/memo を永続化（marks は useSessionMarks 側）
+        livePacks.mutatePacks(mutator)
+        return
+      }
+      mutatePostPacks(mutator)
+    },
+    [live, livePacks, mutatePostPacks]
+  )
+
+  const linesRef = useRef<ConversationLine[]>(lines)
+  linesRef.current = lines
+
+  const addQuoteBlock = useCallback(
+    (input: { tag: QuoteTag; start: number; end: number }): void => {
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => {
+          // 重なる既存引用があるときはタグの更新（1行1印の踏襲）
+          const existing = pack.blocks.find(
+            (b): b is QuoteContextBlock => b.type === 'quote' && overlapsRange(b, input)
+          )
+          if (existing) {
+            return { ...pack, blocks: updateBlockPure(pack.blocks, existing.id, { tag: input.tag }) }
+          }
+          const probe: QuoteContextBlock = {
+            id: crypto.randomUUID(),
+            type: 'quote',
+            tag: input.tag,
+            start: input.start,
+            end: input.end,
+            createdAt: new Date().toISOString()
+          }
+          // 退避用テキスト: 現在の行から解決できる範囲をスナップショットする
+          const resolved = resolveQuoteText(probe, linesRef.current)
+          const block: QuoteContextBlock = resolved.text
+            ? { ...probe, fallbackText: resolved.text }
+            : probe
+          return { ...pack, blocks: addBlock(pack.blocks, block) }
+        })
+      )
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const addMemoBlock = useCallback(
+    (label: MemoLabel = 'note', atSeconds?: number): string | null => {
+      if (readOnly) return null
+      const id = crypto.randomUUID()
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({
+          ...pack,
+          blocks: addBlock(pack.blocks, {
+            id,
+            type: 'memo',
+            label,
+            text: '',
+            ...(atSeconds !== undefined ? { atSeconds } : {}),
+            createdAt: new Date().toISOString()
+          })
+        }))
+      )
+      return id
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const updateBlock = useCallback(
+    (
+      id: string,
+      patch: Partial<Pick<MemoContextBlock, 'text' | 'label'>> & Partial<Pick<QuoteContextBlock, 'note' | 'tag'>>
+    ): void => {
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({ ...pack, blocks: updateBlockPure(pack.blocks, id, patch) }))
+      )
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const moveBlock = useCallback(
+    (id: string, direction: -1 | 1): void => {
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({ ...pack, blocks: moveBlockPure(pack.blocks, id, direction) }))
+      )
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const duplicateBlock = useCallback(
+    (id: string): void => {
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({
+          ...pack,
+          blocks: duplicateBlockPure(pack.blocks, id, crypto.randomUUID())
+        }))
+      )
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const removeBlock = useCallback(
+    (id: string): void => {
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({ ...pack, blocks: removeBlockPure(pack.blocks, id) }))
+      )
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const updateActivePack = useCallback(
+    (patch: {
+      basePromptPreset?: BasePromptPresetId
+      customPrompt?: string
+      includeFullTranscript?: boolean
+    }): void => {
+      if (readOnly) return
+      mutatePacks((packs) => mutateFirstPack(packs, (pack) => ({ ...pack, ...patch })))
+    },
+    [readOnly, mutatePacks]
+  )
+
+  const updateSessionMeta = useCallback(
+    async (meta: { title?: string; memo?: string }): Promise<void> => {
+      if (live) {
+        // 会話中も当該セッションの title/memo を永続化
         liveMeta.update({ title: meta.title, memo: meta.memo })
         if (meta.title !== undefined) refreshConversations()
         return
@@ -116,33 +317,28 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     [live, liveMeta, post, refreshConversations]
   )
 
+  // 互換 API: 印の追加は引用ブロック追加（または重なる引用のタグ更新）に相当
   const addMark = useCallback(
     (mark: { kind: SessionMarkKind; start: number; end: number }): void => {
-      if (live) {
-        liveMarks.addMark(mark)
-        return
-      }
-      if (!data || data.readOnly) return
-      // 1行1印: 対象に重なる既存の印は置き換える
-      const next = [
-        ...data.marks.filter((m) => !overlaps(m, mark)),
-        { ...mark, id: crypto.randomUUID() }
-      ]
-      void post.updateSessionMeta({ marks: next })
+      addQuoteBlock({ tag: mark.kind, start: mark.start, end: mark.end })
     },
-    [live, liveMarks, data, post]
+    [addQuoteBlock]
   )
 
+  // 互換 API: 範囲に重なる引用ブロックを外す
   const removeMarks = useCallback(
     (range: { start: number; end: number }): void => {
-      if (live) {
-        liveMarks.removeMarks(range)
-        return
-      }
-      if (!data || data.readOnly) return
-      void post.updateSessionMeta({ marks: data.marks.filter((m) => !overlaps(m, range)) })
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({
+          ...pack,
+          blocks: pack.blocks.filter(
+            (b) => !(b.type === 'quote' && overlapsRange(b, range))
+          )
+        }))
+      )
     },
-    [live, liveMarks, data, post]
+    [readOnly, mutatePacks]
   )
 
   const scrollToLine = useCallback((index: number): void => {
@@ -173,6 +369,14 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     startedAt: live ? recordingData.startTime : data?.startedAt ?? null,
     readOnly,
     updateSessionMeta,
+    activePack,
+    updateActivePack,
+    addQuoteBlock,
+    addMemoBlock,
+    updateBlock,
+    moveBlock,
+    duplicateBlock,
+    removeBlock,
     addMark,
     removeMarks,
     scrollToLine,

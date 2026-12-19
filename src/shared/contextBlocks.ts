@@ -219,20 +219,34 @@ export function resolveContextPacks(meta: SessionMeta | undefined): ContextPack[
 /**
  * パック群から従来の印一覧を導出する（Step 1 は先頭パックのみを編集対象とする）
  *
- * quote ブロックのうち important / decision を SessionMark へ射影し、
+ * quote ブロックのうち important / decision / question を SessionMark へ射影し、
  * 中央ペインの行ハイライト・タイムライン・従来プロンプトに流用する。
- * question / none は印ではないため含めない。
+ * none はハイライトしない引用のため含めない。
  */
 export function deriveMarksFromPacks(packs: ContextPack[]): SessionMark[] {
   const first = packs[0]
   if (!first) return []
   return first.blocks
-    .filter((b): b is QuoteContextBlock => b.type === 'quote' && (b.tag === 'important' || b.tag === 'decision'))
-    .map((b) => ({ id: b.id, kind: b.tag as 'important' | 'decision', start: b.start, end: b.end }))
+    .filter(
+      (b): b is QuoteContextBlock =>
+        b.type === 'quote' && (b.tag === 'important' || b.tag === 'decision' || b.tag === 'question')
+    )
+    .map((b) => ({ id: b.id, kind: b.tag as 'important' | 'decision' | 'question', start: b.start, end: b.end }))
     .sort((a, b) => a.start - b.start)
 }
 
+/** 既定の空パックを作る（初回のブロック追加時など、パック未生成のときの種） */
+export function createDefaultPack(): ContextPack {
+  return {
+    id: DEFAULT_PACK_ID,
+    basePromptPreset: DEFAULT_BASE_PRESET,
+    includeFullTranscript: true,
+    blocks: []
+  }
+}
+
 /* ---------- ブロック操作（すべてイミュータブル） ---------- */
+
 
 export function addBlock(blocks: ContextBlock[], block: ContextBlock): ContextBlock[] {
   return [...blocks, block]

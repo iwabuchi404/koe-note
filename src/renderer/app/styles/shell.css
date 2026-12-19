@@ -635,6 +635,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .ln mark { color: inherit; border-radius: 3px; padding: 2px 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .ln mark.mki { background: var(--mark-important-bg); }
 .ln mark.mkd { background: var(--mark-decision-bg); }
+.ln mark.mkq { background: var(--mark-question-bg); }
 .title-edit {
   font: inherit;
   font-size: 18px;

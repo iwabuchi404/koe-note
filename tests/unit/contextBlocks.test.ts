@@ -113,7 +113,7 @@ describe('resolveContextPacks', () => {
 })
 
 describe('deriveMarksFromPacks', () => {
-  it('important/decision の引用のみ印へ射影し、開始秒でソートする', () => {
+  it('important/decision/question の引用を印へ射影し、開始秒でソートする', () => {
     const packs: ContextPack[] = [{
       id: 'p',
       basePromptPreset: 'summary',
@@ -128,6 +128,7 @@ describe('deriveMarksFromPacks', () => {
     const marks = deriveMarksFromPacks(packs)
     expect(marks).toEqual([
       { id: 'q3', kind: 'important', start: 10, end: 20 },
+      { id: 'q2', kind: 'question', start: 60, end: 70 },
       { id: 'q1', kind: 'decision', start: 120, end: 130 }
     ])
   })
