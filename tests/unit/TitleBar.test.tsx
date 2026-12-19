@@ -160,6 +160,27 @@ describe('TitleBar（S10: 音源メニュー）', () => {
     })
   })
 
+  it('開始ボタン押下で録音開始後に新セッションが自動選択される', async () => {
+    await renderBar()
+    // renderBar 内で sess-1 が選択済み。開始すると新セッションに切り替わるはず
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('new-conversation'))
+    })
+    await waitFor(() => {
+      expect(probe.ctx!.isRecording).toBe(true)
+    })
+    const sessionId = probe.ctx!.recordingFile?.sessionId
+    expect(sessionId).toBeTruthy()
+    expect(sessionId).not.toBe('sess-1')
+    await waitFor(() => {
+      expect(wsProbe.ws!.selection).toEqual({ kind: 'session', sessionId })
+    })
+    // 後始末: 停止
+    await act(async () => {
+      await probe.ctx!.stopRecording()
+    })
+  })
+
   it('ST-1: 開始ボタンに現在の音源ラベルが表示される', async () => {
     await renderBar()
     expect(screen.getByTestId('new-conversation').textContent).toBe('● 新しい会話 · マイク')

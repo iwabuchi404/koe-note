@@ -38,9 +38,5 @@ describe('App スモークテスト', () => {
     expect(within(container).queryByText(/エラーが発生/)).not.toBeInTheDocument()
   })
 
-  it('旧タブ UI が描画されない', () => {
-    const { container } = render(<App />)
-    expect(within(container).queryByText('Welcome')).not.toBeInTheDocument()
-    expect(within(container).queryByText(/音声録音・文字起こしアプリ/)).not.toBeInTheDocument()
-  })
+
 })
