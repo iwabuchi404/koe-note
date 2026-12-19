@@ -134,7 +134,7 @@ function createWindow(): void {
   // HTMLファイルの読み込み
   if (isDev) {
     mainWindow.loadURL('http://localhost:3000');
-    if (!mainWindow.webContents.isDevToolsOpened()) {
+    if (!mainWindow.webContents.isDevToolsOpened() && !process.env.KOENOTE_NO_DEVTOOLS) {
       mainWindow.webContents.openDevTools();
     }
   } else {
