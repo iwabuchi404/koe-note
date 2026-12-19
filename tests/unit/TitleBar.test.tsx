@@ -16,6 +16,8 @@ import {
 } from '@renderer/features/recording/RecordingContext'
 import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import { SettingsModalProvider } from '@renderer/features/settings/SettingsModalContext'
+import { AudioImportProvider } from '@renderer/features/library/AudioImportContext'
 import TitleBar from '@renderer/app/components/TitleBar/TitleBar'
 import { createMockElectronAPI } from '../mocks/mockElectronAPI'
 import {
@@ -79,9 +81,13 @@ describe('TitleBar（S10: 音源メニュー）', () => {
         <SettingsProvider>
           <WorkspaceProvider>
             <RecordingProvider>
-              <Probe />
-              <WsProbe />
-              <TitleBar />
+              <SettingsModalProvider>
+                <AudioImportProvider>
+                  <Probe />
+                  <WsProbe />
+                  <TitleBar />
+                </AudioImportProvider>
+              </SettingsModalProvider>
             </RecordingProvider>
           </WorkspaceProvider>
         </SettingsProvider>
@@ -192,8 +198,12 @@ describe('TitleBar（S10: 音源メニュー）', () => {
         <SettingsProvider>
           <WorkspaceProvider>
             <RecordingProvider>
-              <Probe />
-              <TitleBar />
+              <SettingsModalProvider>
+                <AudioImportProvider>
+                  <Probe />
+                  <TitleBar />
+                </AudioImportProvider>
+              </SettingsModalProvider>
             </RecordingProvider>
           </WorkspaceProvider>
         </SettingsProvider>
@@ -201,6 +211,82 @@ describe('TitleBar（S10: 音源メニュー）', () => {
     })
     expect(screen.queryByTestId('new-conversation')).toBeNull()
     expect(screen.queryByTestId('new-conversation-menu')).toBeNull()
+  })
+
+
+  it('アプリメニュー: ボタン押下でメニューが開き項目が表示される', async () => {
+    await renderBar()
+    expect(screen.queryByTestId('app-menu-popup')).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu'))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('app-menu-popup')).toBeTruthy()
+    })
+    expect(screen.getByTestId('app-menu-open-file').textContent).toContain('ファイルを開く')
+    expect(screen.getByTestId('app-menu-open-settings').textContent).toContain('設定を開く')
+    expect(screen.getByTestId('app-menu-quit').textContent).toContain('アプリを終了する')
+  })
+
+  it('アプリメニュー: 「ファイルを開く」で選択ファイルが取り込まれる', async () => {
+    await renderBar()
+    const wavBytes = new Uint8Array([82, 73, 70, 70])
+    const selectMock = vi.fn().mockResolvedValue({ name: 'sample.wav', data: wavBytes })
+    window.electronAPI.selectAudioFile = selectMock
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu-open-file'))
+    })
+    await waitFor(() => {
+      expect(selectMock.mock.calls.length).toBe(1)
+    })
+    // メニューは閉じる
+    await waitFor(() => {
+      expect(screen.queryByTestId('app-menu-popup')).toBeNull()
+    })
+  })
+
+  it('アプリメニュー: 「ファイルを開く」キャンセル時は何もしない', async () => {
+    await renderBar()
+    const selectMock = vi.fn().mockResolvedValue(null)
+    window.electronAPI.selectAudioFile = selectMock
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu-open-file'))
+    })
+    // エラーなく終了する
+    expect(selectMock.mock.calls.length).toBe(1)
+  })
+
+  it('アプリメニュー: 「アプリを終了する」で windowClose が呼ばれる', async () => {
+    await renderBar()
+    const closeSpy = vi.spyOn(window.electronAPI, 'windowClose')
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu-quit'))
+    })
+    await waitFor(() => {
+      expect(closeSpy).toHaveBeenCalled()
+    })
+  })
+
+  it('アプリメニュー: 「設定を開く」で設定モーダルが開く', async () => {
+    await renderBar()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu'))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('app-menu-open-settings'))
+    })
+    await waitFor(() => {
+      expect(document.querySelector('.sm-overlay')).not.toBeNull()
+    })
   })
 
 })

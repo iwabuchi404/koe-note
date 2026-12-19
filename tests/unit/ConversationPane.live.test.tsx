@@ -55,6 +55,45 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(screen.queryByTestId('ideas-button')).toBeNull()
   })
 
+
+  it('録音中に過去の会話を選択すると会話後ビューに切り替わり、録音セッションに戻すとライブに戻る', async () => {
+    await renderPane()
+
+    // 録音開始 → ライブ表示
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(screen.getByTestId('rec-badge')).toBeTruthy()
+    const recordingSessionId = probe.ctx!.recordingFile?.sessionId
+    expect(recordingSessionId).toBeTruthy()
+
+    // 過去の会話を選択 → ライブ UI が消えて会話後ビューが開く（録音は継続）
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: SESSION_ID + '_past' })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('conversation-title')).toBeTruthy()
+    })
+    expect(screen.queryByTestId('rec-badge')).toBeNull()
+    expect(screen.queryByTestId('stop-recording')).toBeNull()
+    // 録音自体は継続している
+    expect(probe.ctx!.isRecording).toBe(true)
+
+    // 録音中セッションに選択を戻す → ライブビューに復帰
+    await act(async () => {
+      probe.ws!.select({ kind: 'session', sessionId: recordingSessionId! })
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('rec-badge')).toBeTruthy()
+    })
+    expect(screen.getByTestId('stop-recording')).toBeTruthy()
+
+    // 停止して後始末
+    await act(async () => {
+      screen.getByTestId('stop-recording').click()
+    })
+  })
+
   it('ST-1: 空状態は音源ラジオに保存済み選択が反映される（UP-3）', async () => {
     window.localStorage.setItem('koeNote_sourceChoice', 'both')
     await renderPane()

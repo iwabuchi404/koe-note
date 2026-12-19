@@ -70,6 +70,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     // ---- ダイアログ ----
     selectFolder: vi.fn().mockResolvedValue('/mock/folder'),
     selectFile: vi.fn().mockResolvedValue({ path: '/mock/file.mp3', name: 'file.mp3' }),
+    selectAudioFile: vi.fn().mockResolvedValue(null),
     saveFileDialog: vi.fn().mockResolvedValue({ path: '/mock/export.mp3' }),
 
     // ---- ファイル操作 ----

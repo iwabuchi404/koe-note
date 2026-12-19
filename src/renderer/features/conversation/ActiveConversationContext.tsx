@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionMark, SessionMarkKind } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
@@ -27,6 +27,7 @@ import { useConversationData } from './useConversationData'
 import type { ConversationData } from './useConversationData'
 import { useSessionContextPacks } from './useSessionContextPacks'
 import { useSessionMeta } from './useSessionMeta'
+import { isLiveSelection } from './liveSelection'
 
 const overlapsRange = (a: { start: number; end: number }, b: { start: number; end: number }): boolean =>
   a.start < b.end && b.start < a.end
@@ -153,10 +154,32 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
       .sort((a, b) => a.start - b.start)
   }, [recordingData.chunks, recordingData.startTime, recordingData.recordingSettings.chunkDuration])
 
-  const live = isRecording
+  // 録音はバックグラウンド進行。ライブ表示にするのは「録音中セッションを選択中」のときだけで、
+  // 過去の会話を選んでいる間は会話後ビューを開ける（録音は継続する）
+  const live = isLiveSelection(isRecording, selection, isRecording ? recordingFile?.sessionId ?? null : null)
   const data = live ? null : post.data
   const lines = live ? liveLines : data?.lines ?? []
   const readOnly = live ? sessionId === null : (data?.readOnly ?? true)
+
+  // ライブ→会話後の遷移（停止）で、表示中セッションを読み直す。
+  // 選択が録音開始時のままだと select() が変化せず useConversationData の再読込が
+  // 走らないため、停止直後の表示が録音開始時点の空 transcript のまま残ってしまう。
+  // 録音中に別の会話を開いている場合は対象外なのでリロードしない
+  const liveSessionIdRef = useRef<string | null>(null)
+  if (live) liveSessionIdRef.current = sessionId
+  const prevLiveRef = useRef(live)
+  useEffect(() => {
+    const wasLive = prevLiveRef.current
+    prevLiveRef.current = live
+    if (!wasLive || live) return
+    if (
+      selection?.kind === "session" &&
+      liveSessionIdRef.current !== null &&
+      selection.sessionId === liveSessionIdRef.current
+    ) {
+      void post.reload()
+    }
+  }, [live, selection, post])
 
   // コンテキストノートのパック列（Step 1 は先頭のみ操作）
   const packs = useMemo<ContextPack[]>(() => {

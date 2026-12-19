@@ -9,7 +9,7 @@ import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import PortalMenu from '@renderer/shared/PortalMenu'
 import { IconEllipsis } from '@renderer/shared/icons'
 import { useConversationList } from './useConversationList'
-import { useAudioImport } from './useAudioImport'
+import { useAudioImportContext } from './AudioImportContext'
 
 const STATUS_LABEL: Record<ConversationStatus, { text: string; className: string }> = {
   recording: { text: '● 録音中', className: 'rec' },
@@ -32,7 +32,7 @@ const ConversationList: React.FC = () => {
   const { selection, select, focusConversation, refreshConversations } = useWorkspace()
   const { groups, query, setQuery, hitsFor } = useConversationList()
   // 外部音声ファイルの D&D 取り込み（MT-4）
-  const { status: importStatus, importFiles } = useAudioImport()
+  const { status: importStatus, importFiles } = useAudioImportContext()
   const [dragging, setDragging] = useState(false)
   // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
   const [renamingKey, setRenamingKey] = useState<string | null>(null)

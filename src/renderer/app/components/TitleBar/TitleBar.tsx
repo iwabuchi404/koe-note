@@ -3,7 +3,11 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useWorkspace, SourceChoice, SOURCE_LABELS } from '@renderer/features/workspace/WorkspaceContext'
 import { useStartConversation } from '@renderer/features/workspace/useStartConversation'
+import { useSettingsModal } from '@renderer/features/settings/SettingsModalContext'
+import { useAudioImportContext } from '@renderer/features/library/AudioImportContext'
 import { filterSelectableAudioInputs } from '@renderer/shared/utils/audioDevices'
+import PortalMenu from '@renderer/shared/PortalMenu'
+import { IconMenu } from '@renderer/shared/icons'
 
 const logger = LoggerFactory.getLogger(LogCategories.APP)
 
@@ -20,11 +24,40 @@ const SOURCE_OPTIONS: Array<{ value: SourceChoice; label: string }> = [
 const TitleBar: React.FC = () => {
   const [isMaximized, setIsMaximized] = useState<boolean>(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [appMenuAnchor, setAppMenuAnchor] = useState<HTMLElement | null>(null)
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
   const menuRef = useRef<HTMLDivElement>(null)
   const { isRecording, isStarting } = useRecordingContext()
   const { selection, sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
   const startConversation = useStartConversation()
+  const { openSettings } = useSettingsModal()
+  const { importFiles } = useAudioImportContext()
+
+  // アプリケーションメニュー: ファイルを開く（音声取り込み）
+  const handleOpenFile = useCallback(async (): Promise<void> => {
+    setAppMenuAnchor(null)
+    try {
+      const result = await window.electronAPI.selectAudioFile()
+      if (!result) return
+      await importFiles([new File([result.data], result.name)])
+    } catch (error) {
+      logger.error('ファイルを開くエラー:', error)
+    }
+  }, [importFiles])
+
+  const handleOpenSettings = useCallback((): void => {
+    setAppMenuAnchor(null)
+    openSettings('general')
+  }, [openSettings])
+
+  const handleQuit = useCallback(async (): Promise<void> => {
+    setAppMenuAnchor(null)
+    try {
+      await window.electronAPI.windowClose()
+    } catch (error) {
+      logger.error('アプリ終了エラー:', error)
+    }
+  }, [])
 
   // 最大化状態を取得
   useEffect(() => {
@@ -103,6 +136,38 @@ const TitleBar: React.FC = () => {
         <i />
         KoeNote
       </div>
+      <button
+        className="appmenu-btn"
+        data-testid="app-menu"
+        aria-label="アプリケーションメニュー"
+        aria-expanded={appMenuAnchor !== null}
+        onClick={(e) => {
+          // currentTarget はイベントディスパッチ後に null 化されるため先に捕捉する
+          const el = e.currentTarget
+          setAppMenuAnchor((prev) => (prev ? null : el))
+        }}
+      >
+        <IconMenu size={14} />
+      </button>
+      {appMenuAnchor && (
+        <PortalMenu
+          anchor={appMenuAnchor}
+          onClose={() => setAppMenuAnchor(null)}
+          className="srcmenu"
+          testId="app-menu-popup"
+        >
+          <button className="srcmenu-item" data-testid="app-menu-open-file" role="menuitem" onClick={() => { void handleOpenFile() }}>
+            ファイルを開く
+          </button>
+          <button className="srcmenu-item" data-testid="app-menu-open-settings" role="menuitem" onClick={handleOpenSettings}>
+            設定を開く
+          </button>
+          <div className="srcmenu-sep" />
+          <button className="srcmenu-item" data-testid="app-menu-quit" role="menuitem" onClick={() => { void handleQuit() }}>
+            アプリを終了する
+          </button>
+        </PortalMenu>
+      )}
       <span className="sp" />
       {!isRecording && Boolean(selection) && (
         <div className="newbtn-wrap" ref={menuRef}>

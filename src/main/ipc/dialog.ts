@@ -2,6 +2,7 @@
  * dialog:* — ファイル/フォルダ選択ダイアログ
  */
 import { dialog } from 'electron'
+import fs from 'fs'
 import path from 'path'
 import { handle } from './handle'
 import type { MainContext } from './context'
@@ -50,6 +51,33 @@ export function registerDialogIpc(ctx: MainContext): void {
     const filePath = result.filePaths[0];
     const name = path.basename(filePath);
     return { path: filePath, name };
+  });
+
+  // 音声ファイルを選んで内容まで読み込む（外部ファイルの取り込み用）
+  // ダイアログでユーザーが明示的に選んだファイルだけを読むため、
+  // 任意パスを読める汎用 IPC は用意しない
+  handle('dialog:selectAudioFile', async (): Promise<{ name: string; data: Uint8Array } | null> => {
+    const mainWindow = ctx.getMainWindow()
+    if (!mainWindow) {
+      return null;
+    }
+
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      title: '音声ファイルを開く',
+      filters: [
+        { name: '音声ファイル', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wma', 'webm'] },
+        { name: 'すべてのファイル', extensions: ['*'] }
+      ]
+    });
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+
+    const filePath = result.filePaths[0];
+    const data = fs.readFileSync(filePath);
+    return { name: path.basename(filePath), data: new Uint8Array(data) };
   });
 
   // 保存先選択ダイアログ（キャンセルは null）

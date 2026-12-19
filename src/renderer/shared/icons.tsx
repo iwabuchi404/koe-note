@@ -12,6 +12,15 @@ interface IconProps {
   size?: number
 }
 
+/** ハンバーガー（アプリケーションメニュー用） */
+export const IconMenu: React.FC<IconProps> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <rect x="2" y="3.5" width="12" height="1.8" rx="0.9" fill="currentColor" />
+    <rect x="2" y="7.1" width="12" height="1.8" rx="0.9" fill="currentColor" />
+    <rect x="2" y="10.7" width="12" height="1.8" rx="0.9" fill="currentColor" />
+  </svg>
+)
+
 /** 横三点リーダ（メニュー開閉用） */
 export const IconEllipsis: React.FC<IconProps> = ({ size = 16 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">

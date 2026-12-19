@@ -3,7 +3,7 @@ import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useTranscriptionStatus } from '@renderer/features/transcription/useTranscriptionStatus'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES, TRANSCRIPTION_ENGINE_LABELS } from '@shared/speechCpp'
-import SettingsModal from '@renderer/features/settings/SettingsModal'
+import { useSettingsModal } from '@renderer/features/settings/SettingsModalContext'
 
 const HEALTH_LABEL: Record<string, string> = {
   ok: '文字起こし準備OK',
@@ -26,7 +26,7 @@ const StatusBar: React.FC = () => {
     : settings.transcription.model
   const { health, queue, jobError } = useTranscriptionStatus(engine, activeModel)
   const { isRecording, isStarting } = useRecordingContext()
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const { openSettings } = useSettingsModal()
   // UP-6: エラー詳細ポップオーバー（クリックで開閉・外クリックで閉じる）
   const [errorDetailOpen, setErrorDetailOpen] = useState(false)
   const errorWrapRef = useRef<HTMLSpanElement>(null)
@@ -46,13 +46,7 @@ const StatusBar: React.FC = () => {
   useEffect(() => {
     if (!jobError) setErrorDetailOpen(false)
   }, [jobError])
-  const [settingsTab, setSettingsTab] = useState<'general' | 'models'>('general')
   const abnormal = health === 'server-stopped' || health === 'model-missing'
-
-  const openSettings = (tab: 'general' | 'models') => {
-    setSettingsTab(tab)
-    setIsSettingsOpen(true)
-  }
 
   // 録音状態を優先して出す（停止・異常より「いま何が起きているか」が正しい状態）
   const statusText = isRecording
@@ -115,13 +109,6 @@ const StatusBar: React.FC = () => {
       >
         ⚙ 設定
       </button>
-      {isSettingsOpen && (
-        <SettingsModal
-          isOpen={isSettingsOpen}
-          onClose={() => setIsSettingsOpen(false)}
-          initialTab={settingsTab}
-        />
-      )}
     </div>
   )
 }

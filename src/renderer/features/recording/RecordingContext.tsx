@@ -91,7 +91,8 @@ interface RecordingContextType {
   recordingFile: AudioFile | null
   
   // アクション
-  startRecording: (config: AdvancedRecordingConfig) => Promise<void>
+  /** 成功時は v2 セッション ID（セッション作成に失敗した場合でも録音自体は続くため null になりうる） */
+  startRecording: (config: AdvancedRecordingConfig) => Promise<string | null>
   stopRecording: () => Promise<Blob | null>
   updateConfig: (newConfig: Partial<AdvancedRecordingConfig>) => void
   
@@ -308,7 +309,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const startRecording = useCallback(async (config: AdvancedRecordingConfig) => {
     if (recordingData.isRecording || startingRef.current) {
       logger.warn('既に録音中です')
-      return
+      return null
     }
     startingRef.current = true
     setIsStarting(true)
@@ -521,6 +522,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 左ペインは setRecordingFile の変更で自動更新される
 
       logger.info('グローバル録音システム開始完了', { baseName: baseFileNameRef.current })
+
+      return recordingSessionRef.current?.id ?? null
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)

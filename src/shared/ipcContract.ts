@@ -62,6 +62,7 @@ export interface IpcContract {
   // ---- ダイアログ ----
   'dialog:selectFolder': { req: []; res: string | null }
   'dialog:selectFile': { req: [filters?: FileFilter[]]; res: SelectedFileResult | null }
+  'dialog:selectAudioFile': { req: []; res: { name: string; data: Uint8Array } | null }
   'dialog:saveFile': { req: [defaultName?: string, filters?: FileFilter[]]; res: { path: string } | null }
 
   // ---- ファイル操作 ----

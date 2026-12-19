@@ -11,6 +11,7 @@ import {
 } from '@shared/conversationList'
 import type { ConversationSearchHit } from '@shared/conversationSearch'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
+import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 
 /** 検索ヒットを項目キーで引けるよう kind:key にまとめる */
 function hitKey(kind: string, key: string): string {
@@ -38,6 +39,7 @@ export function useConversationList(): {
   hitsFor: (item: ConversationListItem) => ConversationSearchHit[]
 } {
   const { listRefreshKey } = useWorkspace()
+  const { isRecording, recordingFile } = useRecordingContext()
   const [items, setItems] = useState<ConversationListItem[]>([])
   const [query, setQuery] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -54,8 +56,14 @@ export function useConversationList(): {
           saveFolder ? window.electronAPI.getFileList(saveFolder) : Promise.resolve([])
         ])
         if (cancelled) return
+        const liveSessionId = isRecording ? recordingFile?.sessionId ?? null : null
         const rows = [
-          ...sessions.map(listItemFromSession),
+          ...sessions.map((session) => {
+            const item = listItemFromSession(session)
+            return liveSessionId !== null && item.key === liveSessionId
+              ? { ...item, status: 'recording' as const }
+              : item
+          }),
           ...files
             .map(listItemFromLegacyFile)
             .filter((item): item is ConversationListItem => item !== null)
@@ -72,7 +80,7 @@ export function useConversationList(): {
     return () => {
       cancelled = true
     }
-  }, [listRefreshKey])
+  }, [listRefreshKey, isRecording, recordingFile?.sessionId])
 
   // 全文検索（本文・メモ横断）。タイトル一致と合成する
   useEffect(() => {

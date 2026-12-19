@@ -8,6 +8,7 @@ import { useStartConversation } from '@renderer/features/workspace/useStartConve
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useActiveConversation } from './ActiveConversationContext'
 import PostConversationView from './PostConversationView'
+import { isLiveSelection } from './liveSelection'
 import LiveConversationView from './LiveConversationView'
 
 /**
@@ -18,8 +19,12 @@ import LiveConversationView from './LiveConversationView'
 const ConversationPane: React.FC = () => {
   const { selection, sourceChoice } = useWorkspace()
   const startConversation = useStartConversation()
-  const { isRecording, isStarting, startError, clearStartError } = useRecordingContext()
+  const { isRecording, isStarting, startError, clearStartError, recordingFile } = useRecordingContext()
   const { data, error, updateSessionMeta, toast } = useActiveConversation()
+
+  // 録音はバックグラウンド進行: ライブビューを出すのは録音中セッションの選択中だけ。
+  // 過去の会話を選んでいる間はそちらを開ける（録音は継続する）
+  const live = isLiveSelection(isRecording, selection, recordingFile?.sessionId ?? null)
 
   let content: React.ReactNode
 
@@ -33,7 +38,10 @@ const ConversationPane: React.FC = () => {
         </div>
       </div>
     )
-  } else if (!selection && !isRecording) {
+  } else if (live) {
+    // 会話中: ライブ本文・音量・案を出す（S5）
+    content = <LiveConversationView />
+  } else if (!selection) {
     content = (
       <div className="main-empty">
         <EmptyStartArea
@@ -43,9 +51,6 @@ const ConversationPane: React.FC = () => {
         />
       </div>
     )
-  } else if (isRecording) {
-    // 会話中: ライブ本文・音量・案を出す（S5）
-    content = <LiveConversationView />
   } else if (error) {
     // 会話後: 読み込み失敗
     content = (

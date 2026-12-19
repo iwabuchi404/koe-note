@@ -356,6 +356,8 @@ export interface ElectronAPI {
   // ---- ダイアログ ----
   selectFolder: () => Promise<string | null>
   selectFile: (filters?: FileFilter[]) => Promise<SelectedFileResult | null>
+  /** 音声ファイルを選択して内容まで読み込む（外部音声の取り込み用） */
+  selectAudioFile: () => Promise<{ name: string; data: Uint8Array } | null>
   /** 保存先選択ダイアログ。キャンセルは null */
   saveFileDialog: (defaultName?: string, filters?: FileFilter[]) => Promise<{ path: string } | null>
 

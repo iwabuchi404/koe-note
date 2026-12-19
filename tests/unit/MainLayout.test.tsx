@@ -11,6 +11,8 @@ import { act, render, screen, fireEvent } from '@testing-library/react'
 import React from 'react'
 import MainLayout from '@renderer/app/components/MainLayout/MainLayout'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
+import { AudioImportProvider } from '@renderer/features/library/AudioImportContext'
+import { SettingsModalProvider } from '@renderer/features/settings/SettingsModalContext'
 import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
 import { createMockElectronAPI } from '../mocks/mockElectronAPI'
@@ -27,8 +29,12 @@ const renderLayout = async () => {
       <SettingsProvider>
         <RecordingProvider>
           <WorkspaceProvider>
-            <WsProbe />
-            <MainLayout />
+            <SettingsModalProvider>
+              <AudioImportProvider>
+                <WsProbe />
+                <MainLayout />
+              </AudioImportProvider>
+            </SettingsModalProvider>
           </WorkspaceProvider>
         </RecordingProvider>
       </SettingsProvider>

@@ -7,6 +7,8 @@ import StatusBar from './components/StatusBar/StatusBar'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import { WorkspaceProvider } from '@renderer/features/workspace/WorkspaceContext'
 import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
+import { SettingsModalProvider } from '@renderer/features/settings/SettingsModalContext'
+import { AudioImportProvider } from '@renderer/features/library/AudioImportContext'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import { initializeLogger, enableLoggerDebugMode } from '@renderer/shared/utils/LoggerInitializer'
 
@@ -53,11 +55,15 @@ const App: React.FC = () => {
     <SettingsProvider>
       <RecordingProvider>
         <WorkspaceProvider>
-          <div className="app">
-            <TitleBar />
-            <MainLayout />
-            <StatusBar />
-          </div>
+          <SettingsModalProvider>
+            <AudioImportProvider>
+              <div className="app">
+                <TitleBar />
+                <MainLayout />
+                <StatusBar />
+              </div>
+            </AudioImportProvider>
+          </SettingsModalProvider>
         </WorkspaceProvider>
       </RecordingProvider>
     </SettingsProvider>

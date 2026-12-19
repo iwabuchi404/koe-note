@@ -30,6 +30,26 @@
   border-radius: var(--radius-sm);
   background: var(--accent);
 }
+
+.appmenu-btn {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: var(--spacing-md);
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.appmenu-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
 .sp { flex: 1; }
 
 /* 「● 新しい会話」＋ ▾ */
