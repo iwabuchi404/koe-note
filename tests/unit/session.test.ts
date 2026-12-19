@@ -404,6 +404,22 @@ describe('mergeSessionMeta', () => {
     expect(cleared.meta?.title).toBe('元タイトル')
   })
 
+  it('contextPacks をマージでき、undefined なら既存を保持する', () => {
+    const packs = [
+      {
+        id: 'pack-default',
+        basePromptPreset: 'summary' as const,
+        blocks: [{ id: 'mb1', type: 'memo' as const, label: 'note' as const, text: 'メモ' }]
+      }
+    ]
+    const withPacks = mergeSessionMeta(base, { contextPacks: packs })
+    expect(withPacks.meta?.contextPacks).toEqual(packs)
+    // 後続パッチで触らなければ保持される
+    const after = mergeSessionMeta(withPacks, { memo: '別キー更新' })
+    expect(after.meta?.contextPacks).toEqual(packs)
+    expect(after.meta?.memo).toBe('別キー更新')
+  })
+
   it('元の session を変更しない', () => {
     mergeSessionMeta(base, { memo: 'x' })
     expect(base.meta?.memo).toBeUndefined()

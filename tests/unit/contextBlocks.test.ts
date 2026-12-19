@@ -14,6 +14,7 @@ import {
   deriveMarksFromPacks,
   duplicateBlock,
   moveBlock,
+  moveBlockTo,
   removeBlock,
   resolveContextPacks,
   resolveQuoteText,
@@ -158,6 +159,15 @@ describe('ブロック操作（イミュータブル）', () => {
     expect(moveBlock(base, 'b', 1).map((b) => b.id)).toEqual(['a', 'c', 'b'])
     expect(moveBlock(base, 'a', -1).map((b) => b.id)).toEqual(['a', 'b', 'c'])
     expect(moveBlock(base, 'c', 1).map((b) => b.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('moveBlockTo は任意位置へ移動し、範囲外はクランプする', () => {
+    expect(moveBlockTo(base, 'c', 0).map((b) => b.id)).toEqual(['c', 'a', 'b'])
+    expect(moveBlockTo(base, 'a', 2).map((b) => b.id)).toEqual(['b', 'c', 'a'])
+    expect(moveBlockTo(base, 'a', 99).map((b) => b.id)).toEqual(['b', 'c', 'a'])
+    expect(moveBlockTo(base, 'c', -5).map((b) => b.id)).toEqual(['c', 'a', 'b'])
+    expect(moveBlockTo(base, 'missing', 1).map((b) => b.id)).toEqual(['a', 'b', 'c'])
+    expect(base.map((b) => b.id)).toEqual(['a', 'b', 'c'])
   })
 
   it('duplicateBlock は直後へ複製を挿入する', () => {
