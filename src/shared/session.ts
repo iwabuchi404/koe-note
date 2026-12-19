@@ -19,6 +19,7 @@
  */
 
 import type { AudioEncoding, AudioFormat } from './audioFormat'
+import type { ContextPack } from './contextBlocks'
 import { roundSeconds } from './audioFormat'
 
 export const SESSION_VERSION = 1
@@ -125,6 +126,8 @@ export interface SessionMeta {
   memo?: string
   /** 記録用の印 */
   marks?: SessionMark[]
+  /** 右ペインのコンテキストノート（AI へ渡すブロック列。doc/context-builder-plan.md） */
+  contextPacks?: ContextPack[]
   [key: string]: unknown
 }
 
@@ -318,12 +321,13 @@ export function withRecordingEnded(
  */
 export function mergeSessionMeta(
   session: Session,
-  patch: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks'>>
+  patch: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>
 ): Session {
   const defined: SessionMeta = {}
   if (patch.title !== undefined) defined.title = patch.title
   if (patch.memo !== undefined) defined.memo = patch.memo
   if (patch.marks !== undefined) defined.marks = patch.marks
+  if (patch.contextPacks !== undefined) defined.contextPacks = patch.contextPacks
   return { ...session, meta: { ...session.meta, ...defined } }
 }
 

@@ -15,6 +15,7 @@ import {
   type ConversationSearchResult
 } from '../../shared/conversationSearch'
 import { parseSession, type Session } from '../../shared/session'
+import { resolveContextPacks } from '../../shared/contextBlocks'
 import { parseTranscript } from '../../shared/transcript'
 import type { TranscriptionFile } from '../../shared/types'
 
@@ -46,6 +47,29 @@ function searchSessionDir(sessionDir: string, sessionId: string, query: string):
   if (memo) {
     const snippet = makeSnippet(memo, query)
     if (snippet) hits.push({ where: 'memo', snippet })
+  }
+
+  // コンテキストノート（右ペイン）のメモ本文・引用補足も検索対象にする
+  // memo ヒットとして扱い、旧 meta.memo との重複ヒットは抑制する
+  const seenMemoTexts = new Set<string>(memo ? [memo] : [])
+  for (const pack of resolveContextPacks(session.meta)) {
+    for (const block of pack.blocks) {
+      const texts: string[] = []
+      if (block.type === 'memo') {
+        texts.push(block.text)
+      } else {
+        if (block.note) texts.push(block.note)
+        if (block.fallbackText) texts.push(block.fallbackText)
+      }
+      for (const text of texts) {
+        if (seenMemoTexts.has(text)) continue
+        const snippet = makeSnippet(text, query)
+        if (snippet) {
+          hits.push({ where: 'memo', snippet })
+          seenMemoTexts.add(text)
+        }
+      }
+    }
   }
 
   for (const ref of session.transcripts) {

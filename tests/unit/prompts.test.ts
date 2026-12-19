@@ -19,6 +19,8 @@ import {
   type PromptInput
 } from '../../src/shared/prompts'
 import type { ConversationLine } from '../../src/shared/conversation'
+import { buildContextPackPrompt, BASE_PROMPT_PRESETS } from '../../src/shared/prompts'
+import type { ContextPack } from '../../src/shared/contextBlocks'
 import type { SessionMark } from '../../src/shared/session'
 
 const startedAt = new Date('2026-11-23T14:00:00')
@@ -182,5 +184,62 @@ describe('buildSummaryPrompt', () => {
     // 印なし発言には接頭辞なし
     expect(out).toContain('[14:00 自分] 定例始めます。')
     expect(out).not.toContain('【決定】[14:00')
+  })
+})
+describe('buildContextPackPrompt', () => {
+  const packOf = (blocks: ContextPack['blocks'], preset: ContextPack['basePromptPreset'] = 'summary'): ContextPack => ({
+    id: 'p1',
+    basePromptPreset: preset,
+    blocks
+  })
+
+  it('ブロック 0 件なら注目箇所セクションを出さず会話記録全体を載せる', () => {
+    const out = buildContextPackPrompt(packOf([]), baseInput)
+    expect(out).not.toContain('注目箇所と補足:')
+    expect(out).toContain('会話記録:')
+    expect(out).toContain('[14:00 自分] 定例始めます。')
+    expect(out).toContain(BASE_PROMPT_PRESETS.summary.request.split('\n')[0].slice(0, 10))
+  })
+
+  it('引用・メモブロックは並び順どおりに出力されタグ/ラベルの接頭辞が付く', () => {
+    const pack = packOf([
+      { id: 'q1', type: 'quote', tag: 'decision', start: 5 * 60, end: 5 * 60 + 30 },
+      { id: 'm1', type: 'memo', label: 'correction', text: '「コエノト」は正しくは KoeNote' },
+      { id: 'q2', type: 'quote', tag: 'question', start: 2 * 60, end: 2 * 60 + 30, note: '後で確認' }
+    ])
+    const out = buildContextPackPrompt(pack, baseInput)
+    expect(out).toContain('注目箇所と補足:')
+    // 【訂正】はリクエスト文言内にも出るため注目箇所セクション以降で順序を見る
+    const section = out.slice(out.indexOf('注目箇所と補足:'))
+    const decisionIdx = section.indexOf('【決定】')
+    const correctionIdx = section.indexOf('【訂正】')
+    const questionIdx = section.indexOf('【疑問】')
+    expect(decisionIdx).toBeGreaterThanOrEqual(0)
+    expect(correctionIdx).toBeGreaterThan(decisionIdx)
+    expect(questionIdx).toBeGreaterThan(correctionIdx)
+    expect(out).toContain('【訂正】「コエノト」は正しくは KoeNote')
+    expect(out).toContain('補足: 後で確認')
+    // 引用は時刻プレフィックス付きで本文テキストを引く
+    expect(out).toContain('[14:05 自分] 刷新を先にやりましょう。')
+  })
+
+  it('引用が本文未解決のとき fallbackText を使う', () => {
+    const pack = packOf([
+      { id: 'q1', type: 'quote', tag: 'important', start: 9999, end: 10000, fallbackText: '退避テキスト' }
+    ])
+    const out = buildContextPackPrompt(pack, baseInput)
+    expect(out).toContain('退避テキスト')
+    expect(out).not.toContain('（本文未解決）')
+  })
+
+  it('plain プリセットでは指示文を出力しない', () => {
+    const out = buildContextPackPrompt(packOf([], 'plain'), baseInput)
+    expect(out).not.toContain('整理してください')
+    expect(out).toContain('会話記録:')
+  })
+
+  it('summary プリセットは訂正優先の指示を含む', () => {
+    const out = buildContextPackPrompt(packOf([], 'summary'), baseInput)
+    expect(out).toContain('【訂正】のメモがある場合は')
   })
 })

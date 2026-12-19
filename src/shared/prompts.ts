@@ -11,6 +11,13 @@
  */
 
 import type { SessionMark, SessionMarkKind } from './session'
+import {
+  MEMO_LABEL_TEXT,
+  QUOTE_TAG_LABEL,
+  resolveQuoteText,
+  type BasePromptPresetId,
+  type ContextPack
+} from './contextBlocks'
 import type { ConversationLine } from './conversation'
 import { markForLine } from './conversation'
 
@@ -69,12 +76,17 @@ export interface PromptInput {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
-/** 発言を `[HH:mm 自分] テキスト` 形式にする（話者不明は `[HH:mm]`） */
-export function formatConversationLine(line: ConversationLine, startedAt: Date): string {
+/** 発言の時刻・話者プレフィックス（`[HH:mm 自分]`。話者不明は `[HH:mm]`） */
+export function formatLineTimePrefix(line: ConversationLine, startedAt: Date): string {
   const t = new Date(startedAt.getTime() + line.start * 1000)
   const hhmm = `${pad2(t.getHours())}:${pad2(t.getMinutes())}`
   const speaker = line.speaker ? ` ${SPEAKER_LABEL[line.speaker]}` : ''
-  return `[${hhmm}${speaker}] ${line.text.trim()}`
+  return `[${hhmm}${speaker}]`
+}
+
+/** 発言を `[HH:mm 自分] テキスト` 形式にする（話者不明は `[HH:mm]`） */
+export function formatConversationLine(line: ConversationLine, startedAt: Date): string {
+  return `${formatLineTimePrefix(line, startedAt)} ${line.text.trim()}`
 }
 
 /** ヘッダー行（タイトル・話者構成はあれば含める） */
@@ -161,4 +173,84 @@ export function buildSummaryPrompt(input: PromptInput): string {
     '',
     ...body
   ].join('\n')
+}
+
+/* ---------- コンテキストノート（右ペイン）のプロンプト成形 ---------- */
+
+/**
+ * ベースプロンプト用途プリセットの文言
+ *
+ * すべてのプリセットで【訂正】メモを文字起こし本文より優先するよう指示する
+ * （音声認識の誤認識を本文ごと手直しせずに済ませるため）。
+ */
+export const BASE_PROMPT_PRESETS: Record<BasePromptPresetId, { label: string; request: string }> = {
+  summary: {
+    label: 'まとめる',
+    request:
+      '以下の注目箇所・補足メモおよび会話記録をもとに、要点・決定事項・TODO（担当と期限があれば併記）を整理してください。\n【訂正】のメモがある場合は、文字起こしの誤認識より訂正内容を優先してください。'
+  },
+  decisions: {
+    label: '決定・TODO 抽出',
+    request:
+      '以下の注目箇所・メモおよび会話記録から、決定事項とTODO（担当・期限があれば併記）だけを簡潔に抽出してください。\n【訂正】のメモがある場合は、文字起こしの誤認識より訂正内容を優先してください。'
+  },
+  followup: {
+    label: '確認事項の整理',
+    request:
+      '以下の注目箇所・メモおよび会話記録から、未解決の確認事項・質問・宿題を整理してください。各項目に関連する発言の時刻を添えてください。\n【訂正】のメモがある場合は、文字起こしの誤認識より訂正内容を優先してください。'
+  },
+  plain: {
+    label: 'そのまま',
+    request: ''
+  }
+}
+
+/**
+ * コンテキストノート用プロンプトを成形する
+ *
+ * ブロック列はユーザーが並べた順序を100%保持する（タグによる並べ替えはしない）。
+ * ブロックが 0 件なら会話全体を「会話記録」に載せる（0〜1 クリックの既定動作）。
+ */
+export function buildContextPackPrompt(pack: ContextPack, input: PromptInput): string {
+  const preset = BASE_PROMPT_PRESETS[pack.basePromptPreset]
+  const out: string[] = [...headerLines(input), '']
+  if (preset.request.length > 0) {
+    out.push(preset.request, '')
+  }
+
+  if (pack.blocks.length > 0) {
+    out.push('注目箇所と補足:')
+    for (const block of pack.blocks) {
+      if (block.type === 'quote') {
+        const resolved = resolveQuoteText(block, input.lines)
+        const tagPrefix = block.tag !== 'none' ? `【${QUOTE_TAG_LABEL[block.tag]}】` : ''
+        const text = resolved.text.length > 0 ? resolved.text : '（本文未解決）'
+        const timePart = resolved.firstLine
+          ? formatLineTimePrefix(resolved.firstLine, input.startedAt)
+          : `[${formatRangeSeconds(block.start)}]`
+        out.push(`- ${tagPrefix}${timePart} ${text}`)
+        if (block.note && block.note.trim().length > 0) {
+          out.push(`  補足: ${block.note.trim()}`)
+        }
+      } else {
+        const prefix = `【${MEMO_LABEL_TEXT[block.label]}】`
+        out.push(`- ${prefix}${block.text.trim()}`)
+      }
+    }
+    out.push('')
+    out.push('（必要に応じて後述の会話記録全体も参照してください）', '')
+  }
+
+  out.push('会話記録:')
+  const body = input.lines.map((l) => formatConversationLine(l, input.startedAt))
+  out.push(...body)
+  return out.join('\n')
+}
+
+/** 秒を m:ss 表記にする（本文未解決時の時刻表示用） */
+function formatRangeSeconds(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds))
+  const m = Math.floor(total / 60)
+  const sec = total % 60
+  return `${m}:${String(sec).padStart(2, '0')}`
 }
