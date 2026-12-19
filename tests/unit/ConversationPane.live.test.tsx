@@ -187,20 +187,26 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       })
     })
 
-    // メモ: 「＋ メモ」→ textarea に複数行入力 → blur で保存
+    // メモ: 右ペイン「＋ メモ」→ textarea に複数行入力 → blur でメモブロックとして保存
     await act(async () => {
-      fireEvent.click(screen.getByTestId('memo-toggle'))
+      fireEvent.click(screen.getByTestId('add-memo-block'))
     })
-    const memo = screen.getByTestId('memo-input')
-    expect(memo.tagName).toBe('TEXTAREA')
-    fireEvent.change(memo, { target: { value: '1行目のメモ\n2行目のメモ' } })
+    const memoTextarea = document.querySelector<HTMLTextAreaElement>('[data-testid^="memo-text-"]')!
+    expect(memoTextarea).toBeTruthy()
+    fireEvent.change(memoTextarea, { target: { value: '1行目のメモ\n2行目のメモ' } })
     await act(async () => {
-      fireEvent.blur(memo)
+      fireEvent.blur(memoTextarea)
     })
     await waitFor(() => {
-      expect(api.sessionUpdate).toHaveBeenCalledWith(SESSION_ID, {
-        meta: { memo: '1行目のメモ\n2行目のメモ' }
-      })
+      const calls = vi.mocked(api.sessionUpdate).mock.calls
+      const withPacks = calls
+        .map(([, patch]) => patch)
+        .filter((pp) => pp?.meta?.contextPacks)
+        .at(-1)
+      expect(withPacks).toBeTruthy()
+      const packs = withPacks!.meta!.contextPacks!
+      const memoBlocks = packs[0].blocks.filter((b) => b.type === 'memo')
+      expect(memoBlocks.some((b) => b.type === 'memo' && b.text === '1行目のメモ\n2行目のメモ')).toBe(true)
     })
   })
 
@@ -298,14 +304,15 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
         expect(marks.some((m) => m.kind === 'decision')).toBe(true)
       })
 
-      // メモ入力中のキー押下は印を付けない
-      vi.mocked(api.sessionUpdate).mockClear()
+      // メモ入力中のキー押下は印を付けない（右ペインのメモブロック textarea）
       await act(async () => {
-        screen.getByTestId('memo-toggle').click()
+        screen.getByTestId('add-memo-block').click()
       })
-      const memo = screen.getByTestId('memo-input')
+      // メモブロック作成の永続化（marks 同パッチ）をクリアしてから打鍵する
+      vi.mocked(api.sessionUpdate).mockClear()
+      const memoArea = document.querySelector<HTMLTextAreaElement>('[data-testid^="memo-text-"]')!
       await act(async () => {
-        fireEvent.keyDown(memo, { key: 'm' })
+        fireEvent.keyDown(memoArea, { key: 'm' })
       })
       expect(vi.mocked(api.sessionUpdate).mock.calls.some(([, p]) => p?.meta?.marks)).toBe(false)
     })

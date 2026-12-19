@@ -276,7 +276,19 @@ export function moveBlock(blocks: ContextBlock[], id: string, direction: -1 | 1)
   return next
 }
 
+/** 任意位置へ移動する（DnD 並べ替え用。index は除去後の配列基準） */
+export function moveBlockTo(blocks: ContextBlock[], id: string, index: number): ContextBlock[] {
+  const from = blocks.findIndex((b) => b.id === id)
+  if (from < 0) return blocks
+  const next = [...blocks]
+  const [item] = next.splice(from, 1)
+  const clamped = Math.max(0, Math.min(index, next.length))
+  next.splice(clamped, 0, item)
+  return next
+}
+
 /** 指定ブロックの直後に複製を挿入する（複製の id は呼び出し側が採番） */
+
 export function duplicateBlock(blocks: ContextBlock[], id: string, newId: string): ContextBlock[] {
   const index = blocks.findIndex((b) => b.id === id)
   if (index < 0) return blocks

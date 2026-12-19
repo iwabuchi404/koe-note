@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react'
 import ConversationList from '@renderer/features/library/ConversationList'
 import ConversationPane from '@renderer/features/conversation/ConversationPane'
-import RecordsPane from '@renderer/features/conversation/RecordsPane'
+import ContextPane from '@renderer/features/conversation/ContextPane'
 import { ActiveConversationProvider } from '@renderer/features/conversation/ActiveConversationContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
@@ -108,8 +108,8 @@ const MainLayout: React.FC = () => {
         {!twoPane && (
           <>
             <div className="col-resize" data-testid="resize-right" onPointerDown={beginDrag('right')} />
-            <aside className="right" aria-label="記録">
-              <RecordsPane />
+            <aside className="right" aria-label="ノート">
+              <ContextPane />
             </aside>
           </>
         )}

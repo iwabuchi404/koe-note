@@ -6,7 +6,7 @@ import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useActiveConversation } from './ActiveConversationContext'
 import { IconStop } from '@renderer/shared/icons'
 import ConversationBody from './ConversationBody'
-import { TitleField, MemoField } from './ConversationHeaderMeta'
+import { TitleField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
@@ -36,6 +36,7 @@ const LiveConversationView: React.FC = () => {
     updateSessionMeta,
     addMark,
     removeMarks,
+    addQuoteBlock,
     showToast
   } = useActiveConversation()
   const [now, setNow] = useState(() => Date.now())
@@ -64,7 +65,8 @@ const LiveConversationView: React.FC = () => {
         .catch(() => showToast('コピーできませんでした'))
     },
     onAddMark: addMark,
-    onRemoveMarks: removeMarks
+    onRemoveMarks: removeMarks,
+    onQuote: (range) => addQuoteBlock({ tag: 'none', ...range })
   })
 
   const handleIdeas = (): void => {
@@ -159,15 +161,6 @@ const LiveConversationView: React.FC = () => {
             </button>
           </div>
         </div>
-        {!readOnly && (
-          <div>
-            <MemoField
-              key={sessionId ?? 'live'}
-              memo={memo}
-              onCommit={(m) => void updateSessionMeta({ memo: m.trim() })}
-            />
-          </div>
-        )}
       </div>
       {lastError && (
         <div className="liveerr" data-testid="recording-error" title={lastError.message}>

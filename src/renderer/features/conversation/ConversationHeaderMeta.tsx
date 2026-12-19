@@ -2,10 +2,11 @@ import React, { useState } from 'react'
 import { IconPencil } from '@renderer/shared/icons'
 
 /**
- * 会話ヘッダーのタイトル・メモ編集（会話中・会話後の共用部品）
+ * 会話ヘッダーのタイトル編集（会話中・会話後の共用部品）
  *
- * タイトルはクリックでその場編集、メモは「＋ メモ」で展開する複数行 textarea。
- * Enter は改行、Ctrl+Enter / Cmd+Enter またはフォーカスアウトで保存。
+ * タイトルはクリックでその場編集する。
+ * メモは右ペインのコンテキストノート（メモブロック）へ一本化したため、
+ * ここでは扱わない（doc/context-builder-plan.md §3.2）。
  */
 
 interface TitleFieldProps {
@@ -59,62 +60,6 @@ export const TitleField: React.FC<TitleFieldProps> = ({ displayTitle, readOnly, 
         // IME 変換確定の Enter で編集を途中確定しないようガード（UP-2）
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) commit((e.target as HTMLInputElement).value)
         if (e.key === 'Escape') setEditing(false)
-      }}
-    />
-  )
-}
-
-interface MemoFieldProps {
-  memo: string | undefined
-  onCommit: (memo: string) => void
-}
-
-export const MemoField: React.FC<MemoFieldProps> = ({ memo, onCommit }) => {
-  const [open, setOpen] = useState(false)
-
-  // 内容行数を min-height に反映する（height はユーザーのドラッグ resize に任せる）
-  const autoGrow = (el: HTMLTextAreaElement | null): void => {
-    if (!el) return
-    el.style.minHeight = '0px'
-    el.style.minHeight = `${el.scrollHeight}px`
-  }
-
-  if (!open && !memo) {
-    return (
-      <button
-        className="memo-toggle"
-        data-testid="memo-toggle"
-        onClick={() => setOpen(true)}
-      >
-        ＋ メモ
-      </button>
-    )
-  }
-  return (
-    <textarea
-      className="memo"
-      data-testid="memo-input"
-      rows={1}
-      placeholder="自分用のメモ（任意）"
-      defaultValue={memo ?? ''}
-      autoFocus={open}
-      ref={autoGrow}
-      onInput={(e) => autoGrow(e.currentTarget)}
-      onBlur={(e) => {
-        onCommit(e.target.value)
-        // 空メモのままフォーカスアウトしたときは折りたたむ（UP-2）
-        if (!e.target.value.trim() && !memo) setOpen(false)
-      }}
-      onKeyDown={(e) => {
-        // Enter は改行。Ctrl+Enter / Cmd+Enter で確定（onBlur でも保存される）
-        // IME 変換確定の Enter で編集を途中確定しないようガード（UP-2）
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
-          e.preventDefault()
-          onCommit((e.target as HTMLTextAreaElement).value)
-        }
-        if (e.key === 'Escape') {
-          e.currentTarget.blur()
-        }
       }}
     />
   )

@@ -50,9 +50,9 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     const input = screen.getByTestId('title-input') as HTMLInputElement
     expect(input.value).toBe(expected)
 
-    // プロンプト（まとめる）のヘッダーにも同じ値を使う
+    // プロンプト（AI 用にコピー）のヘッダーにも同じ値を使う
     await act(async () => {
-      screen.getByTestId('summarize').click()
+      screen.getByTestId('copy-for-ai').click()
     })
     await waitFor(() => {
       expect(writeText).toHaveBeenCalled()
@@ -60,7 +60,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(writeText.mock.calls[0][0]).toContain(`会議「${expected}」`)
   })
 
-  it('S6: 印が決定→重要の順で記録パネルに並び、まとめるでコピー', async () => {
+  it('S6: 旧 marks は引用ブロックへ変換されノートに並び、AI 用にコピーできる', async () => {
     api.sessionLoad = vi.fn().mockResolvedValue(markedSession)
     api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -74,19 +74,18 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
       expect(screen.getByTestId('conversation-title')).toBeTruthy()
     })
 
-    // 件数と並び順（決定→重要）
+    // 旧 meta.marks（決定・重要）が引用ブロックとして時刻順に並ぶ
     await waitFor(() => {
-      expect(screen.getByTestId('record-count').textContent).toBe('2')
+      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
     })
-    const body = screen.getByTestId('record-item-1').closest('.rbody')!
-    const groupNames = [...body.querySelectorAll('.gh')].map((el) => el.textContent)
-    expect(groupNames).toEqual(['決定', '重要'])
-    expect(screen.getByTestId('record-item-1').textContent).toContain('これが決定事項です')
-    expect(screen.getByTestId('record-item-2').textContent).toContain('これは重要な話です')
+    expect(screen.getByTestId('quote-tag-legacy-mark-m1').textContent).toBe('決定')
+    expect(screen.getByTestId('quote-tag-legacy-mark-m2').textContent).toBe('重要')
+    expect(screen.getByTestId('quote-text-legacy-mark-m1').textContent).toContain('これが決定事項です')
+    expect(screen.getByTestId('quote-text-legacy-mark-m2').textContent).toContain('これは重要な話です')
 
-    // まとめる → 印接頭辞つきプロンプトをコピー
+    // AI 用にコピー → 印接頭辞つきプロンプトをコピー
     await act(async () => {
-      screen.getByTestId('summarize').click()
+      screen.getByTestId('copy-for-ai').click()
     })
     await waitFor(() => {
       expect(writeText).toHaveBeenCalled()

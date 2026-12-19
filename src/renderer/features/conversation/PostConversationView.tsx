@@ -5,7 +5,7 @@ import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
 import ConversationBody from './ConversationBody'
 import ConversationMenu from './ConversationMenu'
-import { TitleField, MemoField } from './ConversationHeaderMeta'
+import { TitleField } from './ConversationHeaderMeta'
 import { useSelectionToolbar } from './useSelectionToolbar'
 import { useActiveConversation } from './ActiveConversationContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
@@ -45,7 +45,8 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom,
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
-  const { showToast, selectTranscript, updateTranscript, addMark, removeMarks } = useActiveConversation()
+  const { showToast, selectTranscript, updateTranscript, addMark, removeMarks, addQuoteBlock } =
+    useActiveConversation()
   // 発言のインライン修正（MT-5）: 編集中の行 index
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const conversationKey = data.session?.id ?? data.audioPath ?? 'unknown'
@@ -85,6 +86,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     // 印操作は引用ブロックの SSOT へ流す（重なる既存引用のタグ更新はコンテキスト側）
     onAddMark: addMark,
     onRemoveMarks: removeMarks,
+    onQuote: (range) => addQuoteBlock({ tag: 'none', ...range }),
     // 印付き行のツールバーに「▶ 再生」を出す（音声読込済みのときのみ）
     onPlayFrom: ready ? playFrom : undefined
   })
@@ -244,15 +246,6 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
           )}
           <ConversationMenu data={data} />
         </div>
-        {!readOnly && (
-          <div>
-            <MemoField
-              key={conversationKey}
-              memo={data.memo}
-              onCommit={(memo) => void updateSessionMeta({ memo: memo.trim() })}
-            />
-          </div>
-        )}
       </div>
       <div
         ref={trackRef}

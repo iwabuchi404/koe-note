@@ -26,6 +26,8 @@ interface UseSelectionToolbarOptions {
   onAddMark: (mark: { kind: SessionMarkKind; start: number; end: number }) => void
   /** 範囲に重なる印の除去 */
   onRemoveMarks: (range: { start: number; end: number }) => void
+  /** ラベルなし引用の追加（右ペインのノートへ。未指定ならボタンを出さない） */
+  onQuote?: (range: { start: number; end: number }) => void
   /**
    * 印付き行クリック時の「▶ 再生」。指定秒からの再生を呼び出す
    * （再生可能な会話後ビューのみ指定。未指定ならボタンを出さない）
@@ -47,6 +49,7 @@ export function useSelectionToolbar({
   onExplain,
   onAddMark,
   onRemoveMarks,
+  onQuote,
   onPlayFrom
 }: UseSelectionToolbarOptions): {
   bodyRef: React.RefObject<HTMLDivElement>
@@ -175,6 +178,14 @@ export function useSelectionToolbar({
         onRemoveMarks(markRange(pending.idxs))
         hideToolbar()
       }}
+      onQuote={
+        onQuote
+          ? () => {
+              onQuote(markRange(pending.idxs))
+              hideToolbar()
+            }
+          : undefined
+      }
     />
   ) : null
 

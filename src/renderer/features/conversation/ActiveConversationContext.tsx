@@ -8,6 +8,7 @@ import {
   deriveMarksFromPacks,
   duplicateBlock as duplicateBlockPure,
   moveBlock as moveBlockPure,
+  moveBlockTo as moveBlockToPure,
   removeBlock as removeBlockPure,
   resolveContextPacks,
   resolveQuoteText,
@@ -83,6 +84,8 @@ export interface ActiveConversationValue {
     patch: Partial<Pick<MemoContextBlock, 'text' | 'label'>> & Partial<Pick<QuoteContextBlock, 'note' | 'tag'>>
   ) => void
   moveBlock: (id: string, direction: -1 | 1) => void
+  /** DnD 用の任意位置移動（index は除去後基準） */
+  reorderBlock: (id: string, index: number) => void
   duplicateBlock: (id: string) => void
   removeBlock: (id: string) => void
   /** 印の追加（互換 API。内部では引用ブロックの追加・タグ更新になる） */
@@ -269,6 +272,16 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     [readOnly, mutatePacks]
   )
 
+  const reorderBlock = useCallback(
+    (id: string, index: number): void => {
+      if (readOnly) return
+      mutatePacks((packs) =>
+        mutateFirstPack(packs, (pack) => ({ ...pack, blocks: moveBlockToPure(pack.blocks, id, index) }))
+      )
+    },
+    [readOnly, mutatePacks]
+  )
+
   const duplicateBlock = useCallback(
     (id: string): void => {
       if (readOnly) return
@@ -375,6 +388,7 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     addMemoBlock,
     updateBlock,
     moveBlock,
+    reorderBlock,
     duplicateBlock,
     removeBlock,
     addMark,
