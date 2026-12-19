@@ -169,6 +169,28 @@ describe('ContextPane', () => {
     })
   })
 
+  it('ドラッグ＆ドロップでブロックを並べ替えできる', async () => {
+    mirrorSession(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+    await waitFor(() => {
+      expect(screen.getByTestId('note-block-count').textContent).toBe('2')
+    })
+
+    const upper = screen.getByTestId('quote-block-legacy-mark-m1')
+    const lower = screen.getByTestId('quote-block-legacy-mark-m2')
+    const dataTransfer = { effectAllowed: '' }
+    // m1（上）を m2（下）の下半分へドロップ → [m2, m1] になる
+    fireEvent.dragStart(upper, { dataTransfer })
+    fireEvent.drop(lower, { dataTransfer, clientY: 9999 })
+
+    await waitFor(() => {
+      const ids = lastPacks()[0].blocks.map((b) => b.id)
+      expect(ids).toEqual(['legacy-mark-m2', 'legacy-mark-m1'])
+    })
+  })
+
   it('複製で直後にコピーが挿入され、削除で消える', async () => {
     mirrorSession(markedSession)
     api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
