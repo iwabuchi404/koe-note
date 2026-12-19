@@ -153,17 +153,17 @@ const TitleBar: React.FC = () => {
         <PortalMenu
           anchor={appMenuAnchor}
           onClose={() => setAppMenuAnchor(null)}
-          className="srcmenu"
+          className="itemmenu"
           testId="app-menu-popup"
         >
-          <button className="srcmenu-item" data-testid="app-menu-open-file" role="menuitem" onClick={() => { void handleOpenFile() }}>
+          <button className="itemmenu-item" data-testid="app-menu-open-file" role="menuitem" onClick={() => { void handleOpenFile() }}>
             ファイルを開く
           </button>
-          <button className="srcmenu-item" data-testid="app-menu-open-settings" role="menuitem" onClick={handleOpenSettings}>
+          <button className="itemmenu-item" data-testid="app-menu-open-settings" role="menuitem" onClick={handleOpenSettings}>
             設定を開く
           </button>
-          <div className="srcmenu-sep" />
-          <button className="srcmenu-item" data-testid="app-menu-quit" role="menuitem" onClick={() => { void handleQuit() }}>
+          <div className="itemmenu-sep" />
+          <button className="itemmenu-item" data-testid="app-menu-quit" role="menuitem" onClick={() => { void handleQuit() }}>
             アプリを終了する
           </button>
         </PortalMenu>

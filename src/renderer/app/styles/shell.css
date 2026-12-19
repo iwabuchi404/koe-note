@@ -392,6 +392,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   white-space: nowrap;
 }
 .itemmenu-item:hover { background: var(--surface-hover); }
+.itemmenu-sep { height: 1px; background: var(--surface-hover); margin: 3px 4px; }
 .itemmenu-item.danger { color: var(--recording); }
 .itemmenu-confirm {
   display: flex;
