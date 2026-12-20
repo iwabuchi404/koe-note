@@ -1,9 +1,9 @@
 # KoeNote
 
-AudioWorklet + lamejsを使用した音声録音と、Whisperによる文字起こしを統合したElectronアプリケーション。
+録音から文字起こし・管理・AI 連携までを一貫して行う Electron デスクトップアプリ。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/Electron-28.x-47848F?logo=electron)](https://www.electronjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-45.x-47848F?logo=electron)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-18.x-61DAFB?logo=react)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 
@@ -11,27 +11,33 @@ AudioWorklet + lamejsを使用した音声録音と、Whisperによる文字起�
 
 ## 概要
 
-KoeNoteは音声録音と文字起こしを行うデスクトップアプリケーションです。
+KoeNoteは会議やメモの録音を、ローカル文字起こし・整理・AI への受け渡しまでカバーするデスクトップアプリケーションです。すべての処理はローカルで完結します。
 
-### 録音機能
+### 主な機能
 
-- AudioWorkletによるPCMデータ取得
-- lamejsによるMP3エンコード (128kbps)
-- チャンク分割録音（時間ベースまたはサイズベース）
-- MP3エンコード失敗時のWAVフォールバック
-- チャンク毎の自動ファイル保存
+**録音**
+- マイク / PC 音声（デスクトップ）/ 両方（トラック分離）の3モード
+- AudioWorklet による PCM キャプチャ + lamejs でリアルタイム MP3 エンコード
+- 無音区間での自動チャンク分割（長時間録音の欠落耐性向上）
+- 録音中も過去の会話を閲覧可能（録音はバックグラウンドで継続）
 
-### 文字起こし機能
+**文字起こし**
+- リアルタイム文字起こし（既定: speech.cpp / qwen3-asr・kanaria モデル）
+- Python whisper-server（faster-whisper / Kotoba-Whisper）もエンジン選択可能
+- すべてローカル処理。外部 API 不使用
+- トラック分離録音時は話者ラベル（自分 / 相手）つきで表示
+- 会話後の再文字起こし（モデル変更・清書）対応
 
-- 内蔵Whisperサーバーによるローカル処理
-- 録音と同時に文字起こし実行
-- 複数Whisperモデル対応（Tiny / Base / Small / Medium / Large-v2 / Large-v3 / Kotoba Whisper v2.0）
-- テキストファイル自動保存
+**会話管理**
+- 左ペインの会話一覧（日付グループ化・全文検索: タイトル/本文/メモ）
+- リネーム・削除・エクスポート・音声ファイルの取り込み（D&D / メニュー）
+- 再生は文字起こし行と連動
 
-### その他
-
-- マイク、デスクトップ音声、ミックス録音対応
-- 音量メーター、録音時間、文字起こし結果のリアルタイム表示
+**コンテキストノート（右ペイン）**
+- 本文選択からの引用ブロック・手書きメモ（【訂正】等のタグつき）をカードとして管理
+- DnD でのリアルタイム並べ替え・複製・タグ循環
+- 用途プリセット（まとめ/議事録/決定・TODO/カスタム指示）でプロンプト成形
+- 「AI用にコピー」で会話全体+注釈を AI アプリへそのまま受け渡し
 
 ---
 
@@ -40,11 +46,11 @@ KoeNoteは音声録音と文字起こしを行うデスクトップアプリケ�
 <details>
 <summary>アプリケーション画面を見る</summary>
 
-![KoeNote メイン画面](screenshot/Clipboard_08-06-2025_01.jpg)
-*録音・文字起こしのメイン画面*
+![KoeNote ホーム画面](screenshot/main-empty.png)
+*ホーム画面（音源選択と会話一覧）*
 
-![KoeNote 設定画面](screenshot/Clipboard_08-06-2025_02.jpg)
-*詳細設定とモデル選択*
+![KoeNote 会話画面](screenshot/conversation-context.png)
+*会話の表示とコンテキストノート（右ペイン）*
 
 </details>
 
@@ -54,15 +60,18 @@ KoeNoteは音声録音と文字起こしを行うデスクトップアプリケ�
 
 ### システム要件
 
-- **OS**: Windows 10/11、macOS、Linux
-- **メモリ**: 4GB以上（Largeモデル使用時は8GB以上推奨）
-- **ストレージ**: モデルファイル用に追加容量必要（最大3.1GB）
+- **OS**: Windows 10/11（macOS/Linux は未検証）
+- **メモリ**: 4GB以上（8GB以上推奨）
+- **ストレージ**: モデルファイル用に追加容量必要
 
 ### ビルド方法
 
 ```bash
 # 依存関係をインストール
 npm install
+
+# speech.cpp バイナリを取得（初回のみ）
+npm run fetch:speech-bin
 
 # 開発モードで起動
 npm run dev
@@ -78,121 +87,78 @@ npm run dist
 
 ## 📖 使い方
 
-### 1. 基本的な録音と文字起こし
+### 基本的な流れ
 
-1. **音声ソースを選択**
-   - マイク入力
-   - デスクトップ音声（システム音声）
-   - ミックス（マイク + デスクトップ音声）
+1. **音源を選択** — タイトルバーの「新しい会話」▾ メニュー、またはホーム画面で マイク / PC音声 / 両方 を選択
+2. **録音開始** — 「新しい会話を開始」。録音中は左ペインに録音中アイテムが表示されます
+3. **録音中の操作** — リアルタイムで文字起こしが流れます。過去の会話を開いても録音は継続します
+4. **録音停止** — 「停止」ボタン。停止後もメモの編集・追加がそのまま行えます
 
-2. **文字起こしモデルを選択**
-   - 初回起動時、または設定からWhisperモデルをダウンロード
-   - 推奨: 日本語なら **Kotoba Whisper v2.0**、英語なら **Whisper Medium**
+### コンテキストノート
 
-3. **録音開始**
-   - 「録音開始」ボタンをクリック
-   - リアルタイムで音量レベルと録音時間を確認
-   - 文字起こしが有効な場合、自動的に文字起こしが開始
+1. 本文を選択して「ノートへ引用」、または右ペインの「＋メモ」で注釈を追加
+2. 用途プリセットを選び「AI用にコピー」— 会話全体と注釈がプロンプト形式でクリップボードに入ります
+3. 「指示を調整」でカスタム指示、「プレビュー」でコピー内容を事前確認できます
 
-4. **録音停止**
-   - 「録音停止」ボタンをクリック
-   - 音声ファイルとテキストファイルが自動保存
+### メニュー
 
-### 2. 詳細設定
-
-#### 録音設定
-- **チャンクサイズ**: 64KB - 512KB（サイズベース）
-- **チャンク時間**: 1秒 - 15秒（時間ベース）
-- **フォーマット**: MP3（デフォルト）/ WAV（フォールバック）
-
-#### 文字起こし設定
-- **Whisperサーバー**: ローカルサーバー（自動起動）
-- **言語**: 日本語 / 英語 / 自動検出
-- **モデル**: Tiny / Base / Small / Medium / Large-v2 / Large-v3 / Kotoba Whisper
+タイトルバーの ☰ から「ファイルを開く」（音声ファイル取り込み）/「設定を開く」/「アプリを終了する」が使えます。
 
 ---
 
 ## 技術スタック
 
-- **Electron 28** + **React 18** + **TypeScript 5**
-- **AudioWorklet** - PCMデータ取得
-- **lamejs** - MP3エンコード (128kbps)
-- **Faster Whisper** - 文字起こしエンジン
-- **WebSocket** - Whisperサーバーとの通信
+- **Electron 45** + **React 18** + **TypeScript 5**（strict）
+- **AudioWorklet** + **@breezystack/lamejs** — 録音・MP3 エンコード
+- **speech.cpp**（既定文字起こしエンジン、qwen3-asr / kanaria モデル）
+- **faster-whisper**（Python whisper-server、選択式エンジン）
+- **WebSocket** — ライブ文字起こし通信
 
-### システム構成図
+### アーキテクチャ
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                KoeNote AudioWorklet録音システム                 │
-├─────────────────────────────────────────────────────────────────┤
-│  UI Layer (React)                                              │
-│  - 録音コントロール  - 設定管理  - リアルタイム表示            │
-├─────────────────────────────────────────────────────────────────┤
-│  State Management (Custom Hooks)                               │
-│  - 録音状態管理  - チャンク管理  - エラー処理                  │
-├─────────────────────────────────────────────────────────────────┤
-│  Service Layer                                                 │
-│  ┌──────────────────┐  ┌─────────────────┐  ┌──────────────┐   │
-│  │AudioWorklet      │  │Transcription    │  │File Service  │   │
-│  │RecordingService  │  │WebSocketService │  │              │   │
-│  └──────────────────┘  └─────────────────┘  └──────────────┘   │
-├─────────────────────────────────────────────────────────────────┤
-│  Audio Processing (AudioWorklet + lamejs)                      │
-│  [音声入力] → [PCMProcessor] → [lamejs] → [MP3チャンク]         │
-├─────────────────────────────────────────────────────────────────┤
-│  File System + WebSocket                                       │
-│  [自動保存] ←→ [設定フォルダ]   [WebSocket] ←→ [Whisperサーバー] │
-└─────────────────────────────────────────────────────────────────┘
+Main Process (Electron)
+├── セッション保存（sessions/<id>/ 形式: 音声 + transcript + meta）
+├── speech.cpp / whisper-server プロセス管理
+└── IPC ハンドラ（ファイル・設定・モデル・ダイアログ）
+
+Renderer (React)
+├── app/         シェル（TitleBar/MainLayout/StatusBar）
+└── features/    ドメイン別モジュール
+    ├── workspace/      選択中会話・音源選択
+    ├── library/        会話一覧・検索・インポート
+    ├── conversation/   会話表示・再生・コンテキストノート
+    ├── recording/      録音パイプライン（AudioWorklet→MP3→WS）
+    ├── transcription/  文字起こしジョブ管理
+    ├── models/         モデル管理
+    └── settings/       設定
 ```
 
-### パフォーマンス参考値
-
-- **録音遅延**: < 100ms
-- **CPU使用率**: 通常時 5-10%、ピーク時 15-20%
-- **メモリ使用量**: 追加 50-80MB
-- **チャンク生成遅延**: 平均 100-200ms
-
-※文字起こし精度はWhisperモデルに依存します。
+状態管理はドメイン別 React Context（Redux 不使用）。IPC はすべて preload の contextBridge 経由（`contextIsolation: true`）。
 
 ---
 
 ## 開発
 
-### プロジェクト構造
-
-```
-KoeNote/
-├── src/
-│   ├── main/              # Electronメインプロセス
-│   ├── preload/           # Preloadスクリプト
-│   └── renderer/          # Reactアプリケーション
-│       ├── audio/         # オーディオ処理モジュール
-│       ├── components/    # UIコンポーネント
-│       ├── hooks/         # カスタムHooks
-│       ├── services/      # アプリケーションサービス
-│       └── types/         # TypeScript型定義
-├── whisper-server/        # 内蔵Whisperサーバー
-├── doc/                   # 設計ドキュメント
-└── tests/                 # テストコード
-```
-
-### 開発コマンド
+### コマンド
 
 ```bash
-# 開発サーバー起動
-npm run dev
-
-# ビルド
-npm run build
-
-# テスト実行
-npm run test:unit
-npm run test:e2e
-
-# パッケージング
-npm run dist
+npm run dev          # 開発モード（webpack-dev-server + Electron）
+npm run verify       # typecheck + 全ユニットテスト（コミット前に実行）
+npm run build        # プロダクションビルド
+npm run test:unit    # vitest ユニット/結合テスト
+npm run e2e          # KamoX 実機 E2E
+npm run dist         # electron-builder でパッケージング
 ```
+
+### テスト
+
+- ユニット/結合テスト: vitest（740+ テスト、`npm run verify` で typecheck と一括実行）
+- 実機 E2E: KamoX による実アプリ操作検証（`npm run e2e`）
+- 視覚検証: `scripts/visual-check/`（スクリーンショット収集・ウィンドウリサイズ検証）
+- CI: GitHub Actions で typecheck/vitest/build・protocol contract・electron-builder 検証が実行されます
+
+開発ルールの詳細は [CLAUDE.md](CLAUDE.md) を参照してください。
 
 ---
 
@@ -206,9 +172,9 @@ MIT License
 
 本プロジェクトは以下のオープンソースソフトウェアを使用しています。
 
-- [Whisper](https://github.com/openai/whisper) - OpenAIによる音声認識モデル
-- [faster-whisper](https://github.com/guillaumekln/faster-whisper) - Whisper高速実装
+- [speech.cpp](https://github.com/nyosegawa/speech.cpp) - 軽量音声認識エンジン
+- [Whisper](https://github.com/openai/whisper) / [faster-whisper](https://github.com/guillaumekln/faster-whisper) - 音声認識モデル・高速実装
 - [Kotoba-Whisper](https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-faster) - 日本語最適化Whisperモデル
-- [lamejs](https://github.com/zhuker/lamejs) - JavaScript MP3エンコーダー
+- [@breezystack/lamejs](https://github.com/breezystack/lamejs) - JavaScript MP3エンコーダー
 - [Electron](https://www.electronjs.org/) - クロスプラットフォームデスクトップフレームワーク
 - [React](https://reactjs.org/) - UIライブラリ
