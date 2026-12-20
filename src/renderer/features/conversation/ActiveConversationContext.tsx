@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { SessionMark, SessionMarkKind } from '@shared/session'
+import type { SessionMark } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import {
@@ -89,8 +89,6 @@ export interface ActiveConversationValue {
   reorderBlock: (id: string, index: number) => void
   duplicateBlock: (id: string) => void
   removeBlock: (id: string) => void
-  /** 印の追加（互換 API。内部では引用ブロックの追加・タグ更新になる） */
-  addMark: (mark: { kind: SessionMarkKind; start: number; end: number }) => void
   /** 範囲に重なる引用ブロックを外す（互換 API） */
   removeMarks: (range: { start: number; end: number }) => void
   /** 中央本文の該当行へスクロール（右ペインからのジャンプ用） */
@@ -353,14 +351,6 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     [live, liveMeta, post, refreshConversations]
   )
 
-  // 互換 API: 印の追加は引用ブロック追加（または重なる引用のタグ更新）に相当
-  const addMark = useCallback(
-    (mark: { kind: SessionMarkKind; start: number; end: number }): void => {
-      addQuoteBlock({ tag: mark.kind, start: mark.start, end: mark.end })
-    },
-    [addQuoteBlock]
-  )
-
   // 互換 API: 範囲に重なる引用ブロックを外す
   const removeMarks = useCallback(
     (range: { start: number; end: number }): void => {
@@ -414,7 +404,6 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     reorderBlock,
     duplicateBlock,
     removeBlock,
-    addMark,
     removeMarks,
     scrollToLine,
     toast,

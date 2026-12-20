@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { SessionMark, SessionMarkKind } from '@shared/session'
+import type { SessionMark } from '@shared/session'
 import type { ConversationLine } from '@shared/conversation'
 import { markForLine } from '@shared/conversation'
 import { EXPLAIN_SELECTION_MAX } from '@shared/prompts'
@@ -22,8 +22,6 @@ interface UseSelectionToolbarOptions {
   canMark: boolean
   /** 「解説」押下（text は選択文字列） */
   onExplain: (text: string, idxs: number[]) => void
-  /** 印の追加（重なった既存印の置換は呼び出し側で処理） */
-  onAddMark: (mark: { kind: SessionMarkKind; start: number; end: number }) => void
   /** 範囲に重なる印の除去 */
   onRemoveMarks: (range: { start: number; end: number }) => void
   /** ラベルなし引用の追加（右ペインのノートへ。未指定ならボタンを出さない） */
@@ -38,8 +36,8 @@ interface UseSelectionToolbarOptions {
 /**
  * 本文の選択ツールバー（会話後・会話中の共通機構）
  *
- * - テキスト選択 → [解説] [● 重要] [● 決定]（＋対象に印があれば [外す]）
- * - 印付き行クリック → [● 重要] [● 決定] [外す]
+ * - テキスト選択 → [解説] [ノートへ引用]
+ * - 引用/印付き行クリック → [▶ 再生]（会話後のみ） [外す]
  * - bodyRef を .body に付けて使う
  */
 export function useSelectionToolbar({
@@ -47,7 +45,6 @@ export function useSelectionToolbar({
   marks,
   canMark,
   onExplain,
-  onAddMark,
   onRemoveMarks,
   onQuote,
   onPlayFrom
@@ -168,10 +165,6 @@ export function useSelectionToolbar({
       }
       onExplain={() => {
         onExplain(pending.text, pending.idxs)
-        hideToolbar()
-      }}
-      onMark={(kind) => {
-        onAddMark({ kind, ...markRange(pending.idxs) })
         hideToolbar()
       }}
       onUnmark={() => {

@@ -68,7 +68,7 @@ const memoTextarea = (): HTMLTextAreaElement =>
   document.querySelector<HTMLTextAreaElement>('[data-testid^="memo-text-"]')!
 
 describe('ContextPane', () => {
-  it('空状態ではガイドと「会話全体を対象」注記が出て、全文チェックは固定される', async () => {
+  it('空状態では muted ガイドが出て、全文チェックは ▾ メニュー内で固定される', async () => {
     mirrorSession(markedSession)
     api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
     // markedSession は marks を持つためブロック 0 件にしたセッションを使う
@@ -76,8 +76,14 @@ describe('ContextPane', () => {
     await renderPane()
     await selectSession()
 
-    expect(screen.getByTestId('note-empty-guide')).toBeTruthy()
-    expect(screen.getByText('ブロック未追加のため会話全体を対象にします')).toBeTruthy()
+    expect(screen.getByTestId('note-empty-guide').textContent).toContain('まだ引用やメモはありません')
+    // ステータス行は用途＋全文含有を示す
+    expect(screen.getByTestId('copy-status').textContent).toContain('まとめる')
+    expect(screen.getByTestId('copy-status').textContent).toContain('会話全体を含む')
+    // ▾ メニュー内の全文チェックはブロック未追加時に固定される
+    await act(async () => {
+      screen.getByTestId('copy-options-toggle').click()
+    })
     const checkbox = screen.getByTestId('include-full-transcript') as HTMLInputElement
     expect(checkbox.checked).toBe(true)
     expect(checkbox.disabled).toBe(true)
@@ -235,10 +241,18 @@ describe('ContextPane', () => {
       expect(blockCount()).toBe(2)
     })
 
-    expect(screen.getByTestId('copy-for-ai').textContent).toContain('まとめる')
-    fireEvent.change(screen.getByTestId('base-preset-select'), { target: { value: 'decisions' } })
+    // コピーボタンは常に「AI 用にコピー」、用途はステータス行に出る
+    expect(screen.getByTestId('copy-for-ai').textContent).toContain('AI 用にコピー')
+    expect(screen.getByTestId('copy-status').textContent).toContain('まとめる')
+    // ▾ メニューのラジオで用途を切り替える
+    await act(async () => {
+      screen.getByTestId('copy-options-toggle').click()
+    })
+    await act(async () => {
+      screen.getByTestId('copy-preset-decisions').click()
+    })
     await waitFor(() => {
-      expect(screen.getByTestId('copy-for-ai').textContent).toContain('決定・TODO 抽出')
+      expect(screen.getByTestId('copy-status').textContent).toContain('決定・TODO 抽出')
     })
     await act(async () => {
       screen.getByTestId('copy-for-ai').click()
@@ -261,8 +275,12 @@ describe('ContextPane', () => {
     })
 
     expect(screen.queryByTestId('copy-preview')).toBeNull()
+    // ▾ メニューからプレビューシートを開く
     await act(async () => {
-      screen.getByTestId('preview-toggle').click()
+      screen.getByTestId('copy-options-toggle').click()
+    })
+    await act(async () => {
+      screen.getByTestId('open-preview-sheet').click()
     })
     const preview = screen.getByTestId('copy-preview')
     expect(preview.textContent).toContain('## 注目箇所・メモ')
@@ -280,6 +298,10 @@ describe('ContextPane', () => {
       expect(blockCount()).toBe(2)
     })
 
+    // ▾ メニュー内のチェックを外す
+    await act(async () => {
+      screen.getByTestId('copy-options-toggle').click()
+    })
     fireEvent.click(screen.getByTestId('include-full-transcript'))
     await act(async () => {
       screen.getByTestId('copy-for-ai').click()
@@ -334,13 +356,72 @@ describe('ContextPane', () => {
     })
 
     expect(screen.queryByTestId('add-memo-block')).toBeNull()
-    expect(screen.queryByTestId('custom-prompt-toggle')).toBeNull()
-    // ベース切替・プレビュー・コピーは利用できる
-    expect(screen.getByTestId('base-preset-select')).toBeTruthy()
+    // ベース切替・プレビュー・コピーは ▾ メニュー経由で利用できる
     expect(screen.getByTestId('copy-for-ai')).toBeTruthy()
     await act(async () => {
-      screen.getByTestId('preview-toggle').click()
+      screen.getByTestId('copy-options-toggle').click()
+    })
+    expect(screen.getByTestId('copy-preset-summary')).toBeTruthy()
+    await act(async () => {
+      screen.getByTestId('open-preview-sheet').click()
     })
     expect(screen.getByTestId('copy-preview').textContent).toContain('こんにちは')
+  })
+
+  it('none（タグなし）引用も本文が mkqt クラスでハイライトされる', async () => {
+    mirrorSession(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+    await waitFor(() => {
+      expect(blockCount()).toBe(2)
+    })
+
+    // legacy-mark-m1 は decision。none へは 2 回（decision→question→none）で到達
+    const tag = screen.getByTestId('quote-tag-legacy-mark-m1')
+    await act(async () => {
+      tag.click()
+    })
+    await act(async () => {
+      screen.getByTestId('quote-tag-legacy-mark-m1').click()
+    })
+    await waitFor(() => {
+      const block = lastPacks()[0].blocks.find((b) => b.id === 'legacy-mark-m1')
+      expect(block?.type === 'quote' && block.tag).toBe('none')
+    })
+    // タグなしチップは「—」表示で、本文ハイライトは mkqt（薄いアクセント）になる
+    expect(screen.getByTestId('quote-tag-legacy-mark-m1').textContent).toBe('—')
+    await waitFor(() => {
+      expect(document.querySelector('.ln mark.mkqt')).toBeTruthy()
+    })
+  })
+
+  it('シートの開閉でブロック一覧の位置が変わらない（オーバーレイ）', async () => {
+    mirrorSession(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+    await waitFor(() => {
+      expect(blockCount()).toBe(2)
+    })
+
+    // シートは .rbody の外・オーバーレイ（.xsheet）として描画される
+    await act(async () => {
+      screen.getByTestId('copy-options-toggle').click()
+    })
+    await act(async () => {
+      screen.getByTestId('open-prompt-sheet').click()
+    })
+    const sheet = screen.getByTestId('note-sheet')
+    expect(sheet.className).toContain('xsheet')
+    // 一覧側の DOM はシート開閉で増減しない（インライン展開ではない）
+    expect(blockCount()).toBe(2)
+    expect(document.querySelector('.rbody .xsection')).toBeNull()
+
+    await act(async () => {
+      screen.getByTestId('custom-prompt-close').click()
+    })
+    expect(screen.queryByTestId('note-sheet')).toBeNull()
+    expect(blockCount()).toBe(2)
   })
 })

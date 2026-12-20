@@ -1,5 +1,4 @@
 import React from 'react'
-import type { SessionMarkKind } from '@shared/session'
 
 interface SelectionToolbarProps {
   /** .main 内での配置（px） */
@@ -9,10 +8,9 @@ interface SelectionToolbarProps {
   showExplain: boolean
   /** 「外す」を出すか（対象行に印があるときのみ） */
   showUnmark: boolean
-  /** 印ボタンを出すか（旧形式＝閲覧専用では false） */
+  /** 引用操作を出すか（旧形式＝閲覧専用では false） */
   canMark: boolean
   onExplain: () => void
-  onMark: (kind: SessionMarkKind) => void
   onUnmark: () => void
   /** ラベルなし引用として右ペインのノートへ追加（テキスト選択時のみ） */
   onQuote?: () => void
@@ -21,14 +19,12 @@ interface SelectionToolbarProps {
   refCb?: React.Ref<HTMLDivElement>
 }
 
-const MARK_BUTTONS: Array<{ kind: SessionMarkKind; label: string; varName: string }> = [
-  { kind: 'important', label: '重要', varName: 'var(--mark-important-dot)' },
-  { kind: 'decision', label: '決定', varName: 'var(--mark-decision-dot)' },
-  { kind: 'question', label: '疑問', varName: 'var(--mark-question-dot)' }
-]
-
 /**
- * 本文をなぞったときの黒い丸いバー（解説 / 重要・決定の印 / 外す）
+ * 本文をなぞったときの黒い丸いバー
+ *
+ * テキスト選択時: [解説] [ノートへ引用]
+ * 引用/印付き行クリック時: [▶ 再生]（会話後のみ） [外す]
+ * タグ付けは右ペインのカード上のチップで行う。
  */
 const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   left,
@@ -37,7 +33,6 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   showUnmark,
   canMark,
   onExplain,
-  onMark,
   onUnmark,
   onQuote,
   onPlayFrom,
@@ -63,19 +58,6 @@ const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
           解説
         </button>
       )}
-      {showExplain && canMark && <span className="sep" />}
-      {canMark &&
-        MARK_BUTTONS.map((m) => (
-          <button
-            key={m.kind}
-            data-testid={`mark-${m.kind}`}
-            onMouseDown={hold}
-            onClick={() => onMark(m.kind)}
-          >
-            <i style={{ background: m.varName }} />
-            {m.label}
-          </button>
-        ))}
       {canMark && onQuote && showExplain && (
         <button
           data-testid="quote-to-note"

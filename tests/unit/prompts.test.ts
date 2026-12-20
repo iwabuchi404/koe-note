@@ -63,13 +63,13 @@ describe('formatConversationLine', () => {
 describe('ヘッダー', () => {
   it('タイトル・日時・話者構成・メモを含む', () => {
     const out = buildSummaryPrompt(baseInput)
-    expect(out).toContain('会議「定例ミーティング」（11/23 14:00、話者: 自分 / 相手）')
+    expect(out).toContain('会話「定例ミーティング」（11/23 14:00、話者: 自分 / 相手）')
     expect(out).toContain('メモ: 次期リリースの優先度を決める回')
   })
 
   it('タイトル・メモが無ければ省略する', () => {
     const out = buildSummaryPrompt({ ...baseInput, title: undefined, memo: undefined })
-    expect(out).toContain('会議（11/23 14:00、話者: 自分 / 相手）')
+    expect(out).toContain('会話（11/23 14:00、話者: 自分 / 相手）')
     expect(out).not.toContain('メモ:')
     expect(out).not.toContain('「')
   })
@@ -78,7 +78,7 @@ describe('ヘッダー', () => {
 describe('buildExplainPrompt', () => {
   it('選択文字列＋前2・後1発言を含む', () => {
     const out = buildExplainPrompt(baseInput, 'OOUI', [4])
-    expect(out).toContain('会議中に出た「OOUI」について、この会話の文脈を踏まえて簡潔に解説してください。')
+    expect(out).toContain('会話の中に出た「OOUI」について、この会話の文脈を踏まえて簡潔に解説してください。')
     expect(out).toContain('前後の発言:')
     // index 4 の前2 (2,3) ・後1 (5) → 2..5 の4発言
     const section = out.split('前後の発言:')[1]
@@ -177,7 +177,7 @@ describe('buildSummaryPrompt', () => {
 
   it('全発言を含み、印の発言には【決定】【重要】を先頭に付ける', () => {
     const out = buildSummaryPrompt({ ...baseInput, marks })
-    expect(out).toContain('この会議の文字起こしから、要点・決定事項・TODO')
+    expect(out).toContain('この会話の文字起こしから、要点をまとめてください')
     expect(out).toContain('【決定】【重要】の印が付いた発言は特に重視してください。')
     expect(out).toContain('【決定】[14:05 自分] 刷新を先にやりましょう。')
     expect(out).toContain('【重要】[14:02 相手] UI が使いにくいという声が多いです。')

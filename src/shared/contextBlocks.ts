@@ -199,7 +199,8 @@ export function resolveContextPacks(meta: SessionMeta | undefined): ContextPack[
       blocks.push({
         id: `legacy-mark-${mark.id}`,
         type: 'quote',
-        tag: mark.kind,
+        // quote 種は派生データにのみ現れる。旧データ変換ではタグなし引用に倒す
+        tag: mark.kind === 'quote' ? 'none' : mark.kind,
         start: mark.start,
         end: mark.end
       })
@@ -219,19 +220,21 @@ export function resolveContextPacks(meta: SessionMeta | undefined): ContextPack[
 /**
  * パック群から従来の印一覧を導出する（Step 1 は先頭パックのみを編集対象とする）
  *
- * quote ブロックのうち important / decision / question を SessionMark へ射影し、
- * 中央ペインの行ハイライト・タイムライン・従来プロンプトに流用する。
- * none はハイライトしない引用のため含めない。
+ * quote ブロックを SessionMark へ射影し、中央ペインの行ハイライト・タイムライン・
+ * 従来プロンプトに流用する。タグなし（none）は kind='quote' として含め、
+ * 薄いアクセント色でハイライトする（クリックで「外す」に辿り着けるようにするため）。
  */
 export function deriveMarksFromPacks(packs: ContextPack[]): SessionMark[] {
   const first = packs[0]
   if (!first) return []
   return first.blocks
-    .filter(
-      (b): b is QuoteContextBlock =>
-        b.type === 'quote' && (b.tag === 'important' || b.tag === 'decision' || b.tag === 'question')
-    )
-    .map((b) => ({ id: b.id, kind: b.tag as 'important' | 'decision' | 'question', start: b.start, end: b.end }))
+    .filter((b): b is QuoteContextBlock => b.type === 'quote')
+    .map((b) => ({
+      id: b.id,
+      kind: (b.tag === 'none' ? 'quote' : b.tag) as SessionMark['kind'],
+      start: b.start,
+      end: b.end
+    }))
     .sort((a, b) => a.start - b.start)
 }
 

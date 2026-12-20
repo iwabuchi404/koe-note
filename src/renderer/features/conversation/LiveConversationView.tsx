@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { buildIdeasPrompt, buildExplainPrompt } from '@shared/prompts'
-import type { SessionMarkKind } from '@shared/session'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useActiveConversation } from './ActiveConversationContext'
@@ -34,7 +33,6 @@ const LiveConversationView: React.FC = () => {
     startedAt,
     readOnly,
     updateSessionMeta,
-    addMark,
     removeMarks,
     addQuoteBlock,
     showToast
@@ -64,7 +62,6 @@ const LiveConversationView: React.FC = () => {
         .then(() => showToast('「解説」をコピーしました'))
         .catch(() => showToast('コピーできませんでした'))
     },
-    onAddMark: addMark,
     onRemoveMarks: removeMarks,
     onQuote: (range) => addQuoteBlock({ tag: 'none', ...range })
   })
@@ -75,33 +72,6 @@ const LiveConversationView: React.FC = () => {
       .then(() => showToast('「案を出す」をコピーしました'))
       .catch(() => showToast('コピーできませんでした'))
   }
-
-  const handleQuickMark = useCallback(
-    (kind: SessionMarkKind): void => {
-      if (readOnly) return
-      const end = Math.max(0, (Date.now() - recordingData.startTime.getTime()) / 1000)
-      const last = lines[lines.length - 1]
-      const range =
-        last && Number.isFinite(last.start) && Number.isFinite(last.end)
-          ? { start: last.start, end: last.end }
-          : { start: Math.max(0, end - 5), end }
-      addMark({ kind, ...range })
-      showToast(kind === 'decision' ? '決定の印を付けました' : '重要の印を付けました')
-    },
-    [readOnly, recordingData.startTime, lines, addMark, showToast]
-  )
-
-  // ワンキー印: M=重要 / D=決定（入力欄フォーカス中は無効）
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-      if (e.key === 'm' || e.key === 'M') handleQuickMark('important')
-      else if (e.key === 'd' || e.key === 'D') handleQuickMark('decision')
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [handleQuickMark])
 
   const handleStop = async (): Promise<void> => {
     await stopRecording()
@@ -133,28 +103,6 @@ const LiveConversationView: React.FC = () => {
             <span className="recbadge" data-testid="rec-badge">
               ● {formatElapsed(elapsed)}
             </span>
-            {!readOnly && (
-              <span className="quickmarks">
-                <button
-                  className="mkbtn"
-                  data-kind="important"
-                  data-testid="quickmark-important"
-                  title="直近の発言に「重要」の印 (M)"
-                  onClick={() => handleQuickMark('important')}
-                >
-                  重要
-                </button>
-                <button
-                  className="mkbtn"
-                  data-kind="decision"
-                  data-testid="quickmark-decision"
-                  title="直近の発言に「決定」の印 (D)"
-                  onClick={() => handleQuickMark('decision')}
-                >
-                  決定
-                </button>
-              </span>
-            )}
             <button className="stopbtn" data-testid="stop-recording" onClick={() => { void handleStop() }}>
               <IconStop size={11} />
               停止

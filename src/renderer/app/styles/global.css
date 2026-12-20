@@ -16,6 +16,9 @@
   --mark-decision-dot: #3d78d8;
   --mark-question-bg: rgba(150, 90, 220, .22);
   --mark-question-dot: #8a5cd6;
+  /* タグなし引用（none）のハイライト: アクセント色の薄い地 */
+  --mark-quote-bg: rgba(29, 128, 112, .10);
+  --mark-quote-dot: rgba(29, 128, 112, .55);
   --shadow-float: 0 4px 18px rgba(70, 55, 25, .12);
   --radius-sm: 4px;
   --radius-main: 6px;

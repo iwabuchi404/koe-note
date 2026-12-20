@@ -97,8 +97,8 @@ export interface SessionRecording {
   durationSeconds: number
 }
 
-/** 記録用の印の種類（重要=黄 / 決定=青 / 疑問=紫） */
-export type SessionMarkKind = 'important' | 'decision' | 'question'
+/** 記録用の印の種類（重要=黄 / 決定=青 / 疑問=紫 / 引用=タグなし引用ブロックのハイライト） */
+export type SessionMarkKind = 'important' | 'decision' | 'question' | 'quote'
 
 /**
  * 記録用の印（meta.marks に保存）

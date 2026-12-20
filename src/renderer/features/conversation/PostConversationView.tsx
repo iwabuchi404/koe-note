@@ -45,7 +45,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom,
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
-  const { showToast, selectTranscript, updateTranscript, addMark, removeMarks, addQuoteBlock } =
+  const { showToast, selectTranscript, updateTranscript, removeMarks, addQuoteBlock } =
     useActiveConversation()
   // 発言のインライン修正（MT-5）: 編集中の行 index
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
@@ -83,8 +83,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     onExplain: (text, idxs) => {
       void copyText(buildExplainPrompt(promptInput, text, idxs), '解説')
     },
-    // 印操作は引用ブロックの SSOT へ流す（重なる既存引用のタグ更新はコンテキスト側）
-    onAddMark: addMark,
+    // 引用操作は引用ブロックの SSOT へ流す（重なる既存引用のタグ更新はコンテキスト側）
     onRemoveMarks: removeMarks,
     onQuote: (range) => addQuoteBlock({ tag: 'none', ...range }),
     // 印付き行のツールバーに「▶ 再生」を出す（音声読込済みのときのみ）
@@ -274,7 +273,9 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
                     ? 'var(--mark-important-dot)'
                     : m.kind === 'question'
                       ? 'var(--mark-question-dot)'
-                      : 'var(--mark-decision-dot)'
+                      : m.kind === 'quote'
+                        ? 'var(--mark-quote-dot)'
+                        : 'var(--mark-decision-dot)'
               }}
             />
           ))}

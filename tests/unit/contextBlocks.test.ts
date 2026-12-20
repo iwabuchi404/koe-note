@@ -127,10 +127,12 @@ describe('deriveMarksFromPacks', () => {
       ]
     }]
     const marks = deriveMarksFromPacks(packs)
+    // none 引用も kind='quote' として射影する（本文ハイライトと「外す」到達のため）
     expect(marks).toEqual([
       { id: 'q3', kind: 'important', start: 10, end: 20 },
       { id: 'q2', kind: 'question', start: 60, end: 70 },
-      { id: 'q1', kind: 'decision', start: 120, end: 130 }
+      { id: 'q1', kind: 'decision', start: 120, end: 130 },
+      { id: 'q4', kind: 'quote', start: 200, end: 210 }
     ])
   })
 

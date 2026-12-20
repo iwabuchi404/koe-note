@@ -1058,9 +1058,9 @@ async function checkContextNote(sessionDir) {
   }
   await sleep(1500)
 
-  // 右ペインにノートのベース用途セレクタがあるか
-  if (!(await domContains('data-testid="base-preset-select"'))) {
-    ng(label, 'ベース用途セレクタが DOM にない')
+  // 右ペインにノートのコピーバーがあるか（NS-3 以降はスプリットボタン）
+  if (!(await domContains('data-testid="copy-for-ai"'))) {
+    ng(label, 'コピーバーが DOM にない')
     return
   }
   ok(`${label}の表示`, '右ペインにノートが出ている')

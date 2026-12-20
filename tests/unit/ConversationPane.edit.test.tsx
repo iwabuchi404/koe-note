@@ -57,7 +57,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalled()
     })
-    expect(writeText.mock.calls[0][0]).toContain(`会議「${expected}」`)
+    expect(writeText.mock.calls[0][0]).toContain(`会話「${expected}」`)
   })
 
   it('S6: 旧 marks は引用ブロックへ変換されノートに並び、AI 用にコピーできる', async () => {

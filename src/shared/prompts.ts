@@ -25,20 +25,21 @@ import { markForLine } from './conversation'
 export const PROMPT_TEXT = {
   explain: {
     request: (selection: string): string =>
-      `会議中に出た「${selection}」について、この会話の文脈を踏まえて簡潔に解説してください。`,
+      `会話の中に出た「${selection}」について、この会話の文脈を踏まえて簡潔に解説してください。`,
     contextHeading: '前後の発言:'
   },
   ideas: {
     request:
-      '以下は進行中の会議の直近の発言です。議論が行き詰まっています。\n抜けている観点や、別の案を3つほど、短く挙げてください。'
+      '以下は進行中の会話の直近の発言です。議論が行き詰まっています。\n抜けている観点や、別の案を3つほど、短く挙げてください。'
   },
   summary: {
     request:
-      'この会議の文字起こしから、要点・決定事項・TODO（担当と期限があれば併記）をまとめてください。\n【決定】【重要】の印が付いた発言は特に重視してください。'
+      'この会話の文字起こしから、要点をまとめてください。\n【決定】【重要】の印が付いた発言は特に重視してください。'
   }
 } as const
 
-const MARK_LABEL: Record<SessionMarkKind, string> = {
+// タグなし引用（quote）はプロンプト上の注釈を付けないため除外
+const MARK_LABEL: Record<Exclude<SessionMarkKind, 'quote'>, string> = {
   important: '重要',
   decision: '決定',
   question: '疑問'
@@ -100,8 +101,8 @@ function headerLines(input: PromptInput): string[] {
   const speakerPart = speakers.length > 0 ? `、話者: ${speakers.join(' / ')}` : ''
   const title = input.title?.trim()
   const head = title
-    ? `会議「${title}」（${date}${speakerPart}）`
-    : `会議（${date}${speakerPart}）`
+    ? `会話「${title}」（${date}${speakerPart}）`
+    : `会話（${date}${speakerPart}）`
   const lines = [head]
   const memo = input.memo?.trim()
   if (memo) lines.push(`メモ: ${memo}`)
@@ -164,7 +165,7 @@ export function buildIdeasPrompt(input: PromptInput): string {
 export function buildSummaryPrompt(input: PromptInput): string {
   const body = input.lines.map((l) => {
     const mark = input.marks ? markForLine(l, input.marks) : undefined
-    const prefix = mark ? `【${MARK_LABEL[mark.kind]}】` : ''
+    const prefix = mark && mark.kind !== 'quote' ? `【${MARK_LABEL[mark.kind]}】` : ''
     return `${prefix}${formatConversationLine(l, input.startedAt)}`
   })
   return [
