@@ -27,5 +27,29 @@
       "Bash(curl:*)"
     ],
     "deny": []
+  },
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"D:\\\\work\\\\KoeNote\\\\.claude\\\\project-mixer-hook.cjs\" Notification"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"D:\\\\work\\\\KoeNote\\\\.claude\\\\project-mixer-hook.cjs\" Stop"
+          }
+        ]
+      }
+    ]
   }
 }

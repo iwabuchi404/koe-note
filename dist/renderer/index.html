@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voise Encoder - 音声録音・再生アプリ</title><style>/* リセットCSS */
+<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KoeNote</title><style>/* リセットCSS */
         * {
             margin: 0;
             padding: 0;
@@ -7,9 +7,9 @@
 
         html, body {
             height: 100%;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #1E1E1E;
-            color: #CCCCCC;
+            font-family: 'IBM Plex Sans JP', 'Segoe UI', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+            background-color: #f1f0eb;
+            color: #28282a;
             overflow: hidden;
         }
 
@@ -24,8 +24,8 @@
             justify-content: center;
             align-items: center;
             height: 100vh;
-            background-color: #1E1E1E;
-            color: #CCCCCC;
+            background-color: #f1f0eb;
+            color: #28282a;
             font-size: 18px;
         }
 
@@ -34,7 +34,7 @@
             width: 20px;
             height: 20px;
             margin-left: 10px;
-            border: 2px solid #007ACC;
+            border: 2px solid #1d8070;
             border-top: 2px solid transparent;
             border-radius: 50%;
             animation: spin 1s linear infinite;
@@ -45,14 +45,4 @@
             100% { transform: rotate(360deg); }
         }</style><script defer="defer" src="renderer.js"></script></head><body><div id="root"><div class="loading">アプリケーションを読み込み中</div></div><script>if (typeof global === 'undefined') {
             window.global = globalThis;
-        }</script><script src="../lame.min.js"></script><script>// lamejs読み込み確認
-        console.log('🎵 lame.min.js読み込み後の確認:', {
-            lamejs: typeof lamejs,
-            Mp3Encoder: typeof lamejs?.Mp3Encoder,
-            keys: lamejs ? Object.keys(lamejs) : 'undefined'
-        });
-        
-        // エラー時の詳細情報
-        if (typeof lamejs === 'undefined') {
-            console.error('🎵 lamejs が定義されていません！lame.min.jsの読み込みに失敗した可能性があります。');
-        }</script><script src="renderer.js"></script></body></html>
+        }</script></body></html>
