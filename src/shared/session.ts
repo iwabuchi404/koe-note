@@ -126,7 +126,7 @@ export interface SessionMeta {
   memo?: string
   /** 記録用の印 */
   marks?: SessionMark[]
-  /** 右ペインのコンテキストノート（AI へ渡すブロック列。doc/context-builder-plan.md） */
+  /** 右ペインのコンテキストノート（AI へ渡すブロック列。doc/archive/context-builder-plan.md） */
   contextPacks?: ContextPack[]
   [key: string]: unknown
 }

@@ -6,7 +6,7 @@ import { IconPencil } from '@renderer/shared/icons'
  *
  * タイトルはクリックでその場編集する。
  * メモは右ペインのコンテキストノート（メモブロック）へ一本化したため、
- * ここでは扱わない（doc/context-builder-plan.md §3.2）。
+ * ここでは扱わない（doc/archive/context-builder-plan.md §3.2）。
  */
 
 interface TitleFieldProps {

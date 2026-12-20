@@ -5,7 +5,7 @@
  * 「発話終了の無音で切る可変長」へ置き換えるための純粋ロジック。
  * Electron / DOM / Node に依存しない（テストで合成波形を直接流せる）。
  *
- * 不変条件（doc/silence-chunking-plan.md §1）:
+ * 不変条件（doc/archive/silence-chunking-plan.md §1）:
  * - 無音は「チャンクを閉じる位置」を決めるだけで、音声そのものは捨てない
  * - 純無音チャンクは maxChunkSeconds まで引っ張り、無音チャンクの連打を間引く
  * - 完全無音（RMS=0: デスクトップ無言）でも閾値が 0 に潰れないよう絶対下限を持つ
@@ -63,7 +63,7 @@ export interface SilenceDetectConfig {
   speechRejectMultiplier: number
 }
 
-/** 既定パラメータ（doc/silence-chunking-plan.md §2.2） */
+/** 既定パラメータ（doc/archive/silence-chunking-plan.md §2.2） */
 export const DEFAULT_SILENCE_DETECT_CONFIG: SilenceDetectConfig = {
   minChunkSeconds: 3.0,
   maxChunkSeconds: 10.0,

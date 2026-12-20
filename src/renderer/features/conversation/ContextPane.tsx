@@ -36,7 +36,7 @@ const formatSeconds = (seconds: number): string => {
  * 右ペイン: コンテキストノート（旧「記録」パネルの刷新）
  *
  * ベースプロンプト用途を選び、引用ブロック・メモブロックを並べ替えて
- * 成形済みプロンプトをワンクリックでコピーする（doc/context-builder-plan.md §3.1）。
+ * 成形済みプロンプトをワンクリックでコピーする（doc/archive/context-builder-plan.md §3.1）。
  * ブロック操作の SSOT は ActiveConversationContext。
  */
 const ContextPane: React.FC = () => {
