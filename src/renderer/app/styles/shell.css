@@ -782,7 +782,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .q .tx { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .q .tm { font-size: 10px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .rempty { color: var(--text-faint); font-size: var(--font-size-sm); padding: 4px; }
-.rfoot { padding: 10px 12px 12px; }
+.rfoot { padding: 10px 12px 12px; position: relative; }
 
 /* ---- コンテキストノート（右ペイン） ---- */
 .note-addmemo {
@@ -854,10 +854,11 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 
 /* オーバーレイシート: 右ペイン下端に重ねる（一覧のレイアウトを動かさない） */
 .xsheet {
+  /* .rfoot の上端に接して上へ伸ばす（コピーボタンと状態表示は隠さない） */
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: 100%;
   z-index: 8;
   margin: 0;
   border-radius: 0;
@@ -910,6 +911,9 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 }
 .xsection-resize:hover { background-color: var(--surface-hover); }
 .rfoot .xsection { margin: 0 0 8px; }
+/* 下部バーの上に重ねるシート: 余白なし・ハンドルは上端 */
+.rfoot .xsheet { margin: 0; }
+.xsheet-resize { border-top: 0; border-bottom: 1px solid var(--color-border); }
 
 /* セクション内にフィットさせる */
 .xsection-body .cprompt { flex: 1; display: flex; flex-direction: column; padding: 6px 8px 4px; min-height: 0; }
@@ -989,6 +993,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   line-height: 1.4;
 }
 .cactions button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.cactions button { display: inline-flex; align-items: center; }
 
 .ctext {
   border: 0;

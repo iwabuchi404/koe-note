@@ -12,6 +12,23 @@ export const formatSeconds = (seconds: number): string => {
   return `${Math.floor(total / 60)}:${pad2(total % 60)}`
 }
 
+/**
+ * 並べ替え用のシェブロン。文字の「↑↓」は Windows でカラー絵文字フォントに
+ * フォールバックして着色されるため、currentColor の SVG で描く。
+ */
+const Chevron: React.FC<{ dir: 'up' | 'down' }> = ({ dir }) => (
+  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+    <path
+      d={dir === 'up' ? 'M2 6.5 L5 3.5 L8 6.5' : 'M2 3.5 L5 6.5 L8 3.5'}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+
 interface CardActionProps {
   readOnly: boolean
   onMove: (dir: -1 | 1) => void
@@ -30,11 +47,11 @@ export const CardActions: React.FC<CardActionProps & { testPrefix: string }> = (
   if (readOnly) return null
   return (
     <span className="cactions">
-      <button data-testid={`${testPrefix}-up`} title="上へ移動" onClick={() => onMove(-1)}>
-        ↑
+      <button data-testid={`${testPrefix}-up`} title="上へ移動" aria-label="上へ移動" onClick={() => onMove(-1)}>
+        <Chevron dir="up" />
       </button>
-      <button data-testid={`${testPrefix}-down`} title="下へ移動" onClick={() => onMove(1)}>
-        ↓
+      <button data-testid={`${testPrefix}-down`} title="下へ移動" aria-label="下へ移動" onClick={() => onMove(1)}>
+        <Chevron dir="down" />
       </button>
       <button data-testid={`${testPrefix}-duplicate`} title="複製" onClick={onDuplicate}>
         複製

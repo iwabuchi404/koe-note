@@ -210,7 +210,8 @@ const ContextPane: React.FC = () => {
           customPrompt={pack.customPrompt}
           onPresetChange={(next) => {
             setPreset(next)
-            updateActivePack({ basePromptPreset: next })
+            // 調整済みの指示は切り替え前の用途向けなのでクリアする（状態表示の「調整済み」も消える）
+            updateActivePack({ basePromptPreset: next, customPrompt: '' })
           }}
           onIncludeFullChange={(value) => {
             setIncludeFull(value)

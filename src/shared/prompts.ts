@@ -189,7 +189,7 @@ export const BASE_PROMPT_PRESETS: Record<BasePromptPresetId, { label: string; re
   summary: {
     label: 'まとめる',
     request:
-      '以下の注目箇所・補足メモおよび会話記録をもとに、要点・決定事項・TODO（担当と期限があれば併記）を整理してください。\n【訂正】のメモがある場合は、文字起こしの誤認識より訂正内容を優先してください。'
+      '以下の注目箇所・補足メモおよび会話記録をもとに、話の流れと要点を簡潔にまとめてください。\n【訂正】のメモがある場合は、文字起こしの誤認識より訂正内容を優先してください。'
   },
   decisions: {
     label: '決定・TODO 抽出',

@@ -9,7 +9,8 @@ import NoteSheet from './NoteSheet'
  *
  * ステータス行（現在の用途と添付範囲）＋分割ボタン [AI用にコピー | ▾]。
  * ▾ メニューに用途ラジオ・全文添付チェック・シート起動項目をまとめ、
- * 「指示を調整」「プレビュー」はオーバーレイシートで開く（一覧を動かさない）。
+ * 「指示を調整」「プレビュー」はオーバーレイシートで開く（一覧を動かさず、下部バーも隠さない）。
+ * 用途を切り替えるとカスタム指示はクリアされる（呼び出し側 ContextPane）。
  */
 
 interface NoteCopyBarProps {
@@ -86,13 +87,53 @@ const NoteCopyBar: React.FC<NoteCopyBarProps> = ({
             ▾
           </button>
         </div>
+        {sheet === 'prompt' && (
+          <NoteSheet
+            title="指示を調整"
+            initialHeight={110}
+            onClose={() => setSheet(null)}
+            closeTestId="custom-prompt-close"
+          >
+            <div className="cprompt">
+              <textarea
+                className="cprompt-input"
+                data-testid="custom-prompt-input"
+                rows={3}
+                key={preset}
+                defaultValue={customPrompt || BASE_PROMPT_PRESETS[preset].request}
+                placeholder={BASE_PROMPT_PRESETS[preset].request}
+                onBlur={(e) => {
+                    const text = e.target.value.trim()
+                    // 既定文言から変えていなければ「調整なし」として保存する
+                    onCustomPromptCommit(text === BASE_PROMPT_PRESETS[preset].request.trim() ? '' : text)
+                  }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') e.currentTarget.blur()
+                }}
+              />
+              <p className="cprompt-hint">空にするとプリセットの既定文言に戻ります</p>
+            </div>
+          </NoteSheet>
+        )}
+        {sheet === 'preview' && (
+          <NoteSheet
+            title="コピー内容プレビュー"
+            initialHeight={180}
+            onClose={() => setSheet(null)}
+            closeTestId="preview-close"
+          >
+            <pre className="npreview" data-testid="copy-preview">
+              {previewText}
+            </pre>
+          </NoteSheet>
+        )}
       </div>
 
       {menuOpen && (
         <PortalMenu
           anchor={moreRef.current}
           onClose={() => setMenuOpen(false)}
-          className="copyopts"
+          className="itemmenu copyopts"
           testId="copy-options-menu"
         >
           <div className="copyopts-group" role="radiogroup" aria-label="用途">
@@ -141,42 +182,6 @@ const NoteCopyBar: React.FC<NoteCopyBarProps> = ({
         </PortalMenu>
       )}
 
-      {sheet === 'prompt' && (
-        <NoteSheet
-          title="指示を調整"
-          initialHeight={110}
-          onClose={() => setSheet(null)}
-          closeTestId="custom-prompt-close"
-        >
-          <div className="cprompt">
-            <textarea
-              className="cprompt-input"
-              data-testid="custom-prompt-input"
-              rows={3}
-              key={preset}
-              defaultValue={customPrompt ?? BASE_PROMPT_PRESETS[preset].request}
-              placeholder={BASE_PROMPT_PRESETS[preset].request}
-              onBlur={(e) => onCustomPromptCommit(e.target.value.trim())}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') e.currentTarget.blur()
-              }}
-            />
-            <p className="cprompt-hint">空にするとプリセットの既定文言に戻ります</p>
-          </div>
-        </NoteSheet>
-      )}
-      {sheet === 'preview' && (
-        <NoteSheet
-          title="コピー内容プレビュー"
-          initialHeight={180}
-          onClose={() => setSheet(null)}
-          closeTestId="preview-close"
-        >
-          <pre className="npreview" data-testid="copy-preview">
-            {previewText}
-          </pre>
-        </NoteSheet>
-      )}
     </>
   )
 }

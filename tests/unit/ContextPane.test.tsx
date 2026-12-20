@@ -424,4 +424,62 @@ describe('ContextPane', () => {
     expect(screen.queryByTestId('note-sheet')).toBeNull()
     expect(blockCount()).toBe(2)
   })
+
+  // シートを開いて指示入力欄を返す
+  const openPromptSheet = async (): Promise<HTMLTextAreaElement> => {
+    await act(async () => {
+      screen.getByTestId('copy-options-toggle').click()
+    })
+    await act(async () => {
+      screen.getByTestId('open-prompt-sheet').click()
+    })
+    return screen.getByTestId('custom-prompt-input') as HTMLTextAreaElement
+  }
+
+  it('指示を開いて未編集のまま外しても「調整済み」にならない', async () => {
+    mirrorSession(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+    await waitFor(() => {
+      expect(blockCount()).toBe(2)
+    })
+
+    const input = await openPromptSheet()
+    await act(async () => {
+      fireEvent.focus(input)
+      fireEvent.blur(input)
+    })
+    expect(screen.getByTestId('copy-status').textContent).not.toContain('調整済み')
+  })
+
+  it('指示を調整したあと用途を切り替えると調整はクリアされる', async () => {
+    mirrorSession(markedSession)
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+    await waitFor(() => {
+      expect(blockCount()).toBe(2)
+    })
+
+    const input = await openPromptSheet()
+    await act(async () => {
+      fireEvent.change(input, { target: { value: '箇条書き3行で' } })
+      fireEvent.blur(input)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('copy-status').textContent).toContain('調整済み')
+    })
+
+    await act(async () => {
+      screen.getByTestId('copy-options-toggle').click()
+    })
+    await act(async () => {
+      screen.getByTestId('copy-preset-decisions').click()
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('copy-status').textContent).toContain('決定・TODO 抽出')
+    })
+    expect(screen.getByTestId('copy-status').textContent).not.toContain('調整済み')
+  })
 })
