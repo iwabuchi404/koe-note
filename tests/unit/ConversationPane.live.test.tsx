@@ -2,7 +2,7 @@
 /**
  * ConversationPane - 会話中→会話後の遷移（S5 完了条件）
  *
- * - 録音開始で会話中ビュー（経過時間・停止・案を出す・音量メーター）
+ * - 録音開始で会話中ビュー（経過時間・停止・音量メーター）
  * - 文字起こし結果がライブ本文に並ぶ
  * - 停止すると同じセッションが会話後ビューで開く
  */
@@ -33,7 +33,7 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(screen.getByTestId('rec-badge')).toBeTruthy()
     expect(screen.getByTestId('stop-recording')).toBeTruthy()
     expect(screen.getByTestId('volume-meter')).toBeTruthy()
-    expect(screen.getByTestId('ideas-button')).toBeTruthy()
+    expect(screen.queryByTestId('ideas-button')).toBeNull()
 
     // 文字起こし結果がライブ本文に出る
     await emitChunkAndTranscription('ライブの発言です')
@@ -51,7 +51,6 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(api.sessionLoad).toHaveBeenCalledWith(SESSION_ID)
     // 会話中 UI は消える
     expect(screen.queryByTestId('rec-badge')).toBeNull()
-    expect(screen.queryByTestId('ideas-button')).toBeNull()
   })
 
 
