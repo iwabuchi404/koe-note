@@ -579,17 +579,18 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .ln { font-size: 15px; line-height: 1.85; margin: 0; max-width: 66ch; }
 .ln-clickable { cursor: pointer; border-radius: 4px; transition: background .12s ease; }
 .ln-clickable:hover { background: var(--surface-hover); }
+/* 再生中・検索ヒット: ボックス化せず、本文の下線で示す */
 .ln.playing {
-  border-left: 2px solid var(--accent);
-  background: rgba(29, 128, 112, .06);
-  padding-left: 6px;
-  margin-left: -8px;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
 }
 .ln.search-hit {
-  border-left: 2px solid var(--accent);
-  background: rgba(29, 128, 112, .15);
-  padding-left: 6px;
-  margin-left: -8px;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
 }
 .ln-edit {
   width: 100%;
@@ -626,8 +627,8 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 @keyframes blink { 50% { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .ln.new::after { animation: none } }
 
-/* 黒いフローティングバー（選択ツールバー・会話中バー共通） */
-.fbar, .livebar {
+/* 黒いフローティングバー（選択ツールバー） */
+.fbar {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -640,8 +641,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   white-space: nowrap;
 }
 .fbar { position: absolute; z-index: 5; }
-.livebar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); }
-/* ライブ本文の下端追従が外れたときの「最新へ」ピル（livebar の直上に重ならない位置） */
+/* ライブ本文の下端追従が外れたときの「最新へ」ピル */
 .jumplatest {
   position: absolute;
   left: 50%;
@@ -659,7 +659,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   box-shadow: var(--shadow-float);
 }
 .jumplatest:hover { background: rgba(0, 0, 0, .85); }
-.fbar button, .livebar button {
+.fbar button {
   border: 0;
   background: transparent;
   color: var(--surface-main);
@@ -672,11 +672,11 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.fbar button:hover, .livebar button:hover { background: rgba(127, 127, 127, .3); }
-.fbar i, .livebar i { width: 10px; height: 10px; border-radius: 50%; }
-.fbar .ai, .livebar .ai { background: var(--accent); color: #fff; font-weight: var(--font-weight-medium); }
-.fbar .ai:hover, .livebar .ai:hover { background: var(--accent); filter: brightness(1.1); }
-.fbar .sep, .livebar .sep { width: 1px; height: 16px; background: rgba(127, 127, 127, .45); margin: 0 4px; }
+.fbar button:hover { background: rgba(127, 127, 127, .3); }
+.fbar i { width: 10px; height: 10px; border-radius: 50%; }
+.fbar .ai { background: var(--accent); color: #fff; font-weight: var(--font-weight-medium); }
+.fbar .ai:hover { background: var(--accent); filter: brightness(1.1); }
+.fbar .sep { width: 1px; height: 16px; background: rgba(127, 127, 127, .45); margin: 0 4px; }
 /* 「⋯」メニュー */
 .ovf { position: relative; display: flex; align-items: center; }
 .ovfbtn {

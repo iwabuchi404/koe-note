@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { buildIdeasPrompt, buildExplainPrompt } from '@shared/prompts'
+import { buildExplainPrompt } from '@shared/prompts'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { useActiveConversation } from './ActiveConversationContext'
@@ -16,7 +16,7 @@ const formatElapsed = (seconds: number): string => {
 }
 
 /**
- * 中央ペイン（会話中）: 音量・経過時間・停止、ライブ本文、案を出す
+ * 中央ペイン（会話中）: 音量・経過時間・停止、ライブ本文
  *
  * 本文・印は ActiveConversationContext（チャンク→行の変換はコンテキスト側）。
  * 停止で同じセッションを会話後ビューで開く。
@@ -65,13 +65,6 @@ const LiveConversationView: React.FC = () => {
     onRemoveMarks: removeMarks,
     onQuote: (range) => addQuoteBlock({ tag: 'none', ...range })
   })
-
-  const handleIdeas = (): void => {
-    void navigator.clipboard
-      .writeText(buildIdeasPrompt(promptInput))
-      .then(() => showToast('「案を出す」をコピーしました'))
-      .catch(() => showToast('コピーできませんでした'))
-  }
 
   const handleStop = async (): Promise<void> => {
     await stopRecording()
@@ -127,11 +120,6 @@ const LiveConversationView: React.FC = () => {
         live
         autoScroll
       />
-      <div className="livebar" data-testid="live-toolbar">
-        <button className="ai" data-testid="ideas-button" title="直近の会話から案を出す AI 向けプロンプトをコピーします" onClick={handleIdeas}>
-          案を出す
-        </button>
-      </div>
       {toolbar}
     </>
   )

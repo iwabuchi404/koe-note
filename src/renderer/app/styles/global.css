@@ -71,6 +71,11 @@
   box-sizing: border-box;
 }
 
+::selection {
+  background: rgba(29, 128, 112, .24);
+  color: var(--text-primary);
+}
+
 html, body {
   width: 100%;
   height: 100%;

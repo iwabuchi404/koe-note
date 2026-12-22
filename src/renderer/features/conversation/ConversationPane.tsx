@@ -39,7 +39,7 @@ const ConversationPane: React.FC = () => {
       </div>
     )
   } else if (live) {
-    // 会話中: ライブ本文・音量・案を出す（S5）
+    // 会話中: ライブ本文・音量（S5）
     content = <LiveConversationView />
   } else if (!selection) {
     content = (
