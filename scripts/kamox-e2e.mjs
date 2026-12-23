@@ -227,8 +227,8 @@ async function openConversationMenu() {
  * 「⋯」メニューの再文字起こしで post-*.json が作られるかを見る。
  * UI の遷移は DOM で確認し、成果物は fs で検証する。
  *
- * opts.engine を指定するとエンジンセレクタで切り替えてから実行する
- * （speech.cpp の場合はモデルセレクタも出るので opts.model で選ぶ）。
+ * 再文字起こしのエンジンは speech.cpp 固定（エンジンセレクタは廃止）。
+ * opts.model を指定するとモデルセレクタで切り替えてから実行する。
  */
 async function checkSessionRetranscription(
   createdPaths,
@@ -262,22 +262,14 @@ async function checkSessionRetranscription(
   }
   ok('「⋯」メニュー → 再文字起こし', 'パネルが表示された')
 
-  // エンジン/モデルの切り替え（指定時のみ）
-  if (engine) {
-    const selected = await element('[data-testid="engine-select"]', 'select', engine).catch(() => null)
-    if (!selected) {
-      ng(`${label}の実行`, 'エンジンセレクタを操作できなかった')
+  // モデルの切り替え（指定時のみ。エンジンは speech.cpp 固定でセレクタはない）
+  if (model) {
+    const modelSelected = await element('[data-testid="model-select"]', 'select', model).catch(() => null)
+    if (!modelSelected) {
+      ng(`${label}の実行`, 'モデルセレクタを操作できなかった')
       return
     }
-    await sleep(500)
-    if (model) {
-      const modelSelected = await element('[data-testid="model-select"]', 'select', model).catch(() => null)
-      if (!modelSelected) {
-        ng(`${label}の実行`, 'モデルセレクタを操作できなかった')
-        return
-      }
-      await sleep(300)
-    }
+    await sleep(300)
   }
 
   step(`${label}を実行（post キュー → post-*.json を最大${timeoutMs / 1000}秒待ち）`)

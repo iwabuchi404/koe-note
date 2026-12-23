@@ -89,14 +89,14 @@ export interface AppSettings {
 // 文字起こし
 // =============================================================================
 
-/** 音声1ファイルのセグメント（Whisperの応答と共通） */
+/** 音声1ファイルのセグメント */
 export interface TranscriptionSegment {
   start: number
   end: number
   text: string
   /** 編集済みか（保存時にのみ付ける） */
   isEdited?: boolean
-  /** 単語レベルのタイムスタンプ（Whisperが返した場合のみ） */
+  /** 単語レベルのタイムスタンプ（エンジンが返した場合のみ） */
   words?: Array<{ start: number; end: number; word: string }>
 }
 
@@ -110,9 +110,9 @@ export interface TranscriptionSegmentExtended {
 }
 
 /**
- * Whisperサーバー（Python）が返す文字起こし結果
+ * 文字起こしエンジンの共通結果型
  *
- * フィールド名は server.py / transcriber.py の to_dict() に一致させる。
+ * speech.cpp の応答をこの形に写像して使う（postTranscription / ライブ共通）。
  */
 export interface TranscriptionResult {
   language: string
@@ -163,60 +163,6 @@ export interface TranscriptionChunk {
   audioData: Blob
   /** 送信時刻（epoch ms） */
   timestamp: number
-}
-
-// =============================================================================
-// Whisper サーバーとの WebSocket プロトコル
-// =============================================================================
-
-/** Whisper サーバーの応答（faster-whisper の結果を内包） */
-export interface WhisperTranscriptionResult {
-  language: string
-  duration: number
-  segments: Array<{
-    start: number
-    end: number
-    text: string
-  }>
-  created_at: number
-  segment_count: number
-  /** サーバーは text フィールドを持たない。segments から本文を復元する */
-  text?: string
-}
-
-/** renderer が受け取るサーバーからのメッセージ */
-export type ServerMessage =
-  | { type: 'connection'; status: string; message: string }
-  | {
-      type: 'chunk_progress'
-      status: string
-      data_size: number
-      chunkNumber?: number
-      timestamp?: number
-    }
-  | {
-      type: 'chunk_result'
-      status: 'completed' | 'failed'
-      chunkNumber?: number
-      timestamp?: number
-      result?: WhisperTranscriptionResult
-      message?: string
-    }
-  | { type: 'error'; message: string; chunkNumber?: number }
-  | {
-      type: 'health_check'
-      status: string
-      model_loaded: boolean
-      current_model: string
-      active_clients: number
-    }
-
-/** ファイル文字起こし（speech:transcribe）の進捗通知 */
-export interface SpeechProgress {
-  type: string
-  status: string
-  file_path?: string
-  message?: string
 }
 
 /**

@@ -22,7 +22,7 @@ import type { MainContext } from './context'
 
 const DEFAULT_CONNECTION_ID = 'default'
 
-/** ライブ文字起こしエンジンの共通面（faster-whisper WS / speech.cpp HTTP） */
+/** ライブ文字起こしエンジンの共通面（speech.cpp HTTP） */
 interface LiveEngine {
   connect(): Promise<boolean>
   sendChunk(chunk: LiveTranscriptionChunkRequest): boolean

@@ -184,9 +184,6 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   createWindow();
 
-  // Pythonサーバーは faster-whisper 選択・利用時に遅延起動する
-  // （speech.cpp 既定利用時は起動しない）
-
   app.on('activate', () => {
     // macOS対応: ドックアイコンがクリックされた際の処理
     if (BrowserWindow.getAllWindows().length === 0) {

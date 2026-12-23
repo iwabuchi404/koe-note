@@ -49,7 +49,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const sources = session?.sources.filter((s) => s.enabled) ?? []
   const transcriptRefs = session?.transcripts ?? []
 
-  // 再文字起こしパネルを開いたらインストール済みの faster-whisper モデルを取得
+  // 再文字起こしパネルを開いたらインストール済みの speech.cpp モデルを取得
   useEffect(() => {
     if (panel !== 'retranscribe') return
     let cancelled = false

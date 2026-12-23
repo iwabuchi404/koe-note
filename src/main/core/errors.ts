@@ -27,7 +27,7 @@ export type AppErrorCode =
   | 'FILE_BUSY'
   /** 入力値が不正（引数の欠落・型違い） */
   | 'INVALID_ARGUMENT'
-  /** Whisperサーバーが利用できない */
+  /** 文字起こしサーバーが利用できない */
   | 'SERVER_UNAVAILABLE'
   /** 未知のモデルID */
   | 'UNKNOWN_MODEL'
