@@ -18,11 +18,9 @@ import type {
   FileFilter,
   LiveTranscriptionChunkRequest,
   LiveTranscriptionConnectOptions,
-  ModelDownloadProgressEvent,
   SelectedFileResult,
   SessionAppendChunkRequest,
   SessionUpdateRequest,
-  SpeechServerStatusEvent,
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
 import type { ConversationSearchResult } from './conversationSearch'
@@ -384,30 +382,10 @@ export interface ElectronAPI {
   loadSettings: () => Promise<AppSettings>
   saveSettings: (settings: AppSettings) => Promise<void>
 
-  // ---- 文字起こしサーバー ----
-  speechGetServerStatus: () => Promise<{ isRunning: boolean; pid?: number }>
-  /** サーバーを起動する。起動できなかった場合は SERVER_UNAVAILABLE */
-  speechStartServer: () => Promise<void>
-  speechStopServer: () => Promise<void>
-  speechChangeModel: (modelName: string) => Promise<boolean>
-
-  /**
-   * サーバー状態変化の通知（starting / running / stopped / failed / external）
-   * 戻り値は購読解除関数
-   */
-  onSpeechServerStatus: (callback: (status: SpeechServerStatusEvent) => void) => () => void
-
   // ---- 文字起こしファイル ----
   loadTranscriptionFile: (transFilePath: string) => Promise<TranscriptionFile>
   checkTranscriptionExists: (audioFilePath: string) => Promise<boolean>
   getTranscriptionPath: (audioFilePath: string) => Promise<string>
-
-  // ---- モデル管理 ----
-  getModelsPath: () => Promise<string>
-  getInstalledModels: () => Promise<string[]>
-  downloadWhisperModel: (modelId: string) => Promise<void>
-  cancelModelDownload: (modelId: string) => Promise<void>
-  removeModel: (modelId: string) => Promise<void>
 
   // ---- セッション（v2 録音保存形式） ----
   /** 録音セッションを作成する（sessions/<id>/ + session.json） */
@@ -464,7 +442,6 @@ export interface ElectronAPI {
    * モデルダウンロード進捗の通知
    * 戻り値は購読解除関数
    */
-  onModelDownloadProgress: (callback: (progress: ModelDownloadProgressEvent) => void) => () => void
 
   // ---- speech.cpp モデル管理（Phase 3） ----
   /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */

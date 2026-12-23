@@ -55,7 +55,7 @@ export const DEFAULT_SETTINGS: UserPreferences = {
   },
   transcription: {
     engine: DEFAULT_TRANSCRIPTION_ENGINE,
-    model: 'kotoba-whisper-v2.0-faster',
+    model: 'kanaria-v1.0',
     speechCppModel: DEFAULT_SPEECH_CPP_MODEL,
     language: 'ja'
   }

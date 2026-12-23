@@ -12,7 +12,6 @@ import { registerAllIpc } from './ipc/register';
 import { disposeLiveTranscription } from './ipc/liveTranscription';
 import { disposeSpeechCppServer } from './ipc/transcriptionJobs';
 import type { MainContext } from './ipc/context';
-import type { SpeechServerStatusEvent } from '@shared/ipcContract';
 
 writeLog('アプリケーション開始');
 

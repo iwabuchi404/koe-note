@@ -8,7 +8,6 @@
  *              （block.startSeconds + segment.start）を持つ TranscriptResult を
  *              transcripts/post-NNN.json として保存する
  *
- * WS の足回りは whisperClient.whisperCall を再利用する。
  */
 import fs from 'fs'
 import os from 'os'

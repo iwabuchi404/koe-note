@@ -32,12 +32,10 @@ const ACTIVE: ReadonlySet<TranscriptionJob['status']> = new Set(['queued', 'runn
 
 /**
  * StatusBar の左側表示に必要な状態を集約する。
- * 選択エンジンの健全性（faster-whisper: サーバー＋モデル、
- * speech.cpp: モデル fetch 有無）・後処理キューを1箇所で監視する。
+ * 健全性（speech.cpp モデルの fetch 有無）・後処理キューを1箇所で監視する。
  */
 export const useTranscriptionStatus = (engine: string, selectedModel: string): TranscriptionStatus => {
   const [serverRunning, setServerRunning] = useState<boolean | null>(null)
-  const [installedModels, setInstalledModels] = useState<string[] | null>(null)
   const [speechCppModels, setSpeechCppModels] = useState<SpeechCppModelInfo[] | null>(null)
   const [jobs, setJobs] = useState<TranscriptionJob[]>([])
   const batchTotalRef = useRef(0)
@@ -45,49 +43,22 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
   useEffect(() => {
     let disposed = false
 
-    if (engine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
-      // speech.cpp はジョブ/録音時に遅延起動するため「サーバー停止」は
-      // 状態として存在しない。モデルが fetch 済みなら使える
-      setServerRunning(true)
-      void window.electronAPI.speechCppListModels().then((models) => {
-        if (!disposed) setSpeechCppModels(models)
-      }).catch(() => {
-        // バイナリ未導入など — エンジン自体が使えない → サーバー停止相当
-        if (!disposed) {
-          setSpeechCppModels([])
-          setServerRunning(false)
-        }
-      })
-    } else {
-      let autoStartAttempted = false
-      const statusPromise = Promise.resolve(window.electronAPI.speechGetServerStatus?.())
-        .then((s) => Boolean(s?.isRunning))
-        .catch(() => false)
-      const modelsPromise = window.electronAPI.getInstalledModels()
-        .catch(() => [] as string[])
-      void Promise.all([statusPromise, modelsPromise]).then(([running, ids]) => {
-        if (disposed) return
-        setServerRunning(running)
-        setInstalledModels(ids)
-        if (running || autoStartAttempted || !ids.includes(selectedModel)) return
-        autoStartAttempted = true
-        // 手動起動を強いないよう1回だけ非ブロッキングで自動起動を試す
-        void window.electronAPI.speechStartServer()
-          .then(async () => {
-            const s = await window.electronAPI.speechGetServerStatus?.()
-            if (!disposed) setServerRunning(Boolean(s?.isRunning))
-          })
-          .catch(() => undefined)
-      })
-    }
+    // speech.cpp はジョブ/録音時に遅延起動するため「サーバー停止」は
+    // 状態として存在しない。モデルが fetch 済みなら使える
+    setServerRunning(true)
+    void window.electronAPI.speechCppListModels().then((models) => {
+      if (!disposed) setSpeechCppModels(models)
+    }).catch(() => {
+      // バイナリ未導入など — エンジン自体が使えない → サーバー停止相当
+      if (!disposed) {
+        setSpeechCppModels([])
+        setServerRunning(false)
+      }
+    })
     void window.electronAPI.transcriptionListJobs().then((list) => {
       if (!disposed) setJobs(list)
     }).catch(() => undefined)
 
-    const unsubServer = window.electronAPI.onSpeechServerStatus((ev) => {
-      // external は既存の外部サーバーに接続した状態（利用可能）
-      setServerRunning(ev.status === 'running' || ev.status === 'external')
-    })
     const unsubJob = window.electronAPI.onTranscriptionJobUpdate((updated) => {
       setJobs((prev) => {
         const idx = prev.findIndex((j) => j.id === updated.id)
@@ -99,7 +70,6 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
     })
     return () => {
       disposed = true
-      unsubServer()
       unsubJob()
     }
   }, [engine])
@@ -121,17 +91,11 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
   const jobError = [...jobs].reverse().find((j) => j.status === 'failed')?.error ?? null
 
   let health: TranscriptionHealth = 'checking'
-  if (engine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
-    if (serverRunning !== null && speechCppModels !== null) {
-      health = isSpeechCppModelFetched(speechCppModels, selectedModel) ? 'ok' : 'model-missing'
-    }
-  } else if (serverRunning !== null && installedModels !== null) {
-    if (!installedModels.includes(selectedModel)) {
-      health = 'model-missing'
-    } else if (!serverRunning) {
+  if (serverRunning !== null && speechCppModels !== null) {
+    if (!serverRunning) {
       health = 'server-stopped'
     } else {
-      health = 'ok'
+      health = isSpeechCppModelFetched(speechCppModels, selectedModel) ? 'ok' : 'model-missing'
     }
   }
 
