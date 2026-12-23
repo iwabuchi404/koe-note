@@ -18,11 +18,9 @@ import type {
   FileFilter,
   LiveTranscriptionChunkRequest,
   LiveTranscriptionConnectOptions,
-  ModelDownloadProgressEvent,
   SelectedFileResult,
   SessionAppendChunkRequest,
   SessionUpdateRequest,
-  SpeechServerStatusEvent,
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
 import type { ConversationSearchResult } from './conversationSearch'
@@ -91,14 +89,14 @@ export interface AppSettings {
 // 文字起こし
 // =============================================================================
 
-/** 音声1ファイルのセグメント（Whisperの応答と共通） */
+/** 音声1ファイルのセグメント */
 export interface TranscriptionSegment {
   start: number
   end: number
   text: string
   /** 編集済みか（保存時にのみ付ける） */
   isEdited?: boolean
-  /** 単語レベルのタイムスタンプ（Whisperが返した場合のみ） */
+  /** 単語レベルのタイムスタンプ（エンジンが返した場合のみ） */
   words?: Array<{ start: number; end: number; word: string }>
 }
 
@@ -112,9 +110,9 @@ export interface TranscriptionSegmentExtended {
 }
 
 /**
- * Whisperサーバー（Python）が返す文字起こし結果
+ * 文字起こしエンジンの共通結果型
  *
- * フィールド名は server.py / transcriber.py の to_dict() に一致させる。
+ * speech.cpp の応答をこの形に写像して使う（postTranscription / ライブ共通）。
  */
 export interface TranscriptionResult {
   language: string
@@ -165,60 +163,6 @@ export interface TranscriptionChunk {
   audioData: Blob
   /** 送信時刻（epoch ms） */
   timestamp: number
-}
-
-// =============================================================================
-// Whisper サーバーとの WebSocket プロトコル
-// =============================================================================
-
-/** Whisper サーバーの応答（faster-whisper の結果を内包） */
-export interface WhisperTranscriptionResult {
-  language: string
-  duration: number
-  segments: Array<{
-    start: number
-    end: number
-    text: string
-  }>
-  created_at: number
-  segment_count: number
-  /** サーバーは text フィールドを持たない。segments から本文を復元する */
-  text?: string
-}
-
-/** renderer が受け取るサーバーからのメッセージ */
-export type ServerMessage =
-  | { type: 'connection'; status: string; message: string }
-  | {
-      type: 'chunk_progress'
-      status: string
-      data_size: number
-      chunkNumber?: number
-      timestamp?: number
-    }
-  | {
-      type: 'chunk_result'
-      status: 'completed' | 'failed'
-      chunkNumber?: number
-      timestamp?: number
-      result?: WhisperTranscriptionResult
-      message?: string
-    }
-  | { type: 'error'; message: string; chunkNumber?: number }
-  | {
-      type: 'health_check'
-      status: string
-      model_loaded: boolean
-      current_model: string
-      active_clients: number
-    }
-
-/** ファイル文字起こし（speech:transcribe）の進捗通知 */
-export interface SpeechProgress {
-  type: string
-  status: string
-  file_path?: string
-  message?: string
 }
 
 /**
@@ -383,31 +327,13 @@ export interface ElectronAPI {
   // ---- 設定 ----
   loadSettings: () => Promise<AppSettings>
   saveSettings: (settings: AppSettings) => Promise<void>
-
-  // ---- 文字起こしサーバー ----
-  speechGetServerStatus: () => Promise<{ isRunning: boolean; pid?: number }>
-  /** サーバーを起動する。起動できなかった場合は SERVER_UNAVAILABLE */
-  speechStartServer: () => Promise<void>
-  speechStopServer: () => Promise<void>
-  speechChangeModel: (modelName: string) => Promise<boolean>
-
-  /**
-   * サーバー状態変化の通知（starting / running / stopped / failed / external）
-   * 戻り値は購読解除関数
-   */
-  onSpeechServerStatus: (callback: (status: SpeechServerStatusEvent) => void) => () => void
+  /** 第三者ライセンス（THIRD-PARTY-NOTICES.md）を OS 既定のアプリで開く */
+  openThirdPartyNotices: () => Promise<void>
 
   // ---- 文字起こしファイル ----
   loadTranscriptionFile: (transFilePath: string) => Promise<TranscriptionFile>
   checkTranscriptionExists: (audioFilePath: string) => Promise<boolean>
   getTranscriptionPath: (audioFilePath: string) => Promise<string>
-
-  // ---- モデル管理 ----
-  getModelsPath: () => Promise<string>
-  getInstalledModels: () => Promise<string[]>
-  downloadWhisperModel: (modelId: string) => Promise<void>
-  cancelModelDownload: (modelId: string) => Promise<void>
-  removeModel: (modelId: string) => Promise<void>
 
   // ---- セッション（v2 録音保存形式） ----
   /** 録音セッションを作成する（sessions/<id>/ + session.json） */
@@ -464,7 +390,6 @@ export interface ElectronAPI {
    * モデルダウンロード進捗の通知
    * 戻り値は購読解除関数
    */
-  onModelDownloadProgress: (callback: (progress: ModelDownloadProgressEvent) => void) => () => void
 
   // ---- speech.cpp モデル管理（Phase 3） ----
   /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */

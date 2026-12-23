@@ -81,18 +81,9 @@ export const api: ElectronAPI = {
   loadSettings: () => invoke('settings:load'),
 
   saveSettings: (settings) => invoke('settings:save', settings),
+  openThirdPartyNotices: () => invoke('notices:open'),
 
   // ---- 文字起こしサーバー ----
-  speechGetServerStatus: () => invoke('speech:getServerStatus'),
-
-  speechStartServer: () => invoke('speech:startServer'),
-
-  speechStopServer: () => invoke('speech:stopServer'),
-
-  speechChangeModel: (modelName: string) => invoke('speech:changeModel', modelName),
-
-  onSpeechServerStatus: (callback) => subscribe('speech:serverStatus', callback),
-
   // ---- 文字起こしファイル ----
   loadTranscriptionFile: (transFilePath: string) =>
     invoke('transcription:load', transFilePath),
@@ -104,20 +95,7 @@ export const api: ElectronAPI = {
     invoke('transcription:getPath', audioFilePath),
 
   // ---- モデル管理 ----
-  getModelsPath: () => invoke('models:getModelsPath'),
-
-  getInstalledModels: () => invoke('models:getInstalledModels'),
-
-  downloadWhisperModel: (modelId: string) =>
-    invoke('models:downloadWhisperModel', modelId),
-
-  cancelModelDownload: (modelId: string) => invoke('models:cancelDownload', modelId),
-
   // 実引数はモデルIDではなく削除対象のディレクトリパス（ipcContract の注記参照）
-  removeModel: (modelPath: string) => invoke('models:removeModel', modelPath),
-
-  onModelDownloadProgress: (callback) => subscribe('models:downloadProgress', callback),
-
   // ---- speech.cpp モデル管理（Phase 3: `speech` CLI 経由） ----
   speechCppListModels: () => invoke('speechCpp:listModels'),
 

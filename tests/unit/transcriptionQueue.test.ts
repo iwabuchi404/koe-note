@@ -162,8 +162,8 @@ describe('TranscriptionQueue', () => {
 
     const [defaults, custom] = q.list()
     expect(defaults).toMatchObject({
-      engine: 'faster-whisper',
-      model: 'small',
+      engine: 'speech.cpp',
+      model: 'kanaria-v1.0',
       language: 'ja'
     })
     expect(custom).toMatchObject({

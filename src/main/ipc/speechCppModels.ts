@@ -6,7 +6,7 @@
  */
 import { SpeechCppModelService } from '../services/speechCppModels'
 import { defaultResolveSpeechCppBinary } from '../services/speechCppServer'
-import { resolveProjectRoot } from '../services/whisperServer'
+import { resolveProjectRoot } from '../services/processUtils'
 import { handle } from './handle'
 import type { MainContext } from './context'
 

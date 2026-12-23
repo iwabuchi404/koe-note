@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useTranscriptionStatus } from '@renderer/features/transcription/useTranscriptionStatus'
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
-import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES, TRANSCRIPTION_ENGINE_LABELS } from '@shared/speechCpp'
+import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES, transcriptionEngineLabel } from '@shared/speechCpp'
 import { useSettingsModal } from '@renderer/features/settings/SettingsModalContext'
 
 const HEALTH_LABEL: Record<string, string> = {
@@ -21,9 +21,7 @@ const HEALTH_LABEL: Record<string, string> = {
 const StatusBar: React.FC = () => {
   const { settings } = useSettings()
   const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
-  const activeModel = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-    ? settings.transcription.speechCppModel
-    : settings.transcription.model
+  const activeModel = settings.transcription.speechCppModel
   const { health, queue, jobError } = useTranscriptionStatus(engine, activeModel)
   const { isRecording, isStarting } = useRecordingContext()
   const { openSettings } = useSettingsModal()
@@ -76,7 +74,7 @@ const StatusBar: React.FC = () => {
         onClick={() => openSettings('models')}
         title={isRecording || isStarting ? undefined : 'クリックでモデル設定を開く'}
       >
-        {TRANSCRIPTION_ENGINE_LABELS[engine]} · {activeModel}
+        {transcriptionEngineLabel(engine)} · {activeModel}
       </button>
       {queue && (
         <span className="statusbar__queue" data-testid="transcription-queue">

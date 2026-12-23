@@ -6,19 +6,12 @@
  */
 import { app, BrowserWindow, desktopCapturer } from 'electron';
 import path from 'path';
-import {
-  WhisperServerService,
-  isPortInUse,
-  resolveDevPython
-} from './services/whisperServer';
-import { resolveModelsRoot } from './services/modelStore';
 import { writeLog } from './services/appLog';
 import { setIpcContext } from './ipc/handle';
 import { registerAllIpc } from './ipc/register';
 import { disposeLiveTranscription } from './ipc/liveTranscription';
 import { disposeSpeechCppServer } from './ipc/transcriptionJobs';
 import type { MainContext } from './ipc/context';
-import type { SpeechServerStatusEvent } from '@shared/ipcContract';
 
 writeLog('アプリケーション開始');
 
@@ -45,31 +38,9 @@ if (!gotTheLock) {
   });
 }
 
-// Kotoba-Whisper サーバー管理（Electron 非依存の実装は services/whisperServer.ts）
-// ここでは合成ルートとして Electron 固有の依存を差し込む
-const whisperServer = new WhisperServerService({
-  log: writeLog,
-  onStatus: (status, pid) => {
-    writeLog(`Server status notification: ${status}`);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const payload: SpeechServerStatusEvent = { status, pid };
-      mainWindow.webContents.send('speech:serverStatus', payload);
-    }
-  },
-  resolveModelsRoot,
-  isPortInUse,
-  resolvePython: () => resolveDevPython(__dirname, writeLog),
-  paths: {
-    appPath: app.getAppPath(),
-    resourcesPath: process.resourcesPath,
-    bundleDir: __dirname
-  }
-});
-
 // IPC ハンドラを一括登録
 const ipcContext: MainContext = {
-  getMainWindow: () => mainWindow,
-  whisperServer
+  getMainWindow: () => mainWindow
 };
 registerAllIpc(ipcContext);
 
@@ -213,9 +184,6 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   createWindow();
 
-  // Pythonサーバーは faster-whisper 選択・利用時に遅延起動する
-  // （speech.cpp 既定利用時は起動しない）
-
   app.on('activate', () => {
     // macOS対応: ドックアイコンがクリックされた際の処理
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -261,14 +229,7 @@ app.on('before-quit', async (event) => {
   isQuitting = true;
   writeLog('アプリケーション終了処理開始');
   event.preventDefault();
-  // サーバーの再起動を完全に禁止
-  whisperServer.setQuitting(true);
-  // isStoppingをリセットしてstopServer()が実際に実行されるようにする
-  whisperServer.resetStopping();
   disposeLiveTranscription();
-  await Promise.all([
-    whisperServer.stop().catch(e => writeLog(`before-quit stopServer error: ${e}`)),
-    disposeSpeechCppServer()
-  ]);
+  await disposeSpeechCppServer().catch(e => writeLog(`before-quit disposeSpeechCppServer error: ${e}`));
   app.exit();
 });

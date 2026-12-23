@@ -8,7 +8,6 @@
  *              （block.startSeconds + segment.start）を持つ TranscriptResult を
  *              transcripts/post-NNN.json として保存する
  *
- * WS の足回りは whisperClient.whisperCall を再利用する。
  */
 import fs from 'fs'
 import os from 'os'
@@ -26,7 +25,6 @@ import type { TranscriptResult, TranscriptSegment } from '@shared/transcript'
 import { splitIntoBlocks } from '@shared/audioBlocks'
 import { float32ToWav16 } from '@shared/audioFormat'
 import { AppError } from '../core/errors'
-import { whisperCall } from './whisperClient'
 import { loadSession, loadSessionTranscript, saveSessionTranscript } from './sessionStore'
 import { presentChunkNumbers } from '@shared/session'
 import { writeLog } from './appLog'
@@ -38,53 +36,6 @@ export type TranscribeFileFn = (
   filePath: string,
   language: string
 ) => Promise<TranscriptionResult>
-
-/**
- * 音声ファイルを丸ごと文字起こしする（transcribe_file リクエスト）
- *
- * 旧 speech:transcribe ハンドラと同じリクエスト・応答解釈。
- * キュー経由の呼び出しで直列化される前提。
- */
-export function transcribeAudioFile(
-  filePath: string,
-  language: string
-): Promise<TranscriptionResult> {
-  if (!fs.existsSync(filePath)) {
-    return Promise.reject(new AppError('NOT_FOUND', '音声ファイルが見つかりません'))
-  }
-
-  return whisperCall<TranscriptionResult>({
-    request: {
-      type: 'transcribe_file',
-      file_path: filePath,
-      language
-    },
-    timeoutMs: 120000,
-    timeoutMessage: '音声認識がタイムアウトしました（120秒）',
-    sendFailureMessage: '音声認識リクエストの送信に失敗しました',
-    closeMessage: '音声認識サーバーとの接続が切断されました',
-    mapError: (error) =>
-      error.message.includes('ECONNREFUSED') || error.message.includes('connect')
-        ? new AppError(
-            'SERVER_UNAVAILABLE',
-            '音声認識サーバーが起動していません。「サーバー起動」ボタンを押してサーバーを起動してください。'
-          )
-        : new AppError('UNKNOWN', `音声認識サーバーとの通信に失敗しました: ${error.message}`),
-    onResponse: (response) => {
-      if (response.type === 'transcription_result') {
-        if (response.status === 'completed') {
-          return { type: 'resolve', value: response.result as TranscriptionResult }
-        }
-        if (response.status === 'failed') {
-          return { type: 'reject', message: response.message || '音声認識に失敗しました' }
-        }
-      } else if (response.type === 'error') {
-        return { type: 'reject', message: response.message || 'サーバーエラーが発生しました' }
-      }
-      // connection / transcription_progress / 未知のタイプは無視して待ち続ける
-    }
-  })
-}
 
 /** 連続音声ローダの型（テスト注入用） */
 export type LoadContinuousFn = (
@@ -98,8 +49,8 @@ export interface PostTranscriptionDeps {
   /** テスト用に差し替え可能（engine 振り分けをバイパスする旧来の注入） */
   transcribeFile?: TranscribeFileFn
   /**
-   * engine id + model → TranscribeFileFn の振り分け（Phase 3）。
-   * 未指定なら faster-whisper のみ受け付ける既定実装を使う。
+   * engine id + model → TranscribeFileFn の振り分け。
+   * 本番では必ず注入される（transcriptionJobs.ts）。テストでは transcribeFile のみでも可。
    */
   transcribeFileFor?: (engine: string, model: string) => TranscribeFileFn
   /**
@@ -115,11 +66,11 @@ export function createPostTranscriptionExecutor(
 ): TranscriptionJobExecutor {
   const resolveTranscriber =
     deps.transcribeFileFor ??
-    ((engine: string, _model: string) => {
-      if (engine !== 'faster-whisper') {
-        throw new AppError('INVALID_ARGUMENT', `未対応の文字起こしエンジンです: ${engine}`)
+    ((_engine: string, _model: string) => {
+      if (!deps.transcribeFile) {
+        throw new AppError('INVALID_ARGUMENT', 'transcribeFile が注入されていません')
       }
-      return deps.transcribeFile ?? transcribeAudioFile
+      return deps.transcribeFile
     })
 
   return async (job: TranscriptionJob) => {
@@ -195,7 +146,7 @@ interface SessionSourceOutcome {
  *
  * チャンクを連続 PCM に復元 → 固定長ブロックに分割 → ブロックごとに
  * 一時 WAV を書き出して transcribe_file に流す。3秒チャンク個別認識と違い
- * whisper の内部窓（30秒）いっぱいの文脈で認識できる。
+ * 長い文脈で認識できる。
  * 各セグメントのタイムスタンプはブロック先頭オフセットを足した実値
  * （ライブと同じ座標系）。ブロック完了ごとに部分保存し、
  * 途中失敗は部分結果を failed として返す。

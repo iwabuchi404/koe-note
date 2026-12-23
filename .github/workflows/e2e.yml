@@ -1,6 +1,6 @@
 name: E2E (self-hosted)
 
-# KamoX E2E は実音声デバイス・whisper サーバー・ユーザーの録音先
+# KamoX E2E は実音声デバイス・speech.cpp サーバー・ユーザーの録音先
 # ディレクトリに依存するため GitHub-hosted では動かない。
 # 実機を self-hosted runner（ラベル: koenote-e2e）として登録して使う。
 #
@@ -11,7 +11,7 @@ name: E2E (self-hosted)
 #
 # 前提（runner マシン側）:
 #   - 実音声デバイス（desktop capture が取れる環境）
-#   - whisper-server が起動できる環境（whisper-server/dist 同梱）
+#   - speech.cpp バイナリが起動できる環境（speech-bin/ 同梱）
 #   - 録音先がアプリ設定で有効（settings.json の saveFolder）
 #
 # ローカルでも同じ手順で動く: `npm run e2e`

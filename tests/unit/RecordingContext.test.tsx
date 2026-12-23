@@ -627,7 +627,7 @@ describe('RecordingContext', () => {
         id: 'live-001',
         file: 'transcripts/live-001.json',
         mode: 'live',
-        engine: 'faster-whisper',
+        engine: 'speech.cpp',
         model: 'small',
         sourceId: 'microphone',
         language: 'ja',
@@ -643,7 +643,7 @@ describe('RecordingContext', () => {
     id: 'live-001',
     sessionId: '20261115_134200_x4f2',
     mode: 'live' as const,
-    engine: 'faster-whisper',
+    engine: 'speech.cpp',
     model: 'small',
     sourceId: 'microphone',
     language: 'ja',
@@ -665,7 +665,7 @@ describe('RecordingContext', () => {
     api.transcriptionEnqueueJob = vi.fn().mockResolvedValue({
       id: 'job-1',
       target: { type: 'session-fill', sessionId: '20261115_134200_x4f2', sourceId: 'microphone', transcriptId: 'live-001' },
-      engine: 'faster-whisper',
+      engine: 'speech.cpp',
       model: 'small',
       language: 'ja',
       status: 'queued',
@@ -691,7 +691,7 @@ describe('RecordingContext', () => {
           },
           language: 'ja',
           model: 'small',
-          engine: 'faster-whisper'
+          engine: 'speech.cpp'
         })
       )
     })

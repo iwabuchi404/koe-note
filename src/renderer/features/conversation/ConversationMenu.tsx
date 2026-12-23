@@ -10,7 +10,6 @@ import { missingLiveChunkNumbers } from '@shared/transcript'
 import { SOURCE_KIND_LABELS } from '@shared/conversation'
 import { formatConversationLine } from '@shared/prompts'
 import { enqueueSessionFill, enqueueSessionTranscription } from '@renderer/features/transcription/services/PostTranscriptionClient'
-import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import PortalMenu from '@renderer/shared/PortalMenu'
@@ -37,13 +36,11 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('menu')
   const [jobStatus, setJobStatus] = useState<string | null>(null)
-  const [engine, setEngine] = useState<string>(TRANSCRIPTION_ENGINES.SPEECH_CPP)
+  const engine = TRANSCRIPTION_ENGINES.SPEECH_CPP
   const [speechCppModel, setSpeechCppModel] = useState<string>(
     settings.transcription.speechCppModel
   )
   const [speechCppModelOptions, setSpeechCppModelOptions] = useState<Array<{ id: string; label: string }>>([])
-  const [fwModel, setFwModel] = useState<string>(settings.transcription.model)
-  const [installedFwModels, setInstalledFwModels] = useState<string[]>([])
   const [retranscribeSource, setRetranscribeSource] = useState<string>('all')
   const [exportSourceId, setExportSourceId] = useState('')
   const btnRef = useRef<HTMLButtonElement>(null)
@@ -52,23 +49,10 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const sources = session?.sources.filter((s) => s.enabled) ?? []
   const transcriptRefs = session?.transcripts ?? []
 
-  // 再文字起こしパネルを開いたらインストール済みの faster-whisper モデルを取得
+  // 再文字起こしパネルを開いたらインストール済みの speech.cpp モデルを取得
   useEffect(() => {
     if (panel !== 'retranscribe') return
     let cancelled = false
-    void modelDownloadService
-      .getInstalledModels()
-      .then((models) => {
-        if (cancelled) return
-        const ids = models.map((m) => m.id)
-        // 設定中のモデルが一覧に無くても選択肢に含める（現在値を壊さない）
-        const configured = settings.transcription.model
-        const options =
-          configured && !ids.includes(configured) ? [configured, ...ids] : ids
-        setInstalledFwModels(options.length > 0 ? options : configured ? [configured] : [])
-        setFwModel((cur) => (cur && options.includes(cur) ? cur : options[0] ?? configured ?? ''))
-      })
-      .catch(() => undefined)
     void window.electronAPI.speechCppListModels()
       .then((models) => {
         if (cancelled) return
@@ -84,7 +68,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
     return () => {
       cancelled = true
     }
-  }, [panel, settings.transcription.model])
+  }, [panel])
 
   // 外クリック・Escape・スクロールでのクローズは PortalMenu 側が担う
   const closeMenu = (): void => {
@@ -142,8 +126,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
     }
     setPanel('menu')
     setOpen(false)
-    const modelParam =
-      engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? speechCppModel : fwModel || undefined
+    const modelParam = speechCppModel
     try {
       setJobStatus('queued')
       // 複数ソースは順にジョブ投入する
@@ -193,7 +176,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
         fillTarget.sourceId,
         fillTarget.transcriptId,
         'ja',
-        engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? speechCppModel : fwModel || undefined,
+        speechCppModel,
         engine
       )
       setJobStatus(job.status)
@@ -400,35 +383,15 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                 </label>
               )}
               <label className="cmenu-field">
-                エンジン
-                <select value={engine} onChange={(e) => setEngine(e.target.value)} data-testid="engine-select">
-                  <option value={TRANSCRIPTION_ENGINES.FASTER_WHISPER}>Kotoba-Whisper</option>
-                  <option value={TRANSCRIPTION_ENGINES.SPEECH_CPP}>speech.cpp</option>
+                モデル
+                <select value={speechCppModel} onChange={(e) => setSpeechCppModel(e.target.value)} data-testid="model-select">
+                  {speechCppModelOptions.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
                 </select>
               </label>
-              {engine === TRANSCRIPTION_ENGINES.SPEECH_CPP ? (
-                <label className="cmenu-field">
-                  モデル
-                  <select value={speechCppModel} onChange={(e) => setSpeechCppModel(e.target.value)} data-testid="model-select">
-                    {speechCppModelOptions.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <label className="cmenu-field">
-                  モデル
-                  <select value={fwModel} onChange={(e) => setFwModel(e.target.value)} data-testid="model-select">
-                    {installedFwModels.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
               <div className="cmenu-actions">
                 <button className="cmenu-cancel" onClick={() => setPanel('menu')}>
                   キャンセル

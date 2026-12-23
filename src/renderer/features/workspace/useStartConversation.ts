@@ -35,9 +35,7 @@ export const buildStartConfig = (
       serverUrl: 'ws://localhost:8770',
       language: normalizeTranscriptionLanguage(settings.transcription.language),
       engine,
-      model: engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-        ? settings.transcription.speechCppModel
-        : settings.transcription.model
+      model: settings.transcription.speechCppModel
     }
   }
 }

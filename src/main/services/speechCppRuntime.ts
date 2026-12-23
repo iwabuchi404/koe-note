@@ -6,7 +6,7 @@
  * 同じプロセスを使い回すため、シングルトンと POST 直列化をここに集約する。
  */
 import { SpeechCppServerService, defaultResolveSpeechCppBinary } from './speechCppServer'
-import { isPortInUse, resolveProjectRoot } from './whisperServer'
+import { isPortInUse, resolveProjectRoot } from './processUtils'
 import { writeLog } from './appLog'
 
 let server: SpeechCppServerService | null = null

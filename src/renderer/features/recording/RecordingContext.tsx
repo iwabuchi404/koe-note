@@ -33,7 +33,7 @@ const enqueueMissingLiveChunkFill = async (
   settings: AdvancedRecordingConfig['transcriptionSettings']
 ): Promise<void> => {
   const session = await window.electronAPI.sessionLoad(sessionId)
-  const engine = settings.engine ?? 'faster-whisper'
+  const engine = settings.engine ?? 'speech.cpp'
   for (const ref of session.transcripts) {
     if (ref.mode !== 'live') continue
     const source = session.sources.find((s) => s.id === ref.sourceId && s.enabled)
@@ -73,7 +73,7 @@ export interface AdvancedRecordingConfig {
     serverUrl: string
     language: TranscriptionLanguage
     model: string  // 動的なモデルIDに対応
-    /** 'faster-whisper' | 'speech.cpp'（未指定は faster-whisper） */
+    /** 文字起こしエンジン（speech.cpp） */
     engine?: string
   }
 }
@@ -471,7 +471,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             encoding: { ...recordingEncoding },
             transcription: config.transcriptionSettings.enabled
               ? {
-                  engine: config.transcriptionSettings.engine ?? 'faster-whisper',
+                  engine: config.transcriptionSettings.engine ?? 'speech.cpp',
                   model: config.transcriptionSettings.model,
                   language: normalizeTranscriptionLanguage(config.transcriptionSettings.language)
                 }

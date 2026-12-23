@@ -271,6 +271,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     return savedMockSettings
   },
 
+  openThirdPartyNotices: async () => {},
   saveSettings: async (settings) => {
     mockLog('Mock saveSettings:', settings)
     savedMockSettings = { ...savedMockSettings, ...settings }
@@ -305,34 +306,14 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   // デバッグ
   
   
-  // 音声認識（Kotoba-Whisper）
-  speechGetServerStatus: async () => {
-    mockLog('Mock speechGetServerStatus')
-    return { isRunning: true, pid: 12345 }
-  },
-  
-  speechStartServer: async () => {
-    mockLog('Mock speechStartServer')
-    // 起動できなかった場合は main と同じく例外を投げる契約
-  },
-  
-  speechStopServer: async () => {
-    mockLog('Mock speechStopServer')
-  },
-  
-  speechChangeModel: async (modelName: string) => {
-    mockLog('Mock speechChangeModel:', modelName)
-    return true
-  },
-
   // post 文字起こしキュー
   transcriptionEnqueueJob: async (req) => {
     mockLog('Mock transcriptionEnqueueJob:', req.target)
     return {
       id: 'job-mock-001',
       target: req.target,
-      engine: req.engine ?? 'faster-whisper',
-      model: req.model ?? 'small',
+      engine: req.engine ?? 'speech.cpp',
+      model: req.model ?? 'kanaria-v1.0',
       language: req.language ?? 'ja',
       status: 'queued' as const,
       createdAt: new Date().toISOString()
@@ -385,35 +366,12 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     return audioFilePath.replace('.webm', '_transcription.txt')
   },
 
-  // モデル管理
-  getModelsPath: async () => '/mock/models',
-  getInstalledModels: async () => ['small', 'kotoba-whisper-v2.0-faster'],
-  downloadWhisperModel: async () => {
-    mockLog('Mock downloadWhisperModel')
-  },
-  cancelModelDownload: async () => {
-    mockLog('Mock cancelModelDownload')
-  },
-  removeModel: async () => {
-    mockLog('Mock removeModel')
-  },
-
   // speech.cpp モデル管理
   speechCppListModels: async () => [],
   speechCppPullModel: async () => {},
   speechCppCancelPull: async () => {},
   speechCppRemoveModel: async () => {},
   onSpeechCppPullProgress: () => {
-    return () => undefined
-  },
-
-  // サーバー状態通知
-  onSpeechServerStatus: () => {
-    mockLog('Mock onSpeechServerStatus')
-    return () => undefined
-  },
-
-  onModelDownloadProgress: () => {
     return () => undefined
   },
 

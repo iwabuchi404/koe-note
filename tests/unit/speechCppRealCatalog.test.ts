@@ -13,16 +13,17 @@ import path from 'node:path'
 vi.mock('../../src/main/services/appLog', () => ({ writeLog: vi.fn() }))
 
 import { parseCatalog } from '@main/services/speechCppModels'
-import { SPEECH_CPP_MODELS } from '@shared/speechCpp'
+import { EXCLUDED_SPEECH_CPP_MODEL_IDS, SPEECH_CPP_MODELS } from '@shared/speechCpp'
 import type { SpeechCppCatalogJson } from '@shared/speechCpp'
 
 const fixturePath = path.join(__dirname, 'fixtures', 'speechcpp-models-0.18.1.json')
 const catalog = JSON.parse(readFileSync(fixturePath, 'utf8')) as SpeechCppCatalogJson
 
 describe('parseCatalog + v0.18.1 実機出力', () => {
-  it('15 recognition モデルすべてをエラーなく解釈できる', () => {
+  it('14 recognition モデルすべてをエラーなく解釈できる（KLab-ASR は除外）', () => {
     const info = parseCatalog(catalog)
-    expect(info).toHaveLength(15)
+    // カタログには klab-asr-v1.0 を含む 15 件あるが、CC BY-NC 4.0 のため除外され 14 件になる
+    expect(info).toHaveLength(14)
     for (const model of info) {
       expect(model.task).toBe('recognition')
       expect(model.type).not.toBeNull()
@@ -31,8 +32,8 @@ describe('parseCatalog + v0.18.1 実機出力', () => {
     }
   })
 
-  it('SPEECH_CPP_MODELS の全15定義がカタログに存在する', () => {
-    expect(SPEECH_CPP_MODELS).toHaveLength(15)
+  it('SPEECH_CPP_MODELS の全14定義がカタログに存在する', () => {
+    expect(SPEECH_CPP_MODELS).toHaveLength(14)
     const catalogNames = new Set(
       catalog.models.filter((m) => m.task === 'recognition').map((m) => m.name)
     )
@@ -41,20 +42,23 @@ describe('parseCatalog + v0.18.1 実機出力', () => {
     }
   })
 
-  it('カタログの recognition モデルに定義外のものが無い', () => {
+  it('カタログの recognition モデルに定義外のものが無い（明示除外を除く）', () => {
     const definedIds = new Set(SPEECH_CPP_MODELS.map((d) => d.id))
     const unknown = catalog.models
       .filter((m) => m.task === 'recognition')
       .map((m) => m.name)
-      .filter((name) => !definedIds.has(name))
+      .filter((name) => !definedIds.has(name) && !EXCLUDED_SPEECH_CPP_MODEL_IDS.includes(name))
     expect(unknown).toEqual([])
+    // カタログには klab-asr-v1.0 が残っていることを確認（fixture は実機そのまま）
+    const catalogNames = catalog.models.map((m) => m.name)
+    expect(catalogNames).toContain('klab-asr-v1.0')
   })
 
-  it('kanaria-v1.0 が先頭に並び、klab-asr-v1.0 が非商用フラグを持つ', () => {
+  it('kanaria-v1.0 が先頭に並び、klab-asr-v1.0 は一覧に出ない', () => {
     const info = parseCatalog(catalog)
     expect(info[0].name).toBe('kanaria-v1.0')
-    const klab = info.find((m) => m.name === 'klab-asr-v1.0')
-    expect(klab?.nonCommercial).toBe(true)
+    // CC BY-NC 4.0（商用利用不可）のためカタログに存在しても UI 行に出さない
+    expect(info.find((m) => m.name === 'klab-asr-v1.0')).toBeUndefined()
   })
 
   it('非 recognition タスク（synthesis/detection/diarization 等）は含まれない', () => {

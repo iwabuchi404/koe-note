@@ -68,7 +68,7 @@ export interface TranscriptionConfig {
   language?: string;
   /** 複数ライブ接続時の識別子（= 音声ソース ID。単一録音では未指定でよい） */
   connectionId?: string;
-  /** 文字起こしエンジン（'faster-whisper' | 'speech.cpp'。未指定は faster-whisper） */
+  /** 文字起こしエンジン（現在は 'speech.cpp' 固定） */
   engine?: string;
   /** 使用モデル（エンジンごとのモデル ID） */
   model?: string;

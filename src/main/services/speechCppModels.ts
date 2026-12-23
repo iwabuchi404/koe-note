@@ -14,6 +14,7 @@
  */
 import { spawn, execFile, type ChildProcess } from 'child_process'
 import {
+  EXCLUDED_SPEECH_CPP_MODEL_IDS,
   SPEECH_CPP_MODELS,
   type SpeechCppCatalogJson,
   type SpeechCppCatalogModel,
@@ -72,6 +73,7 @@ export function toModelInfo(model: SpeechCppCatalogModel): SpeechCppModelInfo {
 export function parseCatalog(json: SpeechCppCatalogJson): SpeechCppModelInfo[] {
   return (json.models ?? [])
     .filter((model) => model.task === 'recognition')
+    .filter((model) => !EXCLUDED_SPEECH_CPP_MODEL_IDS.includes(model.name))
     .map(toModelInfo)
     .sort((a, b) => {
       const orderA = MODEL_DEFS.get(a.name)?.index ?? Number.MAX_SAFE_INTEGER

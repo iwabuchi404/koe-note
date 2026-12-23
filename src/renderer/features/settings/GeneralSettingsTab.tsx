@@ -168,6 +168,24 @@ const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
             ))}
         </div>
       </section>
+
+      {/* ライセンス */}
+      <section className="sm-section">
+        <h3 className="sm-section-title">このアプリについて</h3>
+        <div className="sm-item">
+          <button
+            type="button"
+            className="sm-btn sm-btn-sm"
+            data-testid="open-third-party-notices"
+            onClick={() => {
+              void window.electronAPI.openThirdPartyNotices?.()
+            }}
+          >
+            第三者ライセンス
+          </button>
+          <div className="sm-hint">同梱ソフトウェアのライセンス一覧（THIRD-PARTY-NOTICES.md）を開きます</div>
+        </div>
+      </section>
     </div>
   )
 }

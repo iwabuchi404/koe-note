@@ -55,7 +55,7 @@ export class IpcTranscriptionEngine {
    */
   async connect(): Promise<boolean> {
     try {
-      this.logger.info('Whisperサーバーに接続中', { serverUrl: this.serverUrl })
+      this.logger.info('文字起こしサーバーに接続中', { serverUrl: this.serverUrl })
       this.subscribeEvents()
 
       const connected = await window.electronAPI.transcriptionConnect(
@@ -66,7 +66,7 @@ export class IpcTranscriptionEngine {
       )
       this.isConnected = connected
       if (!connected) {
-        this.logger.warn('Whisperサーバーへの接続に失敗')
+        this.logger.warn('文字起こしサーバーへの接続に失敗')
       }
       return connected
     } catch (error) {

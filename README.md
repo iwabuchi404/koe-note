@@ -22,8 +22,7 @@ KoeNoteは会議やメモの録音を、ローカル文字起こし・整理・A
 - 録音中も過去の会話を閲覧可能（録音はバックグラウンドで継続）
 
 **文字起こし**
-- リアルタイム文字起こし（既定: speech.cpp / Kanaria・Haas-ja・Cohere Transcribe・Qwen3-ASR 等 15 モデル対応、かんたん3段階プリセット付き）
-- Python whisper-server（faster-whisper / Kotoba-Whisper）もエンジン選択可能
+- リアルタイム文字起こし（speech.cpp / Kanaria・Haas-ja・Cohere Transcribe・Qwen3-ASR 等 14 モデル対応、かんたん3段階プリセット付き）
 - すべてローカル処理。外部 API 不使用
 - トラック分離録音時は話者ラベル（自分 / 相手）つきで表示
 - 会話後の再文字起こし（モデル変更・清書）対応
@@ -110,16 +109,14 @@ npm run dist
 
 - **Electron 45** + **React 18** + **TypeScript 5**（strict）
 - **AudioWorklet** + **@breezystack/lamejs** — 録音・MP3 エンコード
-- **speech.cpp**（既定文字起こしエンジン、Kanaria / Haas-ja / Cohere Transcribe / Qwen3-ASR 等 15 モデル対応）
-- **faster-whisper**（Python whisper-server、選択式エンジン）
-- **WebSocket** — ライブ文字起こし通信
+- **speech.cpp**（文字起こしエンジン、Kanaria / Haas-ja / Cohere Transcribe / Qwen3-ASR 等 14 モデル対応）
 
 ### アーキテクチャ
 
 ```
 Main Process (Electron)
 ├── セッション保存（sessions/<id>/ 形式: 音声 + transcript + meta）
-├── speech.cpp / whisper-server プロセス管理
+├── speech.cpp プロセス管理
 └── IPC ハンドラ（ファイル・設定・モデル・ダイアログ）
 
 Renderer (React)
@@ -174,8 +171,6 @@ MIT License
 本プロジェクトは以下のオープンソースソフトウェアを使用しています。
 
 - [speech.cpp](https://github.com/nyosegawa/speech.cpp) - 軽量音声認識エンジン
-- [Whisper](https://github.com/openai/whisper) / [faster-whisper](https://github.com/guillaumekln/faster-whisper) - 音声認識モデル・高速実装
-- [Kotoba-Whisper](https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-faster) - 日本語最適化Whisperモデル
 - [@breezystack/lamejs](https://github.com/breezystack/lamejs) - JavaScript MP3エンコーダー
 - [Electron](https://www.electronjs.org/) - クロスプラットフォームデスクトップフレームワーク
 - [React](https://reactjs.org/) - UIライブラリ

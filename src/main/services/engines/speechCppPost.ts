@@ -3,7 +3,7 @@
  *
  * `POST /v1/audio/transcriptions`（OpenAI 互換）に WAV ファイルを
  * multipart で送り、verbose_json の応答を既存の TranscriptionResult
- * 型に写像する。whisperCall（faster-whisper）と同じ
+ * 型に写像する。
  * `TranscribeFileFn` の面を持つため、post executor はエンジンを
  * 意識せず差し替えられる。
  *

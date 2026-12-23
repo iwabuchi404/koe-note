@@ -46,12 +46,6 @@ export interface SelectedFileResult {
   name: string
 }
 
-/** speech:getServerStatus の戻り値。pid=-1 は外部サーバーを示す */
-export interface SpeechServerStatus {
-  isRunning: boolean
-  pid?: number
-}
-
 /**
  * invoke チャンネル → { req: 引数タプル, res: 戻り値 }
  *
@@ -79,12 +73,9 @@ export interface IpcContract {
   // ---- 設定 ----
   'settings:load': { req: []; res: AppSettings }
   'settings:save': { req: [settings: AppSettings]; res: void }
+  'notices:open': { req: []; res: void }
 
   // ---- 文字起こしサーバー ----
-  'speech:getServerStatus': { req: []; res: SpeechServerStatus }
-  'speech:startServer': { req: []; res: void }
-  'speech:stopServer': { req: []; res: void }
-  'speech:changeModel': { req: [modelName: string]; res: boolean }
 
   // ---- 文字起こしファイル ----
   'transcription:load': { req: [transFilePath: string]; res: TranscriptionFile }
@@ -92,12 +83,7 @@ export interface IpcContract {
   'transcription:getPath': { req: [audioFilePath: string]; res: string }
 
   // ---- モデル管理 ----
-  'models:getModelsPath': { req: []; res: string }
-  'models:getInstalledModels': { req: []; res: string[] }
   /** 注意: 実引数はモデルIDではなく削除対象のディレクトリパス */
-  'models:removeModel': { req: [modelPath: string]; res: void }
-  'models:downloadWhisperModel': { req: [modelId: string]; res: void }
-  'models:cancelDownload': { req: [modelId: string]; res: void }
 
   // ---- speech.cpp モデル管理（Phase 3: `speech` CLI 経由） ----
   /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */
@@ -152,26 +138,7 @@ export interface IpcContract {
   'log:write': { req: [message: string]; res: void }
 }
 
-/** Whisper サーバー状態変化の通知 */
-export interface SpeechServerStatusEvent {
-  status: string
-  pid?: number
-}
-
 /** モデルダウンロード進捗の通知（main が送る実際の形） */
-export interface ModelDownloadProgressEvent {
-  modelId: string
-  percent: number
-  message?: string
-  bytesDownloaded?: number
-  totalBytes?: number
-  speed?: number
-  eta?: number
-  /** ダウンロード後の検証結果。未検証の進捗通知では省略される */
-  verified?: boolean
-  errors?: string[]
-}
-
 /** sessions:appendChunk の引数 */
 export interface SessionAppendChunkRequest {
   sessionId: string
@@ -188,11 +155,11 @@ export interface SessionAppendChunkRequest {
   chunkNumber?: number
 }
 
-/** transcription:connect のエンジン選択（省略時は faster-whisper WS 接続） */
+/** transcription:connect のオプション */
 export interface LiveTranscriptionConnectOptions {
   /** 'faster-whisper' | 'speech.cpp'（TRANSCRIPTION_ENGINES） */
   engine?: string
-  /** speech.cpp 使用時のモデル名（faster-whisper は接続後の changeModel で切替） */
+  /** speech.cpp のモデル名 */
   model?: string
 }
 
@@ -217,8 +184,6 @@ export interface SessionUpdateRequest {
 
 /** push イベントチャンネル → ペイロード */
 export interface IpcEvents {
-  'speech:serverStatus': SpeechServerStatusEvent
-  'models:downloadProgress': ModelDownloadProgressEvent
   'transcription:connection': { connected: boolean; connectionId: string }
   'transcription:result': ChunkTranscriptionResult
   'transcription:progress': ChunkTranscriptionProgress

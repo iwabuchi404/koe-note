@@ -12,6 +12,7 @@ import path from 'node:path'
 import type { SpeechCppCatalogJson } from '@shared/speechCpp'
 import {
   DEFAULT_SPEECH_CPP_MODEL,
+  EXCLUDED_SPEECH_CPP_MODEL_IDS,
   EASY_MODEL_PRESETS,
   findMatchingEasyPreset,
   formatSpeechCppModelSpec,
@@ -46,10 +47,10 @@ const model = (over: Partial<SpeechCppModelInfo> = {}): SpeechCppModelInfo => ({
 })
 
 describe('SPEECH_CPP_MODELS', () => {
-  it('v0.18.1 の全 15 ASR モデルを定義し、既定は kanaria-v1.0', () => {
+  it('v0.18.1 の 14 ASR モデルを定義し、既定は kanaria-v1.0（KLab-ASR は CC BY-NC のため除外）', () => {
     const ids = SPEECH_CPP_MODELS.map((entry) => entry.id)
-    expect(ids).toHaveLength(15)
-    expect(new Set(ids).size).toBe(15)
+    expect(ids).toHaveLength(14)
+    expect(new Set(ids).size).toBe(14)
     expect(ids[0]).toBe('kanaria-v1.0')
     expect(ids).toContain(DEFAULT_SPEECH_CPP_MODEL)
     expect(ids).toEqual(
@@ -61,12 +62,12 @@ describe('SPEECH_CPP_MODELS', () => {
         'parakeet-tdt-0.6b-v3',
         'nemotron-3.5-asr-streaming-0.6b',
         'nemotron-3.5-asr-streaming-0.6b-ja-dialogue',
-        'nemotron-3.5-transcribe',
-        'klab-asr-v1.0'
+        'nemotron-3.5-transcribe'
       ])
     )
-    const nonCommercial = SPEECH_CPP_MODELS.filter((entry) => entry.nonCommercial)
-    expect(nonCommercial.map((entry) => entry.id)).toEqual(['klab-asr-v1.0'])
+    // KLab-ASR は CC BY-NC 4.0（商用利用不可）のためカタログから除外
+    expect(ids).not.toContain('klab-asr-v1.0')
+    expect(EXCLUDED_SPEECH_CPP_MODEL_IDS).toContain('klab-asr-v1.0')
   })
 })
 
@@ -205,7 +206,6 @@ describe('findMatchingEasyPreset', () => {
   it('プリセット外（既定タイプ明示やカスタム量子化）は null', () => {
     expect(findMatchingEasyPreset('speech.cpp', 'kanaria-v1.0:q8_0')).toBeNull()
     expect(findMatchingEasyPreset('speech.cpp', 'nemotron-3.5-transcribe')).toBeNull()
-    expect(findMatchingEasyPreset('faster-whisper', 'small')).toBeNull()
   })
 })
 

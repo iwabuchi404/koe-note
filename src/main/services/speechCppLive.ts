@@ -12,11 +12,19 @@
  * セグメント時刻はチャンク相対（faster-whisper と同じ意味論）。
  */
 import type {
+  ChunkTranscriptionProgress,
   ChunkTranscriptionResult,
   TranscriptionResult
 } from '@shared/types'
+
+/** ライブ文字起こしエンジンへ渡すコールバック群 */
+export interface LiveTranscriptionCallbacks {
+  onConnectionChange: (connected: boolean) => void
+  onChunkResult: (result: ChunkTranscriptionResult) => void
+  onChunkProgress: (progress: ChunkTranscriptionProgress) => void
+  onError: (message: string) => void
+}
 import type { LiveTranscriptionChunkRequest } from '@shared/ipcContract'
-import type { LiveTranscriptionCallbacks } from './liveTranscription'
 import type { SpeechCppServerService } from './speechCppServer'
 import { mp3ToWav16k } from './audioConvert'
 import { postWavToServer } from './engines/speechCppPost'

@@ -1,6 +1,6 @@
 {
   "name": "koenote",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "音声録音・再生アプリケーション（TypeScript + Electron + React）",
   "main": "dist/main.js",
   "homepage": "./",
@@ -95,28 +95,15 @@
     ],
     "extraResources": [
       {
-        "from": "src/shared/models.json",
-        "to": "models.json"
-      },
-      {
-        "from": "whisper-server/dist/whisper-server",
-        "to": "whisper-server/dist/whisper-server",
-        "filter": [
-          "**/*",
-          "!models/**",
-          "!**/*.log"
-        ]
-      },
-      {
-        "from": "whisper-server/dist/whisper-server.exe",
-        "to": "whisper-server/dist/whisper-server.exe"
-      },
-      {
         "from": "speech-bin",
         "to": "speech-bin",
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
       }
     ],
     "mac": {
