@@ -102,3 +102,37 @@ whisper.cpp の追加、lamejs 置き換え、関係ないリファクタリン�
 - 別 worktree（例: git worktree add D:/work/KoeNote-liccheck chore/remove-whisper-klab）で npm ci → npm run build → npm run dist（出力先変更: electron-builder -c.directories.output=release-liccheck 等）
 - 確認: whisper-server/libx264/libx265/cudnn 非含有、THIRD-PARTY-NOTICES.md/LICENSE.electron.txt/LICENSES.chromium.html/speech.exe 含有、exe 容量（比較元 212,121,970 bytes）
 - 実機確認項目はプラン本文参照。できないものは「未確認」明記
+
+
+## 完了報告（2026-12-23 最終）
+
+### 検証結果
+
+| 項目 | 結果 |
+|---|---|
+| `npm run typecheck` | エラー 0 |
+| `npm test`（unit+integration） | 53 files / 677 tests 全通過 |
+| パッケージング | 別 worktree（D:/work/KoeNote-liccheck）で実施。本 workspace の dist/・release*/ は未変更 |
+| 禁止物チェック | whisper-server / libx264 / libx265 / cudnn は配布物に一切含まれない（win-unpacked 再帰検索で 0 件） |
+| 必須物チェック | THIRD-PARTY-NOTICES.md・LICENSE.electron.txt・LICENSES.chromium.html・speech.exe すべて同梱 |
+| portable exe 容量 | 152,607,549 bytes（変更前 212,121,970 bytes から約 59.5MB 減 — whisper-server + cuDNN/x264/x265 除去と一致） |
+| speech-bin 内訳 | speech.exe/speech.dll + ggml 系 DLL のみ（CPU/Vulkan ビルド。CUDA/cuDNN なし）— すべて MIT |
+
+### モデルライセンス検証
+
+2026-12-23 に speech.cpp 公式ドキュメント docs/models.md の Licenses 表で全件確認。
+ユーザ指定の帰属（Apache-2.0 / CC BY 4.0 / OpenMDW 1.1）と完全一致。権利者情報も表に反映済み。
+
+### 未確認（人間による実機確認が必要）
+
+1. 録音ライブ文字起こし・再文字起こしの実機動作（新規設定で）
+2. 旧エンジンで作った過去会話を開けること（UI 操作）
+3. 設定画面「第三者ライセンス」リンクで THIRD-PARTY-NOTICES.md が開くこと
+4. モデル一覧に Whisper 系と KLab-ASR が出ないこと（実機の speech.exe カタログで）
+
+※「Kotoba-Whisper を選んだ旧設定での動作」はユーザー指示により移行対応を実装しないため対象外。
+
+### 既知の軽微な残存（許容判断）
+
+- `serverUrl: 'ws://localhost:8770'` の既定値が renderer 数箇所に残る（transcription:connect 契約の未使用パラメータ。speech.cpp は HTTP 8780 で実害なし）
+- コメント中の whisper/faster-whisper 言及（歴史的経緯の説明として残置）
