@@ -13,7 +13,7 @@ import { useSettings } from '@renderer/features/settings/SettingsContext'
 import { useSpeechCppModels } from '@renderer/features/models/useSpeechCppModels'
 import {
   DEFAULT_TRANSCRIPTION_ENGINE,
-  TRANSCRIPTION_ENGINE_LABELS,
+  transcriptionEngineLabel,
   TRANSCRIPTION_ENGINES
 } from '@shared/speechCpp'
 import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
@@ -160,10 +160,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
 
   // 現在適用中のモデル概要は context のライブ値から出す（モデルタブでの即時反映を写す）
   const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
-  const activeModel = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-    ? settings.transcription.speechCppModel
-    : settings.transcription.model
-  const currentModelLabel = `${TRANSCRIPTION_ENGINE_LABELS[engine]} · ${activeModel}`
+  const activeModel = settings.transcription.speechCppModel
+  const currentModelLabel = `${transcriptionEngineLabel(engine)} · ${activeModel}`
 
   return (
     <div

@@ -24,18 +24,6 @@ jobs:
       - run: npm run test:ci
       - run: npm run build
 
-  python-contract:
-    name: whisper-server protocol contract
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      # transcriber.py は faster_whisper を遅延 import するため ML 依存は不要
-      - run: pip install websockets pytest
-      - run: pytest whisper-server/tests/test_protocol.py
-
   package:
     name: electron-builder パッケージ検証
     needs: verify

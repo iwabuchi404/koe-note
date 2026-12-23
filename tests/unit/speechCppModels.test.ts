@@ -115,26 +115,32 @@ describe('parseCatalog', () => {
       ...CATALOG,
       models: [
         { ...base, name: 'zzz-unknown' },
-        { ...base, name: 'klab-asr-v1.0' },
+        { ...base, name: 'reazonspeech-v2' },
         { ...base, name: 'qwen3-asr-0.6b' },
         { ...base, name: 'kanaria-v1.0' }
       ]
     })
     expect(info.map((m) => m.name)).toEqual([
       'kanaria-v1.0',
+      'reazonspeech-v2',
       'qwen3-asr-0.6b',
-      'klab-asr-v1.0',
       'zzz-unknown'
     ])
   })
 
   it('非商用モデルだけに nonCommercial を付与する', () => {
     const base = CATALOG.models[1]
+    // KLab-ASR は SPEECH_CPP_MODELS から削除済み（CC BY-NC 4.0）。
+    // 定義が無いため非商用フラグは付かず、parseCatalog では除外される
     const klab = toModelInfo({ ...base, name: 'klab-asr-v1.0' })
     const kanaria = toModelInfo({ ...base, name: 'kanaria-v1.0' })
-    expect(klab.label).toContain('KLab-ASR')
-    expect(klab.nonCommercial).toBe(true)
+    expect(klab.nonCommercial).toBeUndefined()
     expect(kanaria.nonCommercial).toBeUndefined()
+    const filtered = parseCatalog({
+      ...CATALOG,
+      models: [{ ...base, name: 'klab-asr-v1.0' }, { ...base, name: 'kanaria-v1.0' }]
+    })
+    expect(filtered.map((m) => m.name)).toEqual(['kanaria-v1.0'])
   })
 })
 

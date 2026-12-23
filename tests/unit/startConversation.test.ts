@@ -16,18 +16,17 @@ const base: UserPreferences = {
     microphone: { deviceId: 'default', deviceName: 'Microphone (Default)' }
   },
   transcription: {
-    engine: 'faster-whisper',
-    model: 'kotoba-whisper-v2.0-faster',
+    engine: 'speech.cpp',
     speechCppModel: 'parakeet-tdt_ctc-0.6b-ja',
     language: 'ja'
   }
 }
 
 describe('buildStartConfig', () => {
-  it('faster-whisper 既定: transcription.model を使う', () => {
+  it('既定: speechCppModel を使う', () => {
     const config = buildStartConfig(base, 'microphone', null)
-    expect(config.transcriptionSettings.engine).toBe(TRANSCRIPTION_ENGINES.FASTER_WHISPER)
-    expect(config.transcriptionSettings.model).toBe('kotoba-whisper-v2.0-faster')
+    expect(config.transcriptionSettings.engine).toBe(TRANSCRIPTION_ENGINES.SPEECH_CPP)
+    expect(config.transcriptionSettings.model).toBe('parakeet-tdt_ctc-0.6b-ja')
     expect(config.transcriptionSettings.enabled).toBe(true)
   })
 
@@ -48,7 +47,7 @@ describe('buildStartConfig', () => {
     const config = buildStartConfig(
       {
         ...base,
-        transcription: { model: 'm1', speechCppModel: 's1', language: 'ja' } as UserPreferences['transcription']
+        transcription: { speechCppModel: 's1', language: 'ja' } as UserPreferences['transcription']
       },
       'microphone',
       null

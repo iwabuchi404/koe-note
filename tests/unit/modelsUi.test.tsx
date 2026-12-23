@@ -5,54 +5,46 @@
  * - SpeechCppModelManager: 日本語ラベル・削除のインライン確認・フィルタ・量子化 select
  * - EasyModelSelector: 3 プリセット表示・即時選択・pullAndSelect 自動適用
  * - ModelsSettingsTab: カスタムモデル使用中バナー
- * - KotobaModelsList: 1 リスト統合・使用する/削除インライン確認
  * - SettingsModal: 2 ペイン・日本語見出し・インライン確認
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installElectronAPI } from '../mocks/electronAPI'
-import type { ModelInfo } from '@shared/types'
 import type { SpeechCppModelInfo } from '@shared/speechCpp'
 import { TRANSCRIPTION_LANGUAGES } from '@shared/languages'
 
-// modelDownloadService は内部状態を持つシングルトンのためモジュールごと差し替え
-const service = vi.hoisted(() => ({
-  getInstalledModels: vi.fn().mockResolvedValue([]),
-  getAvailableModels: vi.fn().mockResolvedValue([]),
-  removeModel: vi.fn().mockResolvedValue(undefined),
-  downloadModel: vi.fn().mockResolvedValue(undefined),
-  cancelDownload: vi.fn().mockResolvedValue(undefined),
-  hasActiveDownloads: vi.fn().mockReturnValue(false),
-  getActiveDownloads: vi.fn().mockReturnValue([] as string[])
+// useSpeechCppModels は SettingsModal が内部で呼ぶためモジュールごと差し替え。
+// hookState.hasActivePulls を各テストが書き換えて DL 中状態を作る
+const hookState = vi.hoisted(() => ({
+  hasActivePulls: false
 }))
-vi.mock('@renderer/features/models/ModelDownloadService', () => ({
-  modelDownloadService: service
-}))
+vi.mock('@renderer/features/models/useSpeechCppModels', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@renderer/features/models/useSpeechCppModels')>()
+  return {
+    ...actual,
+    useSpeechCppModels: () => ({
+      models: [],
+      status: 'ready',
+      error: null,
+      pulling: new Map(),
+      hasActivePulls: hookState.hasActivePulls,
+      reload: vi.fn().mockResolvedValue(undefined),
+      pull: vi.fn().mockResolvedValue(undefined),
+      cancelPull: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+      pullAndSelect: vi.fn().mockResolvedValue(undefined),
+      clearError: vi.fn()
+    })
+  }
+})
 
 import { SpeechCppModelManager } from '@renderer/features/models/SpeechCppModelManager'
 import EasyModelSelector from '@renderer/features/models/EasyModelSelector'
-import KotobaModelsList from '@renderer/features/models/KotobaModelsList'
 import ModelsSettingsTab from '@renderer/features/settings/ModelsSettingsTab'
 import type { UseSpeechCppModelsResult } from '@renderer/features/models/useSpeechCppModels'
 import { EASY_MODEL_PRESETS } from '@shared/speechCpp'
 import SettingsModal from '@renderer/features/settings/SettingsModal'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
-
-const makeModel = (overrides: Partial<ModelInfo> = {}): ModelInfo => ({
-  id: 'small',
-  name: 'faster-whisper-small',
-  description: 'small model',
-  size: '460 MB',
-  sizeBytes: 460 * 1024 * 1024,
-  version: '1.0',
-  license: 'MIT',
-  downloadUrl: 'https://example.com/model',
-  checksum: 'abc',
-  isInstalled: true,
-  isDownloading: false,
-  downloadProgress: 0,
-  ...overrides
-})
 
 const makeSpeechModel = (overrides: Partial<SpeechCppModelInfo> = {}): SpeechCppModelInfo => ({
   name: 'ggml-small',
@@ -77,8 +69,7 @@ const makeSpeechModel = (overrides: Partial<SpeechCppModelInfo> = {}): SpeechCpp
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
-  service.hasActiveDownloads.mockReturnValue(false)
-  service.getActiveDownloads.mockReturnValue([])
+  hookState.hasActivePulls = false
 })
 
 /** 注入用の偽 useSpeechCppModels 状態を組み立てる */
@@ -101,13 +92,9 @@ const makeFakeSpeechCpp = (
 })
 
 describe('SpeechCppModelManager（日本語化＋削除のインライン確認）', () => {
-  const installApi = (models: SpeechCppModelInfo[]) =>
-    installElectronAPI({
-      speechCppListModels: vi.fn().mockResolvedValue(models)
-    })
 
   it('導入済みは「使用する」・未導入は「ダウンロード」ボタンを表示する', async () => {
-    installApi([
+    const fake = makeFakeSpeechCpp([
       makeSpeechModel(),
       makeSpeechModel({
         name: 'ggml-base',
@@ -116,14 +103,14 @@ describe('SpeechCppModelManager（日本語化＋削除のインライン確認�
         variants: [{ type: 'q8_0', sizeBytes: 100 * 1024 * 1024, fetched: false, partialBytes: 0 }]
       })
     ])
-    render(<SpeechCppModelManager />)
+    render(<SpeechCppModelManager speechCpp={fake} />)
 
     expect(await screen.findByText('使用する')).toBeTruthy()
     expect(screen.getByText('ダウンロード')).toBeTruthy()
   })
 
   it('見出し・言語バッジ・非商用バッジを表示する', async () => {
-    installApi([
+    const fake = makeFakeSpeechCpp([
       makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria', languages: ['ja'] }),
       makeSpeechModel({ name: 'multi', label: 'Multi', languages: ['ja', 'en'] }),
       makeSpeechModel({
@@ -133,7 +120,7 @@ describe('SpeechCppModelManager（日本語化＋削除のインライン確認�
         nonCommercial: true
       })
     ])
-    render(<SpeechCppModelManager />)
+    render(<SpeechCppModelManager speechCpp={fake} />)
 
     // フィルタピルにも「日本語」があるためモデル行内のバッジだけ数える
     const rows = await screen.findAllByText('Kanaria')
@@ -146,23 +133,23 @@ describe('SpeechCppModelManager（日本語化＋削除のインライン確認�
   })
 
   it('削除は確認後にのみ speechCppRemoveModel を呼ぶ', async () => {
-    const api = installApi([makeSpeechModel()])
+    const fake = makeFakeSpeechCpp([makeSpeechModel()])
     const confirmSpy = vi.fn()
     window.confirm = confirmSpy
-    render(<SpeechCppModelManager />)
+    render(<SpeechCppModelManager speechCpp={fake} />)
 
     fireEvent.click(await screen.findByText('削除'))
     expect(screen.getByText('削除しますか？')).toBeTruthy()
-    expect(api.speechCppRemoveModel).not.toHaveBeenCalled()
+    expect(fake.remove).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByText('キャンセル'))
     await waitFor(() => expect(screen.queryByText('削除しますか？')).toBeNull())
-    expect(api.speechCppRemoveModel).not.toHaveBeenCalled()
+    expect(fake.remove).not.toHaveBeenCalled()
 
     // 再度開いて確定
     fireEvent.click(screen.getByText('削除'))
     fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.mm-btn-danger')!)
-    await waitFor(() => expect(api.speechCppRemoveModel).toHaveBeenCalledWith('ggml-small'))
+    await waitFor(() => expect(fake.remove).toHaveBeenCalledWith('ggml-small'))
     expect(confirmSpy).not.toHaveBeenCalled()
   })
 })
@@ -224,8 +211,7 @@ describe('SettingsModal（日本語化＋インライン確認）', () => {
   })
 
   it('ダウンロード中の閉じる操作はインライン確認を経て onClose する', async () => {
-    service.hasActiveDownloads.mockReturnValue(true)
-    service.getActiveDownloads.mockReturnValue(['faster-whisper-small'])
+    hookState.hasActivePulls = true
     const onClose = renderModal()
 
     fireEvent.click(await screen.findByText('閉じる', { selector: '.sm-actions-right .sm-btn' }))
@@ -413,52 +399,6 @@ describe('SpeechCppModelManager（フィルタ・量子化 select）', () => {
   })
 })
 
-describe('KotobaModelsList（1 リスト統合）', () => {
-  it('入手可能+導入済みが 1 リストに統合表示される', async () => {
-    service.getAvailableModels.mockResolvedValue([
-      makeModel({ id: 'small', isInstalled: false }),
-      makeModel({ id: 'medium', name: 'faster-whisper-medium', isInstalled: false })
-    ])
-    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
-    render(<KotobaModelsList />)
-
-    expect(await screen.findByText('faster-whisper-small')).toBeTruthy()
-    expect(screen.getByText('faster-whisper-medium')).toBeTruthy()
-    // 導入済み small には「使用する」、未導入 medium には「ダウンロード」
-    expect(screen.getByText('使用する')).toBeTruthy()
-    expect(screen.getByText('ダウンロード')).toBeTruthy()
-  })
-
-  it('「使用する」で onSelectModel がモデル id 付きで呼ばれる', async () => {
-    service.getAvailableModels.mockResolvedValue([makeModel({ id: 'small' })])
-    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
-    const onSelect = vi.fn()
-    render(<KotobaModelsList onSelectModel={onSelect} />)
-
-    fireEvent.click(await screen.findByText('使用する'))
-    expect(onSelect).toHaveBeenCalledWith('small')
-  })
-
-  it('削除はインライン確認後にのみ removeModel を呼ぶ（window.confirm 未使用）', async () => {
-    service.getAvailableModels.mockResolvedValue([makeModel({ id: 'small' })])
-    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
-    const confirmSpy = vi.fn()
-    window.confirm = confirmSpy
-    render(<KotobaModelsList />)
-
-    fireEvent.click(await screen.findByText('削除'))
-    expect(screen.getByText('削除しますか？')).toBeTruthy()
-    expect(service.removeModel).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByText('キャンセル'))
-    await waitFor(() => expect(screen.queryByText('削除しますか？')).toBeNull())
-
-    fireEvent.click(screen.getByText('削除'))
-    fireEvent.click(screen.getByText('削除しますか？').parentElement!.querySelector('.mm-btn-danger')!)
-    await waitFor(() => expect(service.removeModel).toHaveBeenCalledWith('small'))
-    expect(confirmSpy).not.toHaveBeenCalled()
-  })
-})
 
 describe('SettingsModal（UP-1: 即時反映一本化）', () => {
   const renderModal = (onClose = vi.fn()) => {
@@ -503,8 +443,7 @@ describe('SettingsModal（UP-1: 即時反映一本化）', () => {
   })
 
   it('オーバーレイクリックでも DL 中はインライン確認が出る', async () => {
-    service.hasActiveDownloads.mockReturnValue(true)
-    service.getActiveDownloads.mockReturnValue(['faster-whisper-small'])
+    hookState.hasActivePulls = true
     const onClose = renderModal()
     await screen.findByText('KoeNote 設定')
 
@@ -551,27 +490,19 @@ describe('UP-5: 詳細設定の階層・ドロワー・使用中モデル保護'
     expect(drawer.textContent).toContain('42%')
   })
 
-  it('KotobaModelsList: 使用中モデルの削除ボタンは disabled になる', async () => {
-    service.getAvailableModels.mockResolvedValue([makeModel({ id: 'small' })])
-    service.getInstalledModels.mockResolvedValue([makeModel({ id: 'small' })])
-    render(<KotobaModelsList currentModel="small" />)
 
-    const del = (await screen.findByRole('button', { name: '削除' })) as HTMLButtonElement
-    expect(del.disabled).toBe(true)
-    expect(del.title).toContain('使用中')
-  })
-
-  it('ModelsSettingsTab: 詳細設定のエンジン切替は mm-subtabs（サブタブ）で描画される', async () => {
+  it('ModelsSettingsTab: 詳細設定は speech.cpp モデル管理を直接描画する（エンジン切替なし）', async () => {
     const fake = makeFakeSpeechCpp([makeSpeechModel({ name: 'kanaria-v1.0', label: 'Kanaria' })])
     render(
       <SettingsProvider>
         <ModelsSettingsTab speechCpp={fake} />
       </SettingsProvider>
     )
-
     fireEvent.click(screen.getByTestId('models-mode-advanced'))
-    const tab = await screen.findByTestId('engine-tab-speech-cpp')
-    expect(tab.classList.contains('mm-subtab')).toBe(true)
-    expect(tab.parentElement?.classList.contains('mm-subtabs')).toBe(true)
+    // エンジン切替タブは廃止（speech.cpp 一本化）
+    expect(screen.queryByTestId('engine-tab-speech-cpp')).toBeNull()
+    expect(screen.queryByTestId('engine-tab-faster-whisper')).toBeNull()
+    // speech.cpp のモデル一覧がそのまま出る
+    expect(await screen.findByText('Kanaria')).toBeTruthy()
   })
 })

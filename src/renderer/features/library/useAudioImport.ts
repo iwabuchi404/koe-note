@@ -130,10 +130,7 @@ export function useAudioImport(): {
 
           // 清書ジョブ投入。失敗してもセッション自体は残す
           try {
-            const model =
-              settings.transcription.engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-                ? settings.transcription.speechCppModel
-                : settings.transcription.model
+            const model = settings.transcription.speechCppModel
             await enqueueSessionTranscription(
               sessionId,
               IMPORTED_SOURCE_ID,

@@ -15,9 +15,7 @@ export interface RecordingSettings {
 export interface TranscriptionSettings {
   /** ライブ文字起こしに使うエンジン */
   engine: TranscriptionEngineId
-  /** faster-whisper 系モデル（engine='faster-whisper' 時に使用） */
-  model: string
-  /** speech.cpp モデル（engine='speech.cpp' 時に使用） */
+  /** speech.cpp のモデル（NAME または NAME:TYPE） */
   speechCppModel: string
   language: string
 }
@@ -55,7 +53,6 @@ export const DEFAULT_SETTINGS: UserPreferences = {
   },
   transcription: {
     engine: DEFAULT_TRANSCRIPTION_ENGINE,
-    model: 'kanaria-v1.0',
     speechCppModel: DEFAULT_SPEECH_CPP_MODEL,
     language: 'ja'
   }

@@ -10,7 +10,7 @@ import { useSettings } from '@renderer/features/settings/SettingsContext'
 import {
   DEFAULT_TRANSCRIPTION_ENGINE,
   findMatchingEasyPreset,
-  TRANSCRIPTION_ENGINE_LABELS,
+  transcriptionEngineLabel,
   TRANSCRIPTION_ENGINES
 } from '@shared/speechCpp'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
@@ -73,7 +73,7 @@ const ModelsSettingsTab: React.FC<ModelsSettingsTabProps> = ({ speechCpp }) => {
       {mode === 'easy' && isCustomModel && (
         <div className="mm-banner" data-testid="custom-model-banner">
           <span>
-            現在、詳細設定のモデル（{TRANSCRIPTION_ENGINE_LABELS[engine]} · {activeModelSpec}）を使用中です
+            現在、詳細設定のモデル（{transcriptionEngineLabel(engine)} · {activeModelSpec}）を使用中です
           </span>
           <button type="button" onClick={() => openAdvanced()}>
             詳細設定を開く

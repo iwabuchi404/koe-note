@@ -18,7 +18,6 @@ const Probe: React.FC = () => {
   return (
     <div>
       <span data-testid="engine">{settings.transcription.engine}</span>
-      <span data-testid="model">{settings.transcription.model}</span>
       <span data-testid="speechCppModel">{settings.transcription.speechCppModel}</span>
       <span data-testid="language">{settings.transcription.language}</span>
       <span data-testid="mic">{settings.recording.microphone.deviceId}</span>
@@ -41,7 +40,6 @@ describe('SettingsContext', () => {
       </SettingsProvider>
     )
     await waitFor(() => expect(screen.getByTestId('engine')).toHaveTextContent('speech.cpp'))
-    expect(screen.getByTestId('model')).toHaveTextContent('kotoba-whisper-v2.0-faster')
     expect(screen.getByTestId('speechCppModel')).toHaveTextContent('kanaria-v1.0')
     expect(screen.getByTestId('mic')).toHaveTextContent('default')
   })
@@ -66,8 +64,9 @@ describe('SettingsContext', () => {
       </SettingsProvider>
     )
 
-    await waitFor(() => expect(screen.getByTestId('model')).toHaveTextContent('custom-model'))
-    // 追加フィールドは既定値で補完される（engine 未指定は speech.cpp）
+    await waitFor(() => expect(screen.getByTestId('language')).toHaveTextContent('en'))
+    // 追加フィールドは既定値で補完される（engine 未指定は speech.cpp）。
+    // 旧キー model（faster-whisper 用）は廃止済みで読み出し対象外
     expect(screen.getByTestId('engine')).toHaveTextContent('speech.cpp')
     expect(screen.getByTestId('speechCppModel')).toHaveTextContent('kanaria-v1.0')
     expect(screen.getByTestId('language')).toHaveTextContent('en')

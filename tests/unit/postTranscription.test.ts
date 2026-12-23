@@ -268,14 +268,13 @@ describe('createPostTranscriptionExecutor', () => {
     expect(transcript.segments[0].text).toBe('via-speechcpp1')
   })
 
-  it('engine 振り分けの既定実装: faster-whisper 以外はエラー', async () => {
+  it('engine 振り分けの既定実装: transcribeFile 未注入はエラー', async () => {
     const executor = createPostTranscriptionExecutor({
-      sessionsRoot: () => rootDir,
-      transcribeFile: async () => whisperResult('x')
+      sessionsRoot: () => rootDir
     })
 
-    await expect(executor(makeJob({ engine: 'unknown-engine' }))).rejects.toThrow(
-      '未対応の文字起こしエンジン'
+    await expect(executor(makeJob({ engine: 'speech.cpp' }))).rejects.toThrow(
+      'transcribeFile が注入されていません'
     )
   })
 })
