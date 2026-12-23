@@ -137,13 +137,13 @@ const components = [
 
 // ---- ダウンロード式モデル（同梱しない）----
 const models = [
-  ['kanaria-v1.0', 'Kanaria v1.0', 'Apache-2.0（一部 MIT）', 'https://huggingface.co/kotoba-tech 等のモデルカード参照'],
-  ['haas-ja-v1.0 / haas-ja-v1.0-dialogue', 'Haas-ja v1.0 系', 'Apache-2.0', '配布元モデルカード参照'],
-  ['cohere-transcribe-2.0 / cohere-transcribe-2.0-nano', 'Cohere Transcribe 2.0 系', 'Apache-2.0', 'Cohere 配布元モデルカード参照'],
-  ['reazonspeech-v2', 'ReazonSpeech v2', 'Apache-2.0', 'Reazon Holdings 配布元参照'],
-  ['qwen3-asr-0.6b / qwen3-asr-1.7b', 'Qwen3-ASR 系', 'Apache-2.0', 'Qwen 配布元モデルカード参照'],
-  ['parakeet-tdt_ctc-0.6b-ja / -dialogue / parakeet-tdt-0.6b-v3', 'Parakeet 系', 'CC BY 4.0', 'NVIDIA 配布元モデルカード参照'],
-  ['nemotron-3.5-asr-streaming-0.6b / -ja-dialogue / nemotron-3.5-transcribe', 'Nemotron 系', 'OpenMDW 1.1', 'NVIDIA 配布元モデルカード参照']
+  ['kanaria-v1.0', 'Kanaria v1.0（Parakeet Inc.）', 'Apache-2.0（ModernBERT-Ja-70M 部分は MIT）', 'ReazonSpeech k2 v2 / ModernBERT-Ja-70M 由来'],
+  ['haas-ja-v1.0 / haas-ja-v1.0-dialogue', 'Haas-ja v1.0 系（Third Intelligence / dialogue は DeNA）', 'Apache-2.0', ''],
+  ['cohere-transcribe-2.0 / cohere-transcribe-2.0-nano', 'Cohere Transcribe 2.0 系（Cohere Labs）', 'Apache-2.0', ''],
+  ['reazonspeech-v2', 'ReazonSpeech v2（reazon-research）', 'Apache-2.0', ''],
+  ['qwen3-asr-0.6b / qwen3-asr-1.7b', 'Qwen3-ASR 系（Qwen team）', 'Apache-2.0', ''],
+  ['parakeet-tdt_ctc-0.6b-ja / -dialogue / parakeet-tdt-0.6b-v3', 'Parakeet 系（NVIDIA / dialogue は DeNA）', 'CC BY 4.0', ''],
+  ['nemotron-3.5-asr-streaming-0.6b / -ja-dialogue / nemotron-3.5-transcribe', 'Nemotron 系（NVIDIA / ja-dialogue は DeNA）', 'OpenMDW License Agreement 1.1', '']
 ]
 
 // ---- ドキュメント組み立て ----
@@ -173,7 +173,7 @@ lines.push('## ダウンロード式モデル（本製品には同梱してい�
 lines.push('')
 lines.push('以下の音声認識モデルは、アプリ内のモデル管理画面からユーザーが任意にダウンロードするものであり、')
 lines.push('**配布物には含まれません**。利用にあたっては各モデルのライセンスに従ってください。')
-lines.push(`ライセンス帰属は ${today} 時点の各配布元モデルカードの公表情報に基づきます。`)
+lines.push(`ライセンス帰属は ${today} に speech.cpp 公式ドキュメント（docs/models.md の Licenses 表）で確認しました。`)
 lines.push('')
 lines.push('| モデル識別子 | 名称 | ライセンス | 備考 |')
 lines.push('|---|---|---|---|')
