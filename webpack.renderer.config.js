@@ -55,6 +55,7 @@ module.exports = {
     new HtmlWebpackPlugin({
       template: './src/renderer/app/index.html',
       filename: 'index.html',
+      favicon: './build/icon.svg',
     }),
     new webpack.DefinePlugin({
       'global': 'globalThis',

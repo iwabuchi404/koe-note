@@ -93,7 +93,7 @@ function createWindow(): void {
     },
     frame: false, // カスタムタイトルバーのため標準フレームを無効化
     titleBarStyle: 'hiddenInset', // macOS対応
-    // icon: path.join(__dirname, '../../assets/icon.png'), // アイコン（後で追加）
+    icon: path.join(__dirname, '../build/icon.png'),
   });
 
   // preload 失敗の可観測性（SH-2）: スタックトレースを app.log に残す
