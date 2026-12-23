@@ -7,10 +7,7 @@
  */
 import type { TranscriptionQueue } from '../services/transcriptionQueue'
 import { TranscriptionQueue as Queue } from '../services/transcriptionQueue'
-import {
-  createPostTranscriptionExecutor,
-  transcribeAudioFile
-} from '../services/postTranscription'
+import { createPostTranscriptionExecutor } from '../services/postTranscription'
 import {
   getSpeechCppServer,
   enqueueSpeechCppRequest,
@@ -40,15 +37,6 @@ export function registerTranscriptionJobsIpc(ctx: MainContext): void {
           // serve は1リクエストずつしか捌けない → ライブと POST を直列化
           return (filePath, language) =>
             enqueueSpeechCppRequest(() => transcribe(filePath, language))
-        }
-        if (engine === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
-          return async (filePath, language) => {
-            // faster-whisper 利用時のみ Python サーバーを遅延起動する
-            await ctx.whisperServer.ensureRunning().catch((error) => {
-              writeLog(`Pythonサーバー遅延起動エラー: ${error}`)
-            })
-            return transcribeAudioFile(filePath, language)
-          }
         }
         throw new Error(`未対応の文字起こしエンジンです: ${engine}`)
       }

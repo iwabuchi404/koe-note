@@ -11,8 +11,7 @@ import {
   DEFAULT_TRANSCRIPTION_ENGINE,
   findMatchingEasyPreset,
   TRANSCRIPTION_ENGINE_LABELS,
-  TRANSCRIPTION_ENGINES,
-  type TranscriptionEngineId
+  TRANSCRIPTION_ENGINES
 } from '@shared/speechCpp'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import EasyModelSelector from '@renderer/features/models/EasyModelSelector'
@@ -29,49 +28,24 @@ interface ModelsSettingsTabProps {
 const ModelsSettingsTab: React.FC<ModelsSettingsTabProps> = ({ speechCpp }) => {
   const { settings, updateTranscriptionSettings } = useSettings()
   const [mode, setMode] = useState<'easy' | 'advanced'>('easy')
-  // バナーから詳細設定を開いたときの初期エンジン
-  const [advancedInitialEngine, setAdvancedInitialEngine] = useState<TranscriptionEngineId | undefined>(undefined)
 
   const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
-  const currentSpec = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-    ? settings.transcription.speechCppModel
-    : null
-  const currentKotobaModel = engine === TRANSCRIPTION_ENGINES.FASTER_WHISPER
-    ? settings.transcription.model
-    : null
+  const currentSpec = settings.transcription.speechCppModel
 
   // 使用中モデルがプリセット外か（カスタムモデル使用中バナーの判定）
-  const activeModelSpec = engine === TRANSCRIPTION_ENGINES.SPEECH_CPP
-    ? settings.transcription.speechCppModel
-    : settings.transcription.model
+  const activeModelSpec = settings.transcription.speechCppModel
   const matchingPreset = findMatchingEasyPreset(engine, activeModelSpec)
   const isCustomModel = matchingPreset === null
 
   /**
    * モデル適用を 1 箇所に集約。
-   * - context 更新は localStorage に即時永続化される（SettingsContext の自動保存）
-   * - faster-whisper 選択かつサーバー稼働中ならモデル変更を非ブロッキング依頼
+   * context 更新は localStorage に即時永続化される（SettingsContext の自動保存）
    */
-  const applyModel = (nextEngine: TranscriptionEngineId, modelSpec: string): void => {
-    if (nextEngine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
-      updateTranscriptionSettings({ engine: nextEngine, speechCppModel: modelSpec })
-    } else {
-      updateTranscriptionSettings({ engine: nextEngine, model: modelSpec })
-      void (async () => {
-        try {
-          const serverStatus = await window.electronAPI.speechGetServerStatus?.()
-          if (serverStatus?.isRunning) {
-            await window.electronAPI.speechChangeModel(modelSpec)
-          }
-        } catch (e) {
-          logger.warn('モデル変更要求に失敗しました（後で再試行可）:', e)
-        }
-      })()
-    }
+  const applyModel = (modelSpec: string): void => {
+    updateTranscriptionSettings({ engine: TRANSCRIPTION_ENGINES.SPEECH_CPP, speechCppModel: modelSpec })
   }
 
-  const openAdvanced = (forEngine?: TranscriptionEngineId) => {
-    setAdvancedInitialEngine(forEngine)
+  const openAdvanced = () => {
     setMode('advanced')
   }
 
@@ -90,7 +64,7 @@ const ModelsSettingsTab: React.FC<ModelsSettingsTabProps> = ({ speechCpp }) => {
           type="button"
           className={`mm-segment-item ${mode === 'advanced' ? 'active' : ''}`}
           data-testid="models-mode-advanced"
-          onClick={() => openAdvanced(undefined)}
+          onClick={() => openAdvanced()}
         >
           詳細設定
         </button>
@@ -101,7 +75,7 @@ const ModelsSettingsTab: React.FC<ModelsSettingsTabProps> = ({ speechCpp }) => {
           <span>
             現在、詳細設定のモデル（{TRANSCRIPTION_ENGINE_LABELS[engine]} · {activeModelSpec}）を使用中です
           </span>
-          <button type="button" onClick={() => openAdvanced(engine)}>
+          <button type="button" onClick={() => openAdvanced()}>
             詳細設定を開く
           </button>
         </div>
@@ -111,18 +85,14 @@ const ModelsSettingsTab: React.FC<ModelsSettingsTabProps> = ({ speechCpp }) => {
         <EasyModelSelector
           speechCpp={speechCpp}
           currentSpec={currentSpec}
-          onSelectModel={(spec) => applyModel(TRANSCRIPTION_ENGINES.SPEECH_CPP, spec)}
-          onGoAdvanced={() => openAdvanced(TRANSCRIPTION_ENGINES.FASTER_WHISPER)}
+          onSelectModel={(spec) => applyModel(spec)}
+          onGoAdvanced={() => openAdvanced()}
         />
       ) : (
         <AdvancedModelManager
           speechCpp={speechCpp}
-          activeEngine={engine}
           currentSpeechCppSpec={currentSpec}
-          currentKotobaModel={currentKotobaModel}
-          onSelectSpeechCpp={(spec) => applyModel(TRANSCRIPTION_ENGINES.SPEECH_CPP, spec)}
-          onSelectKotoba={(modelId) => applyModel(TRANSCRIPTION_ENGINES.FASTER_WHISPER, modelId)}
-          initialEngine={advancedInitialEngine}
+          onSelectSpeechCpp={(spec) => applyModel(spec)}
         />
       )}
     </div>

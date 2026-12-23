@@ -9,7 +9,6 @@
 
 /** 文字起こしエンジン識別子 */
 export const TRANSCRIPTION_ENGINES = {
-  FASTER_WHISPER: 'faster-whisper',
   SPEECH_CPP: 'speech.cpp'
 } as const
 
@@ -21,8 +20,15 @@ export const DEFAULT_TRANSCRIPTION_ENGINE: TranscriptionEngineId = TRANSCRIPTION
 
 /** エンジンの表示名（設定画面・ステータスバーで共通） */
 export const TRANSCRIPTION_ENGINE_LABELS: Record<TranscriptionEngineId, string> = {
-  'faster-whisper': 'Kotoba-Whisper',
   'speech.cpp': 'speech.cpp'
+}
+
+/**
+ * 旧エンジン等の未知の識別子を含む保存データを表示するためのフォールバック。
+ * transcript 等に残る過去のエンジン名を壊さず表示できるようにする。
+ */
+export function transcriptionEngineLabel(engine: string): string {
+  return (TRANSCRIPTION_ENGINE_LABELS as Record<string, string>)[engine] ?? engine
 }
 
 /** speech.cpp サーバーの既定ポート（127.0.0.1 バインド） */
@@ -58,9 +64,15 @@ export const SPEECH_CPP_MODELS: readonly SpeechCppModelDef[] = [
   { id: 'parakeet-tdt-0.6b-v3', label: 'Parakeet 0.6B v3（25欧州言語）' },
   { id: 'nemotron-3.5-asr-streaming-0.6b', label: 'Nemotron 3.5 Streaming 0.6B（低遅延・28言語）' },
   { id: 'nemotron-3.5-asr-streaming-0.6b-ja-dialogue', label: 'Nemotron 3.5 Streaming JA Dialogue（低遅延・日本語会話）' },
-  { id: 'nemotron-3.5-transcribe', label: 'Nemotron 3.5 Transcribe（超大型19GB・40言語）' },
-  { id: 'klab-asr-v1.0', label: 'KLab-ASR v1.0（日本語・句読点なし・非商用）', nonCommercial: true }
+  { id: 'nemotron-3.5-transcribe', label: 'Nemotron 3.5 Transcribe（超大型19GB・40言語）' }
 ]
+
+/**
+ * カタログから明示的に除外するモデル名。
+ * KLab-ASR v1.0 は CC BY-NC 4.0（商用利用不可）のため配布対象から外す。
+ * speech.exe のカタログには残るが UI には出さない。
+ */
+export const EXCLUDED_SPEECH_CPP_MODEL_IDS: readonly string[] = ['klab-asr-v1.0']
 
 /** 既定モデル（軽量・高速・日本語・Apache 2.0） */
 export const DEFAULT_SPEECH_CPP_MODEL = 'kanaria-v1.0'

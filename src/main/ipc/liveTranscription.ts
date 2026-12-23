@@ -14,7 +14,6 @@ import type { WebContents } from 'electron'
 import type { IpcEvents, LiveTranscriptionChunkRequest } from '@shared/ipcContract'
 import type { ChunkTranscriptionProgress, ChunkTranscriptionResult } from '@shared/types'
 import { TRANSCRIPTION_ENGINES, DEFAULT_SPEECH_CPP_MODEL, DEFAULT_TRANSCRIPTION_ENGINE } from '@shared/speechCpp'
-import { LiveTranscriptionEngine } from '../services/liveTranscription'
 import { SpeechCppLiveEngine } from '../services/speechCppLive'
 import { getSpeechCppServer } from '../services/speechCppRuntime'
 import { writeLog } from '../services/appLog'
@@ -60,21 +59,12 @@ export function registerLiveTranscriptionIpc(ctx: MainContext): void {
     }
 
     const engineId = options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
-    if (engineId === TRANSCRIPTION_ENGINES.FASTER_WHISPER) {
-      // faster-whisper 利用時のみ Python サーバーを遅延起動する
-      await ctx.whisperServer.ensureRunning().catch((error) => {
-        writeLog(`Pythonサーバー遅延起動エラー: ${error}`)
-      })
-    }
-    const engine: LiveEngine =
-      engineId === TRANSCRIPTION_ENGINES.SPEECH_CPP
-        ? new SpeechCppLiveEngine({
-            model: options?.model ?? DEFAULT_SPEECH_CPP_MODEL,
-            language,
-            callbacks,
-            server: getSpeechCppServer()
-          })
-        : new LiveTranscriptionEngine({ serverUrl, language, callbacks })
+    const engine: LiveEngine = new SpeechCppLiveEngine({
+      model: options?.model ?? DEFAULT_SPEECH_CPP_MODEL,
+      language,
+      callbacks,
+      server: getSpeechCppServer()
+    })
 
     engines.set(connId, engine)
 

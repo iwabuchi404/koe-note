@@ -10,7 +10,6 @@
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useSettings } from '@renderer/features/settings/SettingsContext'
-import { modelDownloadService } from '@renderer/features/models/ModelDownloadService'
 import { useSpeechCppModels } from '@renderer/features/models/useSpeechCppModels'
 import {
   DEFAULT_TRANSCRIPTION_ENGINE,
@@ -69,18 +68,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
   // speech.cpp モデル共有状態（モデルタブと DL 中閉じ確認の両方で使う）
   const speechCpp = useSpeechCppModels()
 
-  // Kotoba-Whisper 側のダウンロード状態監視
-  const [hasActiveDownloads, setHasActiveDownloads] = useState(false)
-
-  useEffect(() => {
-    const checkDownloads = () => {
-      setHasActiveDownloads(modelDownloadService.hasActiveDownloads())
-    }
-    checkDownloads()
-    const interval = setInterval(checkDownloads, 1000)
-    return () => clearInterval(interval)
-  }, [])
-
   // モーダルが開かれた時だけ初期化する（タブ復帰と作業フォルダ読込）。
   useEffect(() => {
     if (!isOpen) return
@@ -98,7 +85,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, initialT
     onClose()
   }, [onClose])
 
-  const isDownloading = hasActiveDownloads || speechCpp.hasActivePulls
+  const isDownloading = speechCpp.hasActivePulls
 
   // 閉じる（ダウンロード中はインライン確認）
   const handleCancel = useCallback((): void => {

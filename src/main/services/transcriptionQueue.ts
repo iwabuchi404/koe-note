@@ -55,8 +55,8 @@ export class TranscriptionQueue {
     const job: TranscriptionJob = {
       id: this.makeId(),
       target: req.target,
-      engine: req.engine ?? 'faster-whisper',
-      model: req.model ?? 'small',
+      engine: req.engine ?? 'speech.cpp',
+      model: req.model ?? 'kanaria-v1.0',
       language: req.language ?? 'ja',
       status: 'queued',
       createdAt: this.now()
