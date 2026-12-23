@@ -89,11 +89,6 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     saveSettings: vi.fn().mockResolvedValue(undefined),
 
     // ---- 文字起こしサーバー ----
-    speechGetServerStatus: vi.fn().mockResolvedValue({ isRunning: false }),
-    speechStartServer: vi.fn().mockResolvedValue(undefined),
-    speechStopServer: vi.fn().mockResolvedValue(undefined),
-    speechChangeModel: vi.fn().mockResolvedValue(true),
-    onSpeechServerStatus: vi.fn((callback) => subscribe('speech:serverStatus', callback)),
 
     // ---- post 文字起こしキュー ----
     transcriptionEnqueueJob: vi.fn().mockResolvedValue({
@@ -116,11 +111,6 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     getTranscriptionPath: vi.fn().mockResolvedValue('/mock/recording.trans.txt'),
 
     // ---- モデル管理 ----
-    getModelsPath: vi.fn().mockResolvedValue('/mock/models'),
-    getInstalledModels: vi.fn().mockResolvedValue([]),
-    downloadWhisperModel: vi.fn().mockResolvedValue(undefined),
-    cancelModelDownload: vi.fn().mockResolvedValue(undefined),
-    removeModel: vi.fn().mockResolvedValue(undefined),
 
     // ---- セッション（v2 録音保存形式） ----
     sessionCreate: vi.fn().mockResolvedValue({ id: '20261115_134200_x4f2' }),
@@ -151,7 +141,6 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     windowIsMaximized: vi.fn().mockResolvedValue(false),
 
     // ---- イベント ----
-    onModelDownloadProgress: vi.fn((callback) => subscribe('models:downloadProgress', callback)),
 
     // ---- speech.cpp モデル管理 ----
     speechCppListModels: vi.fn().mockResolvedValue([]),

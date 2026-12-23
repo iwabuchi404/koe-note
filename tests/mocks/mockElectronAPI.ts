@@ -306,22 +306,14 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   
   
   // 音声認識（Kotoba-Whisper）
-  speechGetServerStatus: async () => {
-    mockLog('Mock speechGetServerStatus')
     return { isRunning: true, pid: 12345 }
   },
   
-  speechStartServer: async () => {
-    mockLog('Mock speechStartServer')
     // 起動できなかった場合は main と同じく例外を投げる契約
   },
   
-  speechStopServer: async () => {
-    mockLog('Mock speechStopServer')
   },
   
-  speechChangeModel: async (modelName: string) => {
-    mockLog('Mock speechChangeModel:', modelName)
     return true
   },
 
@@ -386,16 +378,8 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   },
 
   // モデル管理
-  getModelsPath: async () => '/mock/models',
-  getInstalledModels: async () => ['small', 'kotoba-whisper-v2.0-faster'],
-  downloadWhisperModel: async () => {
-    mockLog('Mock downloadWhisperModel')
   },
-  cancelModelDownload: async () => {
-    mockLog('Mock cancelModelDownload')
   },
-  removeModel: async () => {
-    mockLog('Mock removeModel')
   },
 
   // speech.cpp モデル管理
@@ -408,12 +392,9 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   },
 
   // サーバー状態通知
-  onSpeechServerStatus: () => {
-    mockLog('Mock onSpeechServerStatus')
     return () => undefined
   },
 
-  onModelDownloadProgress: () => {
     return () => undefined
   },
 

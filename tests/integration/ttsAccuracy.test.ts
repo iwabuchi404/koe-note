@@ -32,7 +32,7 @@ import {
   defaultResolveSpeechCppBinary
 } from '@main/services/speechCppServer'
 import { createSpeechCppTranscriber } from '@main/services/engines/speechCppPost'
-import { isPortInUse } from '@main/services/whisperServer'
+import { isPortInUse } from '@main/services/processUtils'
 import { charErrorRate, normalizeForCER } from '../helpers/asrText'
 import type { TranscriptionResult } from '@shared/types'
 
