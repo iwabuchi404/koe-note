@@ -46,7 +46,7 @@ const model = (over: Partial<SpeechCppModelInfo> = {}): SpeechCppModelInfo => ({
 })
 
 describe('SPEECH_CPP_MODELS', () => {
-  it('v0.18.1 の全 15 ASR モデルを定義し、既定は kanaria-v1.0', () => {
+  it('v0.18.1 の 14 ASR モデルを定義し、既定は kanaria-v1.0（KLab-ASR は CC BY-NC のため除外）', () => {
     const ids = SPEECH_CPP_MODELS.map((entry) => entry.id)
     expect(ids).toHaveLength(15)
     expect(new Set(ids).size).toBe(15)

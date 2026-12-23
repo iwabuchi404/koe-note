@@ -54,3 +54,51 @@
 
 ## やらないこと
 whisper.cpp の追加、lamejs 置き換え、関係ないリファクタリング
+
+
+---
+
+## 作業ログ・引き継ぎ（2026-12-23 第1セッション）
+
+### 完了（コミット済み、ブランチ chore/remove-whisper-klab）
+- `bfde7b3` A-1〜A-3 本体: processUtils 新設、whisperServer/whisperClient/modelStore/liveTranscription(services)/ipc speech・models 削除、main.ts 撤去、transcriptionQueue 既定 speech.cpp/kanaria-v1.0、AdvancedModelManager speech.cpp 専用化、KotobaModelsList/ModelDownloadService/ModelTypes 削除、ConversationMenu エンジン選択撤去、KLab を SPEECH_CPP_MODELS 削除＋EXCLUDED_SPEECH_CPP_MODEL_IDS で parseCatalog 除外、transcriptionEngineLabel() フォールバック追加
+- `9c5a33c` preload/api・ipcContract・types の whisper API 撤去、useTranscriptionStatus 簡素化、models.json/modelCatalog 削除、whisper-server/ git 管理16ファイル削除、package.json extraResources（speech-bin + THIRD-PARTY-NOTICES.md のみ）、RecordingContext/SettingsContext 既定値
+- `91fa4f6` whisper 系テストファイル4件削除（whisperServer/whisperLaunchPaths/modelCatalog/modelRemove/liveTranscription/transcriptionProtocol）
+- npm run typecheck はエラー 0
+
+### 未完了: テスト修正（npx vitest run tests/unit tests/integration で 12 件の期待値失敗＋数ファイルの実行エラー）
+1. **期待値更新が必要**:
+   - speechCpp.test.ts: 15→14 モデル（line 51-52 の toHaveLength(15)、klab の ids 含有期待 line 65、nonCommercial テスト line 68-69 は削除または EXCLUDED のテストに置換）
+   - speechCppModels.test.ts: klab を使うテスト line 118-137 → 除外されることの検証に書き換え（parseCatalog が klab を落とすことをアサート）
+   - speechCppRealCatalog.test.ts: 15→14（fixture は変えない。klab はカタログに存在するが parseCatalog 結果には出ないことを検証に）
+   - transcriptionQueue.test.ts「engine/model/language の既定値」→ speech.cpp/kanaria-v1.0
+   - postTranscription.test.ts「faster-whisper 以外はエラー」→ 新既定実装（transcribeFile 未注入でエラー）に合わせる
+   - settingsContext.test.tsx「既定値は speech.cpp＋kanaria-v1.0」→ model 既定 'kanaria-v1.0' 期待に
+   - startConversation.test.ts「faster-whisper 既定」テスト → speech.cpp 既定に
+   - conversationList.test.ts MockElectronAPI isSession 混在 → mocks/electronAPI.ts を編集した際の壊れ要因を確認（re.sub で行削除しすぎた可能性。getFileList 周り）
+2. **ファイル実行エラー系**（import 解決失敗）: ContextPane/ConversationPane.*(edit,live,menu,playback)/MainLayout/RecordingContext/StatusBar/TitleBar/modelsUi.test.tsx
+   - 原因候補: tests/mocks の re.sub 行削除で必要行まで消えた、ModelInfo 型の所在、KotobaModelsList import 残存。`npx vitest run <file> 2>&1 | grep Error` で個別確認
+   - StatusBar.test.tsx は useTranscriptionStatus 変更（onSpeechServerStatus 撤去）に追随が必要
+3. ttsAccuracy.test.ts は integration（実機依存）なので unit 対象外なら除外確認
+
+### 未完了: ドキュメント類
+- .github/workflows/ci.yml: python-contract ジョブ（line 27-37）を削除
+- .github/workflows/e2e.yml: 前提説明 line 3/14 の whisper 言及を修正
+- README.md・CLAUDE.md: Kotoba-Whisper/whisper-server 記述を speech.cpp 構成に
+
+### 未完了: THIRD-PARTY-NOTICES.md
+- ライセンス棚卸し済み（node_modules 実測）:
+  - MIT: react@18.3.1 react-dom@18.3.1 scheduler ws@8.21.0 buffer events process util base64-js ieee754 は BSD-3-Clause inherits は ISC @eshaz/web-worker@1.2.2 は Apache-2.0 simple-yenc @wasm-audio-decoders/common 他
+  - @breezystack/lamejs@1.2.7 LGPL-3.0（node_modules に LICENSE あり、LAME 由来の LGPL テキスト）
+  - mpg123-decoder@1.0.3 wrapper MIT + mpg123 本体 LGPL-2.1（LICENSE ファイルは wrapper の MIT）
+  - @fontsource/ibm-plex-sans-jp@5.3.1 OFL-1.1（LICENSE あり）
+  - Electron 45.3.2: node_modules/electron/dist/LICENSES.chromium.html に ffmpeg = LGPL 2.1/GPL 2.0 記載あり。ffmpeg.dll セクションを引用すること
+  - speech.cpp 0.18.1 + ggml: MIT（speech-bin に LICENSE は無い→ canonical MIT テキスト＋GitHub URL 記載でよい。DLL は ggml*.dll と speech.dll のみで他部品なし確認済み）
+- 生成方針: python スクリプトで node_modules の LICENSE ファイル本文を集めて組み立てると効率的
+- モデル別表: Apache-2.0（Kanaria 一部MIT/Haas-ja×2/Cohere 2.0・Nano/ReazonSpeech/Qwen3-ASR×2）CC BY 4.0（Parakeet×3）OpenMDW 1.1（Nemotron×3）— ユーザー指定のライセンス帰属。モデルカード再確認は未実施 → 実施するか「未確認」明記
+- アプリ内導線: 設定モーダル一般タブに「第三者ライセンス」リンク + shell.openPath IPC（未実装）
+
+### 未完了: パッケージ検証
+- 別 worktree（例: git worktree add D:/work/KoeNote-liccheck chore/remove-whisper-klab）で npm ci → npm run build → npm run dist（出力先変更: electron-builder -c.directories.output=release-liccheck 等）
+- 確認: whisper-server/libx264/libx265/cudnn 非含有、THIRD-PARTY-NOTICES.md/LICENSE.electron.txt/LICENSES.chromium.html/speech.exe 含有、exe 容量（比較元 212,121,970 bytes）
+- 実機確認項目はプラン本文参照。できないものは「未確認」明記
