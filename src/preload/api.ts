@@ -81,6 +81,7 @@ export const api: ElectronAPI = {
   loadSettings: () => invoke('settings:load'),
 
   saveSettings: (settings) => invoke('settings:save', settings),
+  openThirdPartyNotices: () => invoke('notices:open'),
 
   // ---- 文字起こしサーバー ----
   // ---- 文字起こしファイル ----

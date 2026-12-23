@@ -271,6 +271,7 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     return savedMockSettings
   },
 
+  openThirdPartyNotices: async () => {},
   saveSettings: async (settings) => {
     mockLog('Mock saveSettings:', settings)
     savedMockSettings = { ...savedMockSettings, ...settings }

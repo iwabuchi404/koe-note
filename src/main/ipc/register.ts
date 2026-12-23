@@ -11,6 +11,7 @@ import { registerSessionsIpc } from './sessions'
 import { registerLiveTranscriptionIpc } from './liveTranscription'
 import { registerTranscriptionJobsIpc } from './transcriptionJobs'
 import { registerSpeechCppModelsIpc } from './speechCppModels'
+import { registerNoticesIpc } from './notices'
 
 export function registerAllIpc(ctx: MainContext): void {
   registerDialogIpc(ctx)
@@ -22,4 +23,5 @@ export function registerAllIpc(ctx: MainContext): void {
   registerLiveTranscriptionIpc(ctx)
   registerTranscriptionJobsIpc(ctx)
   registerSpeechCppModelsIpc(ctx)
+  registerNoticesIpc()
 }

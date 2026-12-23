@@ -73,6 +73,7 @@ export interface IpcContract {
   // ---- 設定 ----
   'settings:load': { req: []; res: AppSettings }
   'settings:save': { req: [settings: AppSettings]; res: void }
+  'notices:open': { req: []; res: void }
 
   // ---- 文字起こしサーバー ----
 

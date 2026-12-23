@@ -381,6 +381,8 @@ export interface ElectronAPI {
   // ---- 設定 ----
   loadSettings: () => Promise<AppSettings>
   saveSettings: (settings: AppSettings) => Promise<void>
+  /** 第三者ライセンス（THIRD-PARTY-NOTICES.md）を OS 既定のアプリで開く */
+  openThirdPartyNotices: () => Promise<void>
 
   // ---- 文字起こしファイル ----
   loadTranscriptionFile: (transFilePath: string) => Promise<TranscriptionFile>

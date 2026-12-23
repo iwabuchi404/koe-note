@@ -87,6 +87,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     // ---- 設定 ----
     loadSettings: vi.fn().mockResolvedValue(DEFAULT_SETTINGS),
     saveSettings: vi.fn().mockResolvedValue(undefined),
+    openThirdPartyNotices: vi.fn().mockResolvedValue(undefined),
 
     // ---- 文字起こしサーバー ----
 
