@@ -232,7 +232,6 @@ describe('EasyModelSelector（かんたん設定）', () => {
         speechCpp={fake}
         currentSpec={null}
         onSelectModel={vi.fn()}
-        onGoAdvanced={vi.fn()}
       />
     )
     for (const preset of EASY_MODEL_PRESETS) {
@@ -255,7 +254,6 @@ describe('EasyModelSelector（かんたん設定）', () => {
         speechCpp={makeFakeSpeechCpp([kanaria])}
         currentSpec={null}
         onSelectModel={onSelect}
-        onGoAdvanced={vi.fn()}
       />
     )
     const card = screen.getByTestId('preset-light')
@@ -271,7 +269,6 @@ describe('EasyModelSelector（かんたん設定）', () => {
         speechCpp={makeFakeSpeechCpp([], { pullAndSelect })}
         currentSpec={null}
         onSelectModel={vi.fn()}
-        onGoAdvanced={vi.fn()}
       />
     )
     const buttons = screen.getAllByText('ダウンロードして使う')
@@ -292,7 +289,6 @@ describe('EasyModelSelector（かんたん設定）', () => {
         speechCpp={makeFakeSpeechCpp([kanaria])}
         currentSpec="kanaria-v1.0"
         onSelectModel={vi.fn()}
-        onGoAdvanced={vi.fn()}
       />
     )
     const card = screen.getByTestId('preset-light')

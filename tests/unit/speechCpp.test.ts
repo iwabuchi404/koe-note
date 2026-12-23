@@ -206,7 +206,6 @@ describe('findMatchingEasyPreset', () => {
   it('プリセット外（既定タイプ明示やカスタム量子化）は null', () => {
     expect(findMatchingEasyPreset('speech.cpp', 'kanaria-v1.0:q8_0')).toBeNull()
     expect(findMatchingEasyPreset('speech.cpp', 'nemotron-3.5-transcribe')).toBeNull()
-    expect(findMatchingEasyPreset('faster-whisper', 'small')).toBeNull()
   })
 })
 

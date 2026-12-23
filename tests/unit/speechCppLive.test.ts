@@ -13,8 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../../src/main/services/appLog', () => ({ writeLog: vi.fn() }))
 
-import { SpeechCppLiveEngine } from '@main/services/speechCppLive'
-import type { LiveTranscriptionCallbacks } from '@main/services/liveTranscription'
+import { SpeechCppLiveEngine, type LiveTranscriptionCallbacks } from '@main/services/speechCppLive'
 import type { TranscriptionResult } from '@shared/types'
 import { postWavToServer } from '@main/services/engines/speechCppPost'
 

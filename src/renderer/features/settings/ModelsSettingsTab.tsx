@@ -86,7 +86,6 @@ const ModelsSettingsTab: React.FC<ModelsSettingsTabProps> = ({ speechCpp }) => {
           speechCpp={speechCpp}
           currentSpec={currentSpec}
           onSelectModel={(spec) => applyModel(spec)}
-          onGoAdvanced={() => openAdvanced()}
         />
       ) : (
         <AdvancedModelManager

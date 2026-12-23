@@ -26,7 +26,6 @@ import { fileURLToPath } from 'url'
 
 vi.mock('../../src/main/services/appLog', () => ({ writeLog: vi.fn() }))
 
-import { transcribeAudioFile } from '@main/services/postTranscription'
 import {
   SpeechCppServerService,
   defaultResolveSpeechCppBinary
@@ -39,7 +38,6 @@ import type { TranscriptionResult } from '@shared/types'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const TEXTS_DIR = path.join(ROOT, 'tests', 'fixtures', 'tts-texts')
 const AUDIO_DIR = path.join(ROOT, 'tests', 'fixtures', 'tts-audio')
-const WHISPER_WS_PORT = 8770
 const JOB_TIMEOUT_MS = 300_000
 
 type TranscribeFn = (filePath: string, language: string) => Promise<TranscriptionResult>
@@ -64,7 +62,7 @@ const onlyFiles = process.env.TTS_FILES?.split(',') ?? null
 const cases = manifest.cases.filter((c) => !onlyFiles || onlyFiles.includes(c.id))
 
 // engine[:model] のカンマ区切り。speech.cpp はモデル省略時 parakeet
-const specs: EngineSpec[] = (process.env.TTS_ENGINES ?? 'faster-whisper')
+const specs: EngineSpec[] = (process.env.TTS_ENGINES ?? 'speech.cpp')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
@@ -96,14 +94,7 @@ async function resolveEngine(spec: EngineSpec): Promise<{ ok: boolean; reason?: 
   if (cached) return cached
 
   let entry: { ok: boolean; reason?: string }
-  if (spec.engine === 'faster-whisper') {
-    const up = await isPortInUse(WHISPER_WS_PORT).catch(() => false)
-    entry = {
-      ok: up,
-      reason: up ? undefined : `ws://127.0.0.1:${WHISPER_WS_PORT} に接続できない（サーバー未起動）`
-    }
-    if (up) transcribers.set(spec.label, transcribeAudioFile)
-  } else if (spec.engine === 'speech.cpp') {
+  if (spec.engine === 'speech.cpp') {
     const binary = defaultResolveSpeechCppBinary(ROOT)
     entry = {
       ok: !!binary,

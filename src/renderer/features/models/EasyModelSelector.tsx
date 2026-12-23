@@ -25,15 +25,12 @@ interface EasyModelSelectorProps {
   /** 現在適用中の spec（engine === 'speech.cpp' のとき） */
   currentSpec: string | null
   onSelectModel: (spec: string) => void
-  /** speech.cpp 未導入時に詳細設定へ誘導する */
-  onGoAdvanced: () => void
 }
 
 const EasyModelSelector: React.FC<EasyModelSelectorProps> = ({
   speechCpp,
   currentSpec,
-  onSelectModel,
-  onGoAdvanced
+  onSelectModel
 }) => {
   const { models, status, pulling, pullAndSelect, cancelPull } = speechCpp
 
@@ -47,12 +44,6 @@ const EasyModelSelector: React.FC<EasyModelSelectorProps> = ({
         <p className="mm-note">
           speech.cpp バイナリが見つかりません。`speech-bin/` への配置か
           SPEECH_CPP_PATH 環境変数の設定が必要です。
-        </p>
-        <p className="mm-note">
-          または
-          <button type="button" className="mm-btn" onClick={onGoAdvanced}>
-            詳細設定で Kotoba-Whisper を選ぶ
-          </button>
         </p>
       </div>
     )

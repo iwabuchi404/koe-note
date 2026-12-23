@@ -134,7 +134,20 @@ describe('StatusBar（S8: 状態表示）', () => {
   })
 
   it('選択モデルが未導入なら「モデル未インストール」になりクリックでモデル管理が開く', async () => {
-    api.getInstalledModels = async () => ['small']
+    // 選択モデル（既定 kanaria-v1.0）が未 fetch → モデル未インストール
+    api.speechCppListModels = async () => [
+      {
+        name: 'kanaria-v1.0',
+        label: 'Kanaria',
+        task: 'recognition',
+        languages: ['ja'],
+        type: 'q4_k',
+        sizeBytes: 100,
+        fetched: false,
+        partialBytes: 0,
+        variants: [{ type: 'q4_k', sizeBytes: 100, fetched: false, partialBytes: 0 }]
+      }
+    ]
     renderStatusBar()
     const status = await screen.findByTestId('transcription-status')
     await waitFor(() => expect(status.dataset.health).toBe('model-missing'))
@@ -186,17 +199,11 @@ describe('StatusBar（S8: 状態表示）', () => {
         variants: [{ type: 'q8_0', sizeBytes: 100, fetched: true, partialBytes: 0 }]
       }
     ]
-    // faster-whisper サーバーは止まっていても speech.cpp なら関係ない
-    api.speechGetServerStatus = async () => ({ isRunning: false })
-    const startSpy = vi.fn(async () => undefined)
-    api.speechStartServer = startSpy
-
     renderStatusBar()
     await waitFor(() =>
       expect(screen.getByTestId('transcription-status')).toHaveTextContent('文字起こし準備OK')
     )
     expect(screen.getByTestId('transcription-status').dataset.health).toBe('ok')
-    expect(startSpy).not.toHaveBeenCalled()
   })
 
   it('旧設定データのエンジン名はフォールバック表示されモデルは既定値に補完される', async () => {
