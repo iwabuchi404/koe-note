@@ -42,16 +42,11 @@ KoeNoteは会議やメモの録音を、ローカル文字起こし・整理・A
 
 ## 📸 スクリーンショット
 
-<details>
-<summary>アプリケーション画面を見る</summary>
+![KoeNote 会話画面](screenshot/conversation-context.png)
+*PC 音声の録音をリアルタイム文字起こし。右ペインのノートと「AI 用にコピー」でそのまま AI へ受け渡せます*
 
 ![KoeNote ホーム画面](screenshot/main-empty.png)
-*ホーム画面（音源選択と会話一覧）*
-
-![KoeNote 会話画面](screenshot/conversation-context.png)
-*会話の表示とノート（右ペイン）*
-
-</details>
+*ホーム画面（音源選択と会話一覧）。マイク / PC 音声 / 両方（話者分離）を選んで録音開始*
 
 ---
 
