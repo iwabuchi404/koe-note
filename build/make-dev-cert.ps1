@@ -1,4 +1,4 @@
-$subject = 'CN=526C7EA1-4915-42CE-9B37-D8CB87BF45E5'
+$subject = 'CN=526C7EA1-4915-42CE-9B37-DBCB87BF45E5'
 $rsa = [System.Security.Cryptography.RSA]::Create(2048)
 $req = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest($subject, $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
 $bc = New-Object System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false, $false, 0, $true)
