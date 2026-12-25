@@ -143,3 +143,14 @@ build/dev-cert.cer
 build/dev-cert.pem
 build/dev-key.pem
 build/cert-machine-result.txt
+
+# 検証用・ストア提出用の追加ビルド出力
+release-*/
+
+# ローカルツールの作業データ
+.opencode/
+.playwright-mcp/
+.project-mixer/
+.claude/project-mixer-hook.cjs
+scripts/visual-check/shots*/
+scripts/visual-check/logs.json
