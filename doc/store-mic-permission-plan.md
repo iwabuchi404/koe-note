@@ -39,4 +39,10 @@ Microsoft Store 版（appx）で録音するとマイク音が入らない（無
 | main: 許可取得・設定を開く IPC | 完了 | `main/services/microphoneAccess.ts`, `main/ipc/system.ts`。パッケージ文脈から `reg query` で Prompt / Allow が読めることを実測 |
 | renderer: 録音開始時の確認とバナーのボタン | 完了 | `RecordingContext`（`startErrorKind`）、`ConversationPane`（「マイクの設定を開く」） |
 | テスト（unit） | 完了 | 694 件 pass、tsc / build OK |
-| Store 版の実機確認 | 未着手 | ユーザーに依頼（appx の再ビルドとインストールが必要） |
+| Store 版の実機確認 | 完了 | 2026-12-26 ユーザー確認。未許可時のバナー → 設定を開く → 許可後に録音できる。アイコンも KoeNote に置き換わった |
+| 追加修正: 「両方」録音の初回 getDisplayMedia 失敗 | 完了 | 設定変更後の初回録音で `requires transient activation` エラー。マイク側の開始がエンジン接続を待つ間にユーザー操作の期限が切れていたため、PC 音声を先に開始する順に変更（`1f80b1a`）。実機で解消を確認 |
+
+## 5. メモ
+
+- テスト用 appx は同じバージョンでは上書きインストールできない。`BUILD_NUMBER=<n>` と `-c.appx.setBuildNumber=true` で 4 桁目を上げ、Windows SDK の signtool（`10.0.26100.0`）で `build/dev-cert.pfx` 署名する。electron-builder 同梱の signtool は appx 署名に失敗する
+- appx のアセットは `build/appx/` に置く（`build/` 直下だと Electron 既定画像になる）
