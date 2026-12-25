@@ -112,9 +112,17 @@
       "icon": "build/icon.png"
     },
     "win": {
-      "target": "portable",
+      "target": [
+        "portable",
+        "appx"
+      ],
       "artifactName": "${productName}-${version}-portable.${ext}",
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      }
     },
     "nsis": {
       "oneClick": false,
@@ -125,6 +133,22 @@
       "target": "AppImage",
       "category": "AudioVideo",
       "icon": "build/icon.png"
+    },
+    "appx": {
+      "identityName": "frogworks404.KoeNote",
+      "publisher": "CN=526C7EA1-4915-42CE-9B37-D8CB87BF45E5",
+      "publisherDisplayName": "frogworks404",
+      "displayName": "KoeNote",
+      "applicationId": "KoeNote",
+      "capabilities": [
+        "microphone",
+        "internetClient"
+      ],
+      "languages": [
+        "ja-JP"
+      ],
+      "backgroundColor": "#172825",
+      "artifactName": "${productName}-${version}-store.${ext}"
     }
   }
 }

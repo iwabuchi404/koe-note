@@ -136,3 +136,7 @@ test-results/
 # Python bytecode (nested)
 __pycache__/
 *.pyc
+
+# appx ローカル検証用の自己署名証明書（秘密鍵を含むためコミット禁止）
+build/dev-cert.pfx
+build/dev-cert.cer
