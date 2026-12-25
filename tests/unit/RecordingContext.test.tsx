@@ -295,9 +295,25 @@ describe('RecordingContext', () => {
     expect(serviceState.instances).toHaveLength(2)
   })
 
+  it('separate は PC 音声を先に開始する（getDisplayMedia のユーザー操作期限対策）が、セッションのソース順は mic → desktop', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(
+        makeConfig({ recordingSettings: { ...makeConfig().recordingSettings, source: 'separate' } })
+      )
+    })
+
+    expect(serviceState.instances[0].startWithConfig).toHaveBeenCalledWith({ type: 'desktop' })
+    expect(serviceState.instances[1].startWithConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'microphone' })
+    )
+    const params = sessionStore.createSession.mock.calls[0][0] as { sources: Array<{ id: string }> }
+    expect(params.sources.map((src) => src.id)).toEqual(['microphone', 'desktop'])
+  })
+
   it('separate で片方の開始に失敗: 開始済みサービスも停止・セッション未作成・startError 設定', async () => {
-    // desktop だけ失敗させる（「両方」指定時の片肺録音禁止の検証）
-    serviceState.failTypes = ['desktop']
+    // 後から開始する microphone だけ失敗させる（「両方」指定時の片肺録音禁止の検証）
+    serviceState.failTypes = ['microphone']
     await renderProvider()
 
     await act(async () => {
@@ -307,10 +323,10 @@ describe('RecordingContext', () => {
             recordingSettings: { ...makeConfig().recordingSettings, source: 'separate' }
           })
         )
-      ).rejects.toThrow('[desktop] 録音開始失敗')
+      ).rejects.toThrow('[microphone] 録音開始失敗')
     })
 
-    // 開始済みの microphone サービスも停止される
+    // 開始済みの desktop サービスも停止される
     expect(serviceState.instances).toHaveLength(2)
     expect(serviceState.instances[0].stop).toHaveBeenCalled()
     expect(serviceState.instances[1].stop).toHaveBeenCalled()
@@ -318,9 +334,10 @@ describe('RecordingContext', () => {
     expect(sessionStore.createSession).not.toHaveBeenCalled()
     expect(probe.ctx!.isRecording).toBe(false)
     // 失敗はバナー表示用に保持される
-    expect(probe.ctx!.startError).toContain('[desktop]')
+    expect(probe.ctx!.startError).toContain('[microphone]')
 
     // 次回開始でクリアされる
+    serviceState.failTypes = []
     await act(async () => {
       await probe.ctx!.startRecording(makeConfig())
     })

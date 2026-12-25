@@ -428,7 +428,14 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       statsBySourceRef.current = new Map()
       chunkOffsetsBySourceRef.current = new Map()
       const startedServices: AudioWorkletRecordingService[] = []
-      for (const pipeline of pipelines) {
+      // PC 音声（getDisplayMedia）はクリック直後のユーザー操作の有効期間内に
+      // 呼ばないと拒否される。マイク側の開始は文字起こしエンジン接続を待つため
+      // 初回は数秒かかり期限切れになる。そのため PC 音声を先に開始する
+      // （セッションのソース順は pipelines のまま）
+      const startOrder = [...pipelines].sort(
+        (a, b) => Number(b.kind === 'desktop') - Number(a.kind === 'desktop')
+      )
+      for (const pipeline of startOrder) {
         const service = new AudioWorkletRecordingService(
           handleChunkReady(pipeline.sourceId),
           handleError(pipeline.sourceId),
