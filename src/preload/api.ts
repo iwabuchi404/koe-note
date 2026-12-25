@@ -168,6 +168,11 @@ export const api: ElectronAPI = {
 
   windowIsMaximized: () => invoke('window:isMaximized'),
 
+  // ---- OS のプライバシー設定 ----
+  getMicrophoneAccess: () => invoke('system:getMicrophoneAccess'),
+
+  openMicrophoneSettings: () => invoke('system:openMicrophoneSettings'),
+
   // ---- ログ ----
   logWrite: (message: string) => invoke('log:write', message)
 }

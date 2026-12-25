@@ -159,6 +159,29 @@ describe('ConversationPane（S5: 会話中→会話後）', () => {
     expect(screen.queryByTestId('start-error')).toBeNull()
   })
 
+  it('マイク未許可のバナーから OS のマイク設定を開ける', async () => {
+    window.electronAPI.getMicrophoneAccess = vi.fn().mockResolvedValue('denied')
+    window.electronAPI.openMicrophoneSettings = vi.fn().mockResolvedValue(undefined)
+    await renderPane()
+
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow()
+    })
+
+    expect(screen.getByTestId('start-error').textContent).toContain('マイクの使用が許可されていません')
+    fireEvent.click(screen.getByRole('button', { name: 'マイクの設定を開く' }))
+    expect(window.electronAPI.openMicrophoneSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('マイク以外の開始失敗では設定ボタンを出さない', async () => {
+    setFailStart(true)
+    await renderPane()
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow()
+    })
+    expect(screen.queryByRole('button', { name: 'マイクの設定を開く' })).toBeNull()
+  })
+
   it('ST-4: 上スクロール中は自動追従せず「↓ 最新へ」で復帰できる', async () => {
     await renderPane()
     await act(async () => {

@@ -161,6 +161,8 @@ describe('RecordingContext', () => {
     serviceState.failStart = false
     serviceState.failTypes = []
     vi.clearAllMocks()
+    // 一部テストが electronAPI を差し替えるため、毎回 vi.fn で張り直す（Once の未消費分も漏らさない）
+    window.electronAPI.getMicrophoneAccess = vi.fn().mockResolvedValue('granted')
     sessionStore.createSession.mockResolvedValue({ id: '20261115_134200_x4f2' })
     sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.wav' })
     sessionStore.updateSession.mockResolvedValue(undefined)
@@ -323,6 +325,50 @@ describe('RecordingContext', () => {
       await probe.ctx!.startRecording(makeConfig())
     })
     expect(probe.ctx!.startError).toBeNull()
+    expect(probe.ctx!.isRecording).toBe(true)
+  })
+
+  it('OS でマイクが未許可なら録音を開始せず startErrorKind=micPermission', async () => {
+    vi.mocked(window.electronAPI.getMicrophoneAccess).mockResolvedValueOnce('denied')
+    await renderProvider()
+
+    await act(async () => {
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow('マイクの使用が許可されていません')
+    })
+
+    // 無音録音を防ぐため、サービスもセッションも作らない
+    expect(serviceState.instances).toHaveLength(0)
+    expect(sessionStore.createSession).not.toHaveBeenCalled()
+    expect(probe.ctx!.startErrorKind).toBe('micPermission')
+
+    act(() => {
+      probe.ctx!.clearStartError()
+    })
+    expect(probe.ctx!.startErrorKind).toBeNull()
+  })
+
+  it('PC 音声のみの録音ではマイク許可を確認しない', async () => {
+    vi.mocked(window.electronAPI.getMicrophoneAccess).mockResolvedValueOnce('denied')
+    await renderProvider()
+
+    await act(async () => {
+      await probe.ctx!.startRecording(
+        makeConfig({ recordingSettings: { ...makeConfig().recordingSettings, source: 'desktop' } })
+      )
+    })
+
+    expect(window.electronAPI.getMicrophoneAccess).not.toHaveBeenCalled()
+    expect(probe.ctx!.isRecording).toBe(true)
+  })
+
+  it('許可状態が判定できない（unknown）ときは録音を止めない', async () => {
+    vi.mocked(window.electronAPI.getMicrophoneAccess).mockResolvedValueOnce('unknown')
+    await renderProvider()
+
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+
     expect(probe.ctx!.isRecording).toBe(true)
   })
 

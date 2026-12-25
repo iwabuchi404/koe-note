@@ -289,6 +289,11 @@ export interface LiveTranscriptionChunkInput
 }
 
 /**
+ * OS のマイク使用許可。判定できないとき（Linux、レジストリ読み取り失敗など）は unknown
+ */
+export type MicrophoneAccess = 'granted' | 'denied' | 'unknown'
+
+/**
  * renderer が window.electronAPI として参照する API
  *
  * 実装は src/preload/api.ts。ワイヤ上の引数・戻り値の契約は
@@ -384,6 +389,12 @@ export interface ElectronAPI {
   windowMaximize: () => Promise<void>
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
+
+  // ---- OS のプライバシー設定 ----
+  /** マイク使用許可。Store 版はパッケージ単位の同意も見る。判定不能は unknown */
+  getMicrophoneAccess: () => Promise<MicrophoneAccess>
+  /** OS のマイク設定画面を開く */
+  openMicrophoneSettings: () => Promise<void>
 
   // ---- イベント ----
   /**

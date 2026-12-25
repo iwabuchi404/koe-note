@@ -23,6 +23,17 @@ import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFacto
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
 
+/** 録音開始失敗の種類（バナーの追加アクションを決める） */
+export type StartErrorKind = 'micPermission'
+
+/** OS のプライバシー設定でマイクが許可されていない */
+class MicrophonePermissionError extends Error {
+  constructor() {
+    super('マイクの使用が許可されていません。OS の設定で KoeNote のマイクをオンにしてください。')
+    this.name = 'MicrophonePermissionError'
+  }
+}
+
 /**
  * 停止直前の端数チャンクは文字起こしに送られず live transcript から
  * 欠落する。確定したセッションの各 live transcript を調べ、未カバーの
@@ -86,6 +97,8 @@ interface RecordingContextType {
   isStarting: boolean
   /** 直近の開始失敗メッセージ（非録音時にエラーバナーで表示する） */
   startError: string | null
+  /** 開始失敗の種類。micPermission のときバナーに「マイクの設定を開く」を出す */
+  startErrorKind: StartErrorKind | null
   clearStartError: () => void
   /** 現在録音中のファイル情報（ライブラリの「録音中」表示用） */
   recordingFile: AudioFile | null
@@ -164,7 +177,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const startingRef = useRef(false)
   const [isStarting, setIsStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
-  const clearStartError = useCallback(() => setStartError(null), [])
+  const [startErrorKind, setStartErrorKind] = useState<StartErrorKind | null>(null)
+  const clearStartError = useCallback(() => {
+    setStartError(null)
+    setStartErrorKind(null)
+  }, [])
   // v2 セッション永続化
   const recordingSessionRef = useRef<RecordingSession | null>(null)
 
@@ -314,8 +331,18 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     startingRef.current = true
     setIsStarting(true)
     setStartError(null)
+    setStartErrorKind(null)
     try {
       logger.info('グローバル録音システム開始', { config })
+
+      // OS でマイクが許可されていないと getUserMedia はエラーにならず無音を返すため、
+      // 開始前に確認する（Store 版はパッケージ単位の同意。doc/store-mic-permission-plan.md）
+      if (config.recordingSettings.source !== 'desktop') {
+        const access = await window.electronAPI.getMicrophoneAccess().catch(() => 'unknown' as const)
+        if (access === 'denied') {
+          throw new MicrophonePermissionError()
+        }
+      }
 
       // 設定を更新
       currentConfigRef.current = config
@@ -530,6 +557,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       addError('recording', `録音開始失敗: ${errorMessage}`)
       // ライブビューが開かないため、非録音画面のバナーで失敗を知らせる
       setStartError(errorMessage)
+      setStartErrorKind(error instanceof MicrophonePermissionError ? 'micPermission' : null)
       throw error
     } finally {
       startingRef.current = false
@@ -736,6 +764,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     isRecording: recordingData.isRecording,
     isStarting,
     startError,
+    startErrorKind,
     clearStartError,
     recordingFile,
 

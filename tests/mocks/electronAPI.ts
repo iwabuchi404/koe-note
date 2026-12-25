@@ -141,6 +141,10 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     windowClose: vi.fn().mockResolvedValue(undefined),
     windowIsMaximized: vi.fn().mockResolvedValue(false),
 
+    // ---- OS のプライバシー設定 ----
+    getMicrophoneAccess: vi.fn().mockResolvedValue('granted'),
+    openMicrophoneSettings: vi.fn().mockResolvedValue(undefined),
+
     // ---- イベント ----
 
     // ---- speech.cpp モデル管理 ----

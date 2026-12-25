@@ -17,6 +17,7 @@ import type {
   AudioFile,
   ChunkTranscriptionProgress,
   ChunkTranscriptionResult,
+  MicrophoneAccess,
   TranscriptionFile,
 } from './types'
 import type {
@@ -133,6 +134,10 @@ export interface IpcContract {
   'window:maximize': { req: []; res: void }
   'window:close': { req: []; res: void }
   'window:isMaximized': { req: []; res: boolean }
+
+  // ---- OS のプライバシー設定 ----
+  'system:getMicrophoneAccess': { req: []; res: MicrophoneAccess }
+  'system:openMicrophoneSettings': { req: []; res: void }
 
   // ---- ログ ----
   'log:write': { req: [message: string]; res: void }

@@ -446,6 +446,17 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   font-size: var(--font-size-sm);
 }
 .start-error span { flex: 1; }
+.start-error__action {
+  border: 1px solid rgba(200, 70, 61, .4);
+  background: none;
+  color: var(--recording);
+  font: inherit;
+  border-radius: var(--radius-sm);
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.start-error__action:hover { background: rgba(200, 70, 61, .08); }
 .start-error__close {
   border: 0;
   background: none;

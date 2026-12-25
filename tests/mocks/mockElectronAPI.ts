@@ -299,6 +299,12 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     mockLog('Mock windowIsMaximized')
     return false
   },
+
+  getMicrophoneAccess: async () => 'granted',
+
+  openMicrophoneSettings: async () => {
+    mockLog('Mock openMicrophoneSettings')
+  },
   
   // イベントリスナー
   

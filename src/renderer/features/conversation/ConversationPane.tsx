@@ -19,7 +19,7 @@ import LiveConversationView from './LiveConversationView'
 const ConversationPane: React.FC = () => {
   const { selection, sourceChoice } = useWorkspace()
   const startConversation = useStartConversation()
-  const { isRecording, isStarting, startError, clearStartError, recordingFile } = useRecordingContext()
+  const { isRecording, isStarting, startError, startErrorKind, clearStartError, recordingFile } = useRecordingContext()
   const { data, error, updateSessionMeta, toast } = useActiveConversation()
 
   // 録音はバックグラウンド進行: ライブビューを出すのは録音中セッションの選択中だけ。
@@ -71,6 +71,16 @@ const ConversationPane: React.FC = () => {
       {!isRecording && startError && (
         <div className="start-error" data-testid="start-error" role="alert">
           <span>{startError}</span>
+          {startErrorKind === 'micPermission' && (
+            <button
+              className="start-error__action"
+              onClick={() => {
+                void window.electronAPI.openMicrophoneSettings()
+              }}
+            >
+              マイクの設定を開く
+            </button>
+          )}
           <button className="start-error__close" onClick={clearStartError} aria-label="閉じる">
             ✕
           </button>
