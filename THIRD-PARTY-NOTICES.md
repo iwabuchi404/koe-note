@@ -102,6 +102,7 @@ KoeNote 本体のライセンスは MIT License です（リポジトリの LICE
 | qwen3-asr-0.6b / qwen3-asr-1.7b | Qwen3-ASR 系（Qwen team） | Apache-2.0 |  |
 | parakeet-tdt_ctc-0.6b-ja / -dialogue / parakeet-tdt-0.6b-v3 | Parakeet 系（NVIDIA / dialogue は DeNA） | CC BY 4.0 |  |
 | nemotron-3.5-asr-streaming-0.6b / -ja-dialogue / nemotron-3.5-transcribe | Nemotron 系（NVIDIA / ja-dialogue は DeNA） | OpenMDW License Agreement 1.1 |  |
+| nemotron-3-diarization | Nemotron 話者分離（NVIDIA） | OpenMDW License Agreement 1.1 | 話者分離（diarize）専用。文字起こしには使わない |
 
 ---
 

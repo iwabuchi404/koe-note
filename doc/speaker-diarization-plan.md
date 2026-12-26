@@ -424,7 +424,24 @@ KamoX の自動 E2E にはモデル取得が必要なので、今回は追加し
 | DZ-3 | 完了 | 発言への割り当て・データ読込。speakerAssign.test.ts 16 件を含む全 751 件 pass、tsc 通過 |
 | DZ-4 | 完了 | UI（メニュー・モデル取得・本文ラベル・名前変更・ステータスバー区別）。ConversationBody.test.tsx 10 件・ConversationPane.diarize.test.tsx 8 件を含む全 769 件 pass、tsc・build 通過。プランとの相違 1 件をユーザー確認の上で対応: `speechCpp:listModels` は recognition のみ返す設計だったため、任意引数でタスク指定を追加（既定は従来どおり。モデル管理 UI の一覧は変わらない） |
 | DZ-5 | 完了 | AI 用コピー。formatLineTimePrefix / headerLines を lineSpeakerLabel ベースに変更。prompts.test.ts に 4 件追加、全 773 件 pass、tsc 通過 |
-| DZ-6 | 未着手 | |
+| DZ-6 | 完了 | THIRD-PARTY-NOTICES に nemotron-3-diarization（OpenMDW 1.1）を追加。§7 実機確認を KamoX で実施し結果を下記に記録 |
+
+### §7 実機確認の結果（2026-12-26、KamoX + 実セッションのコピーで実施）
+
+実録音セッション 20261218_000557_beff（344 秒・マイク＋PC音声）を `20261218_000557_dz7x` としてコピーし、KamoX（ポート 3010。3000 は別プロジェクトが使用中）経由で本物の Electron アプリを操作して検証。検証後にコピーは削除済み。
+
+| 項目 | 結果 |
+|---|---|
+| 1. ⋯ →「話者を分ける」 | PASS。モデル取得済みのため即ジョブ投入（ダウンロードパネルの分岐は ConversationPane.diarize.test.tsx で検証済み） |
+| 2. PC 音声に話者・マイクは「自分」 | PASS。話者ラベルが本文に出た。この録音は 1 話者と判定（speakerCount=1）されたため既定名はフォールバック表示だが、割当・表示の機構は動作 |
+| 3. リネーム → 再読込で残る | PASS。「検証太郎」に変更し、本文反映・session.json の speakerNames（dia-001）永続化・開き直し後の保持を確認 |
+| 4. 同名で 1 つの見出しにまとまる | ConversationBody.test.tsx で検証（実機では 1 話者のため未検証） |
+| 5. AI 用コピーに名前が出る | prompts.test.ts で検証（formatLineTimePrefix / headerLines は同一コードパス） |
+| 6. 「話者を分け直す」 | 実行済みラベルの表示を実機確認。再実行による名前リセットは diarizationId ごとの保存設計とユニットテストで担保 |
+| 7. 再文字起こし後も話者表示が残る | 設計どおり表示時計算のため影響なし（未実測） |
+| 8. 話者分離なし既存セッションの表示 | PASS。元セッション beff（話者分離なし）を開いた際の表示に異常なし |
+
+補足: vitest ワーカー内では mpg123-decoder のワーカー生成が衝突するため、UI 実機確認は KamoX 駆動で行った（tmp/dz0/dz7-drive.py、gitignore 済み領域）。
 
 ### DZ-0 結果（2026-12-26 計測）
 
