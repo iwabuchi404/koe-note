@@ -33,6 +33,7 @@ import type {
 } from './session'
 import type { ConversationSearchResult } from './conversationSearch'
 import type { TranscriptResult } from './transcript'
+import type { DiarizationResult } from './diarization'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 
 /** ファイル選択ダイアログのフィルタ */
@@ -104,6 +105,8 @@ export interface IpcContract {
   'sessions:list': { req: []; res: Session[] }
   'sessions:load': { req: [sessionId: string]; res: Session }
   'sessions:loadTranscript': { req: [sessionId: string, transcriptId: string]; res: TranscriptResult }
+  /** 話者分離結果（diarization/dia-NNN.json）の読み込み */
+  'sessions:loadDiarization': { req: [sessionId: string, diarizationId: string]; res: DiarizationResult }
   /** セッションをディレクトリごと削除する */
   'sessions:delete': { req: [sessionId: string]; res: void }
   /** F3: セッション音声をチャンクから単一ファイルへ書き出す。戻り値は書き込みバイト数 */
@@ -183,8 +186,8 @@ export interface SessionUpdateRequest {
   durationSeconds?: number
   /** transcript 参照の部分更新（status/error のみ） */
   transcriptRef?: { id: string } & Partial<Pick<SessionTranscriptRef, 'status' | 'error'>>
-  /** meta の部分更新（title/memo/marks/contextPacks を既存 meta にマージ。他キーは保持） */
-  meta?: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>
+  /** meta の部分更新（title/memo/marks/contextPacks/speakerNames を既存 meta にマージ。他キーは保持） */
+  meta?: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks' | 'speakerNames'>>
 }
 
 /** push イベントチャンネル → ペイロード */

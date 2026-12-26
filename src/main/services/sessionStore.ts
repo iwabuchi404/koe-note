@@ -13,6 +13,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
+  addDiarizationRef,
   addTranscriptRef,
   appendChunkToSource,
   createSession,
@@ -32,6 +33,13 @@ import {
   parseTranscript,
   type TranscriptResult
 } from '@shared/transcript'
+import {
+  diarizationFilePath,
+  formatDiarization,
+  parseDiarization,
+  type DiarizationResult,
+  type SessionDiarizationRef
+} from '@shared/diarization'
 import type { SessionAppendChunkRequest, SessionUpdateRequest } from '@shared/ipcContract'
 import { mergeWavParts } from '@shared/audioFormat'
 
@@ -288,6 +296,73 @@ export function loadSessionTranscript(
     throw new Error(`transcript が見つかりません: ${sessionId}/${transcriptId}`)
   }
   return parseTranscript(fs.readFileSync(filePath, 'utf8'))
+}
+
+/**
+ * 話者分離結果を保存する
+ *
+ * diarization/<id>.json を書き、session.json の diarizations[] に
+ * 参照を upsert する（saveSessionTranscript と同じ流儀）。
+ * speakerCount は segments から導出して参照に保持する。
+ */
+export function saveSessionDiarization(
+  rootDir: string,
+  sessionId: string,
+  result: DiarizationResult
+): Session {
+  if (result.sessionId !== sessionId) {
+    throw new Error(
+      `diarization の sessionId ${result.sessionId} と対象セッション ${sessionId} が一致しません`
+    )
+  }
+  assertSafeId(result.id, 'diarizationId')
+
+  // 1) 結果ファイルを書く
+  const dir = sessionDir(rootDir, sessionId)
+  const filePath = path.join(dir, diarizationFilePath(result.id))
+  writeJsonAtomic(filePath, formatDiarization(result))
+
+  // 2) session.json の参照を upsert
+  const speakerCount = new Set(result.segments.map((s) => s.speaker)).size
+  const refBase: Omit<SessionDiarizationRef, 'file'> = {
+    id: result.id,
+    sourceId: result.sourceId,
+    model: result.model,
+    status: result.status,
+    createdAt: result.createdAt,
+    speakerCount,
+    ...(result.error ? { error: result.error } : {})
+  }
+
+  let session = loadSessionRaw(rootDir, sessionId)
+  const existing = (session.diarizations ?? []).find((d) => d.id === result.id)
+  if (existing) {
+    session = {
+      ...session,
+      diarizations: (session.diarizations ?? []).map((d) =>
+        d.id === result.id ? { ...refBase, file: diarizationFilePath(result.id) } : d
+      )
+    }
+  } else {
+    session = addDiarizationRef(session, refBase)
+  }
+
+  writeJsonAtomic(sessionFilePath(rootDir, sessionId), formatSession(session))
+  return session
+}
+
+/** diarization/<id>.json を読む */
+export function loadSessionDiarization(
+  rootDir: string,
+  sessionId: string,
+  diarizationId: string
+): DiarizationResult {
+  assertSafeId(diarizationId, 'diarizationId')
+  const filePath = path.join(sessionDir(rootDir, sessionId), diarizationFilePath(diarizationId))
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`diarization が見つかりません: ${sessionId}/${diarizationId}`)
+  }
+  return parseDiarization(fs.readFileSync(filePath, 'utf8'))
 }
 
 /**

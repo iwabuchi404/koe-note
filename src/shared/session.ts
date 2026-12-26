@@ -20,6 +20,8 @@
 
 import type { AudioEncoding, AudioFormat } from './audioFormat'
 import type { ContextPack } from './contextBlocks'
+import type { SessionDiarizationRef } from './diarization'
+import { diarizationFilePath } from './diarization'
 import { roundSeconds } from './audioFormat'
 
 export const SESSION_VERSION = 1
@@ -128,6 +130,12 @@ export interface SessionMeta {
   marks?: SessionMark[]
   /** 右ペインのコンテキストノート（AI へ渡すブロック列。doc/archive/context-builder-plan.md） */
   contextPacks?: ContextPack[]
+  /**
+   * 話者分離の話者名（{ [diarizationId]: { [speaker番号の文字列]: 名前 } }）。
+   * diarizationId ごとに保持するため、再解析で番号が変わっても
+   * 古い名前が誤って付くことはない（再解析後は自動的にリセットされる）。
+   */
+  speakerNames?: Record<string, Record<string, string>>
   [key: string]: unknown
 }
 
@@ -140,6 +148,8 @@ export interface Session {
   recording: SessionRecording
   sources: SessionSource[]
   transcripts: SessionTranscriptRef[]
+  /** 話者分離結果の参照（diarization/dia-NNN.json）。旧セッションは undefined＝話者分離なし */
+  diarizations?: SessionDiarizationRef[]
   meta?: SessionMeta
 }
 
@@ -321,13 +331,14 @@ export function withRecordingEnded(
  */
 export function mergeSessionMeta(
   session: Session,
-  patch: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>
+  patch: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks' | 'speakerNames'>>
 ): Session {
   const defined: SessionMeta = {}
   if (patch.title !== undefined) defined.title = patch.title
   if (patch.memo !== undefined) defined.memo = patch.memo
   if (patch.marks !== undefined) defined.marks = patch.marks
   if (patch.contextPacks !== undefined) defined.contextPacks = patch.contextPacks
+  if (patch.speakerNames !== undefined) defined.speakerNames = patch.speakerNames
   return { ...session, meta: { ...session.meta, ...defined } }
 }
 
@@ -344,6 +355,23 @@ export function addTranscriptRef(
     transcripts: [
       ...session.transcripts,
       { ...ref, file: transcriptFilePath(ref.id) }
+    ]
+  }
+}
+
+/** diarization 参照を追加する（話者分離結果ファイルのインデックス） */
+export function addDiarizationRef(
+  session: Session,
+  ref: Omit<SessionDiarizationRef, 'file'>
+): Session {
+  if ((session.diarizations ?? []).some((d) => d.id === ref.id)) {
+    throw new Error(`diarization id ${ref.id} は既に存在します`)
+  }
+  return {
+    ...session,
+    diarizations: [
+      ...(session.diarizations ?? []),
+      { ...ref, file: diarizationFilePath(ref.id) }
     ]
   }
 }

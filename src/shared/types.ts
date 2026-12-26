@@ -26,6 +26,7 @@ import type { CreateSessionParams, Session } from './session'
 import type { ConversationSearchResult } from './conversationSearch'
 import type { SpeechCppModelInfo, SpeechCppPullProgressEvent } from './speechCpp'
 import type { TranscriptResult } from './transcript'
+import type { DiarizationResult } from './diarization'
 import type {
   EnqueueTranscriptionJobRequest,
   TranscriptionJob
@@ -352,6 +353,8 @@ export interface ElectronAPI {
   sessionList: () => Promise<Session[]>
   sessionLoad: (sessionId: string) => Promise<Session>
   sessionLoadTranscript: (sessionId: string, transcriptId: string) => Promise<TranscriptResult>
+  /** 話者分離結果（diarization/dia-NNN.json）の読み込み */
+  sessionLoadDiarization: (sessionId: string, diarizationId: string) => Promise<DiarizationResult>
   sessionDelete: (sessionId: string) => Promise<void>
   /** セッション音声をチャンクから単一ファイルへ書き出す（戻り値はバイト数） */
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) => Promise<number>

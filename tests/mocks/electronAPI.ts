@@ -121,6 +121,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     sessionList: vi.fn().mockResolvedValue([]),
     sessionLoad: vi.fn().mockRejectedValue(new Error('セッションが見つかりません')),
     sessionLoadTranscript: vi.fn().mockRejectedValue(new Error('transcript が見つかりません')),
+    sessionLoadDiarization: vi.fn().mockRejectedValue(new Error('diarization が見つかりません')),
     sessionDelete: vi.fn().mockResolvedValue(undefined),
     sessionExportAudio: vi.fn().mockResolvedValue(0),
     searchConversations: vi.fn().mockResolvedValue([]),

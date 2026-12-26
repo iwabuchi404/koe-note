@@ -125,6 +125,9 @@ export const api: ElectronAPI = {
   sessionLoadTranscript: (sessionId, transcriptId) =>
     invoke('sessions:loadTranscript', sessionId, transcriptId),
 
+  sessionLoadDiarization: (sessionId, diarizationId) =>
+    invoke('sessions:loadDiarization', sessionId, diarizationId),
+
   sessionDelete: (sessionId) => invoke('sessions:delete', sessionId),
 
   sessionExportAudio: (sessionId: string, sourceId: string | undefined, destPath: string) =>
