@@ -5,6 +5,9 @@ import type { TranscriptResult } from '@shared/transcript'
 import { audioSourceIdsForPlayback, selectRepresentativeTranscripts } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
 import { legacyToConversationLines, mergeConversation } from '@shared/conversation'
+import { latestDiarizationBySource } from '@shared/diarization'
+import { applySpeakers } from '@shared/speakerAssign'
+import type { SpeakerTrack } from '@shared/speakerAssign'
 import { defaultConversationTitle } from '@shared/conversationList'
 import type { ConversationSelection } from '@renderer/features/workspace/WorkspaceContext'
 import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
@@ -42,6 +45,8 @@ const toIsoDate = (iso: string): Date => {
 interface LoadedSession {
   session: Session
   transcripts: TranscriptResult[]
+  /** ソースごとの最新の話者分離結果（表示時の話者割り当て用。無ければ空） */
+  speakerTracks: SpeakerTrack[]
 }
 
 /**
@@ -55,7 +60,7 @@ export function useConversationData(selection: ConversationSelection | null): {
   data: ConversationData | null
   error: string | null
   /** meta（title/memo/contextPacks）更新後に session を再反映する */
-  updateSessionMeta: (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>) => Promise<void>
+  updateSessionMeta: (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks' | 'speakerNames'>>) => Promise<void>
   /** transcript / セッション更新後に読み直す（再文字起こし・欠け補完の完了時） */
   reload: () => Promise<void>
   /** 表示する transcript を切り替える（null=すべて） */
@@ -100,10 +105,29 @@ export function useConversationData(selection: ConversationSelection | null): {
                 .catch(() => null)
             )
           )
+          // ソースごとの最新の話者分離を読む（表示時に発言へ割り当てる）
+          const diarizationRefs = [...latestDiarizationBySource(session.diarizations ?? []).values()]
+          const speakerTracks = (
+            await Promise.all(
+              diarizationRefs.map((ref) =>
+                window.electronAPI
+                  .sessionLoadDiarization(session.id, ref.id)
+                  .catch(() => null)
+              )
+            )
+          )
+            .filter((d): d is NonNullable<typeof d> => d !== null)
+            .map((d) => ({
+              sourceId: d.sourceId,
+              diarizationId: d.id,
+              segments: d.segments,
+              speakerCount: new Set(d.segments.map((s) => s.speaker)).size
+            }))
           if (cancelled) return
           setLoadedSession({
             session,
-            transcripts: transcripts.filter((t): t is TranscriptResult => t !== null)
+            transcripts: transcripts.filter((t): t is TranscriptResult => t !== null),
+            speakerTracks
           })
         } else {
           const file = await window.electronAPI.loadTranscriptionFile(selection.transcriptionPath)
@@ -139,7 +163,7 @@ export function useConversationData(selection: ConversationSelection | null): {
   const data = useMemo<ConversationData | null>(() => {
     if (legacyLines) return legacyLines
     if (!loadedSession) return null
-    const { session, transcripts } = loadedSession
+    const { session, transcripts, speakerTracks } = loadedSession
     // 「すべて」表示はソースごとの代表1本ずつ（live+post の二重表示を防ぐ）
     const shown = activeTranscriptId
       ? transcripts.filter((t) => t.id === activeTranscriptId)
@@ -153,7 +177,12 @@ export function useConversationData(selection: ConversationSelection | null): {
       displayTitle: title || defaultConversationTitle(startedAt.getTime()),
       startedAt,
       durationSeconds: session.recording.durationSeconds,
-      lines: mergeConversation(shown, session.sources),
+      lines: applySpeakers(
+        mergeConversation(shown, session.sources),
+        speakerTracks,
+        session.sources,
+        session.meta?.speakerNames
+      ),
       marks: session.meta?.marks ?? [],
       memo: session.meta?.memo,
       audioPath: `sessions/${session.id}`,
@@ -164,7 +193,7 @@ export function useConversationData(selection: ConversationSelection | null): {
   }, [loadedSession, legacyLines, activeTranscriptId])
 
   const updateSessionMeta = useCallback(
-    async (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks'>>) => {
+    async (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks' | 'speakerNames'>>) => {
       if (!selection || selection.kind !== 'session') return
       // ブロック並べ替え等の操作感を損なわないよう先にローカル反映し、
       // 永続化後にサーバー側の正で上書きする
@@ -192,7 +221,7 @@ export function useConversationData(selection: ConversationSelection | null): {
       if (job.status !== 'completed') return
       const target = job.target
       if (
-        (target.type === 'session' || target.type === 'session-fill') &&
+        (target.type === 'session' || target.type === 'session-fill' || target.type === 'diarize') &&
         target.sessionId === sessionId
       ) {
         void reload()

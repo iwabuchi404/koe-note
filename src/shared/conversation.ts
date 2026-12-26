@@ -29,6 +29,23 @@ export interface ConversationLine {
   /** インライン編集用の逆引き（旧形式行は undefined） */
   transcriptId?: string
   segmentIndex?: number
+  /** 話者分離の話者キー（例: 'desktop#dia-001#1'）。話者分離なしは undefined */
+  speakerKey?: string
+  /** 表示名（ユーザーが付けた名前 or 「相手 2」「話者 1」）。話者分離なしは undefined */
+  speakerName?: string
+}
+
+/**
+ * 行の表示ラベルを返す（見出し・AI 用コピーで共通）
+ *
+ * 話者分離の名前があればそれを優先し、なければ従来の
+ * speaker（自分/相手）にフォールバックする。
+ */
+export function lineSpeakerLabel(line: ConversationLine): string | null {
+  if (line.speakerName) return line.speakerName
+  if (line.speaker === 'me') return '自分'
+  if (line.speaker === 'other') return '相手'
+  return null
 }
 
 /** ソース kind の表示ラベル（transcript 選択・音源選択で共通） */
