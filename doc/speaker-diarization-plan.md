@@ -420,7 +420,7 @@ KamoX の自動 E2E にはモデル取得が必要なので、今回は追加し
 |---|---|---|
 | DZ-0 | 完了 | 合成音声で代用して計測（実録音の提供なし・ユーザーの選択）。精度・速度とも実用範囲。詳細は下記「DZ-0 結果」 |
 | DZ-1 | 完了 | 型・保存・IPC。diarization.test.ts 25 件・sessionStore 追加 6 件を含む全 726 件 pass、tsc 通過 |
-| DZ-2 | 未着手 | |
+| DZ-2 | 完了 | 実行とジョブ統合。speechCppDiarize.test.ts 9 件を含む全 735 件 pass、tsc 通過。実機検証: A_1on1.wav（53 秒）で dia-001.json 生成・8 区間 2 話者を確認（tmp/dz0/verifyRealDiarize.test.ts、gitignore 済み領域） |
 | DZ-3 | 未着手 | |
 | DZ-4 | 未着手 | |
 | DZ-5 | 未着手 | |

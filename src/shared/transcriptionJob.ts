@@ -16,7 +16,7 @@ export type TranscriptionJobStatus =
   | 'failed'
   | 'cancelled'
 
-/** 文字起こし対象。ファイルパス or v2 セッション（の音声ソース / live transcript の欠けチャンク） */
+/** 文字起こし対象。ファイルパス or v2 セッション（の音声ソース / live transcript の欠けチャンク / 話者分離） */
 export type TranscriptionJobTarget =
   | { type: 'file'; filePath: string }
   | { type: 'session'; sessionId: string; sourceId?: string }
@@ -25,6 +25,7 @@ export type TranscriptionJobTarget =
    * マージする（F2）。新しい post-*.json は作らず transcriptId を更新する。
    */
   | SessionFillJobTarget
+  | DiarizeJobTarget
 
 /** session-fill ジョブの対象（live transcript の欠けチャンク補完） */
 export interface SessionFillJobTarget {
@@ -32,6 +33,19 @@ export interface SessionFillJobTarget {
   sessionId: string
   sourceId?: string
   transcriptId: string
+}
+
+/**
+ * 話者分離ジョブの対象（doc/speaker-diarization-plan.md §3.4）
+ *
+ * ASR ではなく `speech diarize` CLI を実行する。同じキューに載せて
+ * 直列化し、ASR と CPU/GPU を取り合わないようにする。
+ * model には話者分離モデル名（既定 nemotron-3-diarization）を入れる。
+ */
+export interface DiarizeJobTarget {
+  type: 'diarize'
+  sessionId: string
+  sourceId: string
 }
 
 export interface TranscriptionJob {
@@ -49,6 +63,8 @@ export interface TranscriptionJob {
   error?: string
   /** session 対象: 保存した transcripts/<id>.json の id */
   transcriptId?: string
+  /** diarize 対象: 保存した diarization/dia-NNN.json の id */
+  diarizationId?: string
   /** file 対象: 完了時の結果（session は transcriptId で永続化済みのため持たない） */
   result?: TranscriptionResult
 }
