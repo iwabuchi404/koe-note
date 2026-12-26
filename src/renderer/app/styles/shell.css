@@ -587,6 +587,9 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .who.me { color: var(--accent); }
 .who.other { color: var(--text-secondary); }
 .who .tm { color: var(--text-faint); font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
+.who-name { background: none; border: none; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; border-bottom: 1px dashed transparent; }
+.who-name:hover { border-bottom-color: currentColor; }
+.who-input { font: inherit; color: inherit; letter-spacing: inherit; width: 8em; padding: 0 2px; border: 1px solid var(--accent); border-radius: 3px; background: var(--bg-elevated, transparent); outline: none; }
 .ln { font-size: 15px; line-height: 1.85; margin: 0; max-width: 66ch; }
 .ln-clickable { cursor: pointer; border-radius: 4px; transition: background .12s ease; }
 .ln-clickable:hover { background: var(--surface-hover); }
@@ -739,6 +742,7 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   padding: 4px 6px;
 }
 .cmenu-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.cmenu-note { font-size: 10px; color: var(--text-faint); align-self: center; }
 .cmenu-cancel, .cmenu-go {
   border: 0;
   border-radius: 6px;

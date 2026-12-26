@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranscriptionJob } from '@shared/transcriptionJob'
 import {
   listInstalledSpeechCppModels,
+  isSpeechCppModelFetched,
   TRANSCRIPTION_ENGINES
 } from '@shared/speechCpp'
 import { presentChunkNumbers } from '@shared/session'
+import { DEFAULT_DIARIZATION_MODEL, diarizationTargetSourceIds } from '@shared/diarization'
 import type { SessionTranscriptRef } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
 import { SOURCE_KIND_LABELS } from '@shared/conversation'
@@ -17,7 +19,7 @@ import { IconEllipsis } from '@renderer/shared/icons'
 import { useActiveConversation } from './ActiveConversationContext'
 import type { ConversationData } from './useConversationData'
 
-type Panel = 'menu' | 'retranscribe' | 'export' | 'confirm-delete'
+type Panel = 'menu' | 'retranscribe' | 'export' | 'confirm-delete' | 'diarize-download'
 
 const TERMINAL: ReadonlySet<TranscriptionJob['status']> = new Set([
   'completed',
@@ -43,7 +45,14 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const [speechCppModelOptions, setSpeechCppModelOptions] = useState<Array<{ id: string; label: string }>>([])
   const [retranscribeSource, setRetranscribeSource] = useState<string>('all')
   const [exportSourceId, setExportSourceId] = useState('')
+  // 話者分離: セッション内ジョブの実行状況とモデル DL 進捗
+  const [asrJobActive, setAsrJobActive] = useState(false)
+  const [diarizeJobActive, setDiarizeJobActive] = useState(false)
+  const [diarizeProgress, setDiarizeProgress] = useState<number | null>(null)
+  const [diarizeModelSize, setDiarizeModelSize] = useState<number>(0)
   const btnRef = useRef<HTMLButtonElement>(null)
+  // ダウンロードのキャンセルは失敗ではないのでトーストを出さない
+  const diarizeCancelledRef = useRef(false)
 
   const session = data.session
   const sources = session?.sources.filter((s) => s.enabled) ?? []
@@ -69,6 +78,38 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
       cancelled = true
     }
   }, [panel])
+
+  // メニューを開いている間、このセッションのジョブ実行状況を追跡する
+  // （話者分離・再文字起こしの disabled 判定と進行中表示に使う）
+  useEffect(() => {
+    if (!open || !session) return
+    const refresh = (): void => {
+      void window.electronAPI.transcriptionListJobs()
+        .then((jobs) => {
+          const mine = jobs.filter((job) => {
+            const target = job.target
+            const sessionId =
+              target.type === 'session' || target.type === 'session-fill' || target.type === 'diarize'
+                ? target.sessionId
+                : null
+            return sessionId === session.id && !TERMINAL.has(job.status)
+          })
+          setAsrJobActive(mine.some((job) => job.target.type !== 'diarize'))
+          setDiarizeJobActive(mine.some((job) => job.target.type === 'diarize'))
+        })
+        .catch(() => {})
+    }
+    refresh()
+    return window.electronAPI.onTranscriptionJobUpdate(refresh)
+  }, [open, session])
+
+  // 話者分離モデルのダウンロード進捗を購読する
+  useEffect(() => {
+    return window.electronAPI.onSpeechCppPullProgress((progress) => {
+      if (progress.model !== DEFAULT_DIARIZATION_MODEL) return
+      setDiarizeProgress((cur) => (cur === null ? cur : progress.percent >= 0 ? progress.percent : cur))
+    })
+  }, [])
 
   // 外クリック・Escape・スクロールでのクローズは PortalMenu 側が担う
   const closeMenu = (): void => {
@@ -193,6 +234,82 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
     }
   }
 
+  // 話者分離の対象ソース（audio がある有効ソース）
+  const diarizeTargetIds = session ? diarizationTargetSourceIds(session.sources) : []
+  // 全対象ソースに completed の diarization があるなら「分け直す」
+  const diarizeAllDone =
+    diarizeTargetIds.length > 0 &&
+    diarizeTargetIds.every((sourceId) =>
+      (session?.diarizations ?? []).some((ref) => ref.sourceId === sourceId && ref.status === 'completed')
+    )
+
+  // 話者分離ジョブを対象ソース分だけ投入し、完了を通知する
+  const startDiarize = async (): Promise<void> => {
+    if (!session || diarizeTargetIds.length === 0) return
+    setPanel('menu')
+    setOpen(false)
+    try {
+      const jobs: TranscriptionJob[] = []
+      for (const sourceId of diarizeTargetIds) {
+        jobs.push(
+          await window.electronAPI.transcriptionEnqueueJob({
+            target: { type: 'diarize', sessionId: session.id, sourceId },
+            language: 'ja',
+            model: DEFAULT_DIARIZATION_MODEL
+          })
+        )
+      }
+      setDiarizeJobActive(true)
+      // 表示への反映は useConversationData のジョブ購読が行う。ここでは通知だけを担う
+      let remaining = jobs.length
+      jobs.forEach((job) =>
+        watchJob(
+          job,
+          () => {
+            remaining -= 1
+            if (remaining === 0) showToast('話者分離が完了しました')
+          },
+          '話者分離'
+        )
+      )
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '話者分離の開始に失敗しました')
+    }
+  }
+
+  // 「話者を分ける」クリック: モデル未取得ならダウンロードパネル、取得済みなら即実行
+  const handleDiarizeClick = async (): Promise<void> => {
+    try {
+      const models = await window.electronAPI.speechCppListModels(['diarization'])
+      const model = models.find((m) => m.name === DEFAULT_DIARIZATION_MODEL)
+      setDiarizeModelSize(model?.sizeBytes ?? 0)
+      if (isSpeechCppModelFetched(models, DEFAULT_DIARIZATION_MODEL)) {
+        await startDiarize()
+      } else {
+        setPanel('diarize-download')
+      }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '話者分離モデルの確認に失敗しました')
+    }
+  }
+
+  // モデルをダウンロードしてから話者分離を実行する
+  const handleDiarizeDownload = async (): Promise<void> => {
+    setDiarizeProgress(0)
+    try {
+      await window.electronAPI.speechCppPullModel(DEFAULT_DIARIZATION_MODEL)
+      setDiarizeProgress(null)
+      await startDiarize()
+    } catch (e) {
+      setDiarizeProgress(null)
+      if (diarizeCancelledRef.current) {
+        diarizeCancelledRef.current = false
+      } else {
+        showToast(e instanceof Error ? e.message : 'モデルのダウンロードに失敗しました')
+      }
+    }
+  }
+
   const handleExport = async (): Promise<void> => {
     if (!session || !exportSourceId) return
     const source = session.sources.find((s) => s.id === exportSourceId)
@@ -312,7 +429,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                 <button
                   className="cmenu-item"
                   data-testid="menu-retranscribe"
-                  disabled={jobStatus !== null}
+                  disabled={jobStatus !== null || asrJobActive || diarizeJobActive}
                   onClick={() => {
                     setRetranscribeSource('all')
                     setPanel('retranscribe')
@@ -321,11 +438,30 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                   {jobStatus ? `文字起こし中（${jobStatus}）…` : '再文字起こし…'}
                 </button>
               )}
+              {session && diarizeTargetIds.length > 0 && (
+                <button
+                  className="cmenu-item"
+                  data-testid="menu-diarize"
+                  disabled={
+                    asrJobActive ||
+                    diarizeJobActive ||
+                    diarizeProgress !== null ||
+                    session.state === 'recording'
+                  }
+                  onClick={() => { void handleDiarizeClick() }}
+                >
+                  {diarizeJobActive
+                    ? '話者を分けています…'
+                    : diarizeAllDone
+                      ? '話者を分け直す'
+                      : '話者を分ける'}
+                </button>
+              )}
               {session && fillTarget && (
                 <button
                   className="cmenu-item"
                   data-testid="menu-fill"
-                  disabled={jobStatus !== null}
+                  disabled={jobStatus !== null || asrJobActive || diarizeJobActive}
                   onClick={() => { void handleFill() }}
                 >
                   欠けを補完（{fillTarget.count}件）
@@ -399,6 +535,42 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
                 <button className="cmenu-go" data-testid="retranscribe-go" onClick={() => { void handleRetranscribe() }}>
                   開始
                 </button>
+              </div>
+            </div>
+          )}
+
+          {panel === 'diarize-download' && (
+            <div className="cmenu-form" data-testid="diarize-download-panel">
+              <div className="cmenu-label">話者分離モデル</div>
+              <div className="cmenu-actions">
+                <button
+                  className="cmenu-cancel"
+                  data-testid="diarize-download-cancel"
+                  onClick={() => {
+                    if (diarizeProgress !== null) {
+                      diarizeCancelledRef.current = true
+                      void window.electronAPI.speechCppCancelPull(DEFAULT_DIARIZATION_MODEL)
+                    }
+                    setPanel('menu')
+                  }}
+                >
+                  キャンセル
+                </button>
+                <button
+                  className="cmenu-go"
+                  data-testid="diarize-download-go"
+                  disabled={diarizeProgress !== null}
+                  onClick={() => { void handleDiarizeDownload() }}
+                >
+                  {diarizeProgress !== null
+                    ? `ダウンロード中 ${diarizeProgress}%`
+                    : 'モデルをダウンロードして実行'}
+                </button>
+                {diarizeProgress === null && (
+                  <span className="cmenu-note">
+                    約{Math.round((diarizeModelSize || 110 * 1024 * 1024) / 1024 / 1024 / 10) * 10}MB
+                  </span>
+                )}
               </div>
             </div>
           )}

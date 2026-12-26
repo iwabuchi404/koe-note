@@ -24,6 +24,8 @@ export interface TranscriptionStatus {
   health: TranscriptionHealth
   /** 実行待ちを含むアクティブな後処理ジョブがあるときだけ値を持つ */
   queue: QueueProgress | null
+  /** 話者分離ジョブの進行（ASR のキューとは区別して表示する） */
+  diarizeQueue: QueueProgress | null
   /** 直近で失敗した後処理ジョブのエラー短文 */
   jobError: string | null
 }
@@ -39,6 +41,7 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
   const [speechCppModels, setSpeechCppModels] = useState<SpeechCppModelInfo[] | null>(null)
   const [jobs, setJobs] = useState<TranscriptionJob[]>([])
   const batchTotalRef = useRef(0)
+  const diarizeBatchTotalRef = useRef(0)
 
   useEffect(() => {
     let disposed = false
@@ -74,19 +77,30 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
     }
   }, [engine])
 
+  // 話者分離ジョブは ASR とは別の進行として数える（「文字起こし中」と混ぜない）
   const active = jobs.filter((j) => ACTIVE.has(j.status))
-  let queue: QueueProgress | null = null
-  if (active.length > 0) {
-    batchTotalRef.current = Math.max(batchTotalRef.current, active.length)
-    const running = active.some((j) => j.status === 'running')
-    queue = {
-      // まだ running が無い（全部 queued）場合でも表示は 1 始まりにする
-      current: Math.max(1, batchTotalRef.current - active.length + (running ? 1 : 0)),
-      total: batchTotalRef.current
+  const activeAsr = active.filter((j) => j.target.type !== 'diarize')
+  const activeDiarize = active.filter((j) => j.target.type === 'diarize')
+
+  const progressOf = (
+    list: TranscriptionJob[],
+    totalRef: React.MutableRefObject<number>
+  ): QueueProgress | null => {
+    if (list.length === 0) {
+      totalRef.current = 0
+      return null
     }
-  } else {
-    batchTotalRef.current = 0
+    totalRef.current = Math.max(totalRef.current, list.length)
+    const running = list.some((j) => j.status === 'running')
+    return {
+      // まだ running が無い（全部 queued）場合でも表示は 1 始まりにする
+      current: Math.max(1, totalRef.current - list.length + (running ? 1 : 0)),
+      total: totalRef.current
+    }
   }
+
+  const queue = progressOf(activeAsr, batchTotalRef)
+  const diarizeQueue = progressOf(activeDiarize, diarizeBatchTotalRef)
 
   const jobError = [...jobs].reverse().find((j) => j.status === 'failed')?.error ?? null
 
@@ -99,5 +113,5 @@ export const useTranscriptionStatus = (engine: string, selectedModel: string): T
     }
   }
 
-  return { health, queue, jobError }
+  return { health, queue, diarizeQueue, jobError }
 }

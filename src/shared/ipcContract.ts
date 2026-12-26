@@ -88,8 +88,8 @@ export interface IpcContract {
   /** 注意: 実引数はモデルIDではなく削除対象のディレクトリパス */
 
   // ---- speech.cpp モデル管理（Phase 3: `speech` CLI 経由） ----
-  /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */
-  'speechCpp:listModels': { req: []; res: SpeechCppModelInfo[] }
+  /** モデル一覧（既定タイプ基準の fetch 状態付き）。tasks 省略時は recognition のみ */
+  'speechCpp:listModels': { req: [tasks?: string[]]; res: SpeechCppModelInfo[] }
   /** `speech pull NAME`。進捗は speechCpp:pullProgress で push される */
   'speechCpp:pullModel': { req: [model: string]; res: void }
   /** 実行中の pull を中断する（部分ファイルは残り次回再開） */

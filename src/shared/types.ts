@@ -406,8 +406,8 @@ export interface ElectronAPI {
    */
 
   // ---- speech.cpp モデル管理（Phase 3） ----
-  /** recognition タスクのモデル一覧（既定タイプ基準の fetch 状態付き） */
-  speechCppListModels: () => Promise<SpeechCppModelInfo[]>
+  /** モデル一覧（既定タイプ基準の fetch 状態付き）。tasks 省略時は recognition のみ */
+  speechCppListModels: (tasks?: string[]) => Promise<SpeechCppModelInfo[]>
   /** `speech pull NAME`。進捗は onSpeechCppPullProgress で通知される */
   speechCppPullModel: (model: string) => Promise<void>
   /** 実行中の pull を中断する（部分ファイルは残り次回再開） */

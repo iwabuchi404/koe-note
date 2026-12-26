@@ -97,7 +97,7 @@ export const api: ElectronAPI = {
   // ---- モデル管理 ----
   // 実引数はモデルIDではなく削除対象のディレクトリパス（ipcContract の注記参照）
   // ---- speech.cpp モデル管理（Phase 3: `speech` CLI 経由） ----
-  speechCppListModels: () => invoke('speechCpp:listModels'),
+  speechCppListModels: (tasks?: string[]) => invoke('speechCpp:listModels', tasks),
 
   speechCppPullModel: (model: string) => invoke('speechCpp:pullModel', model),
 

@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react'
 import type { SessionMark } from '@shared/session'
 import type { ConversationLine } from '@shared/conversation'
-import { markForLine } from '@shared/conversation'
+import { lineSpeakerLabel, markForLine } from '@shared/conversation'
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
@@ -9,9 +9,6 @@ const lineTime = (startedAt: Date, line: ConversationLine): string => {
   const t = new Date(startedAt.getTime() + line.start * 1000)
   return `${pad2(t.getHours())}:${pad2(t.getMinutes())}`
 }
-
-const speakerLabel = (speaker: ConversationLine['speaker']): string | null =>
-  speaker === 'me' ? '自分' : speaker === 'other' ? '相手' : null
 
 interface ConversationBodyProps {
   lines: ConversationLine[]
@@ -34,6 +31,8 @@ interface ConversationBodyProps {
   /** 編集確定（Enter/blur）。text は入力値そのまま（trim は view 側） */
   onLineEditCommit?: (index: number, text: string) => void
   onLineEditCancel?: () => void
+  /** 話者名の確定（speakerKey 単位。空文字は名前の削除） */
+  onSpeakerRename?: (speakerKey: string, name: string) => void
 }
 
 /**
@@ -55,7 +54,8 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
       editingIndex,
       onLineEditStart,
       onLineEditCommit,
-      onLineEditCancel
+      onLineEditCancel,
+      onSpeakerRename
     },
     ref
   ) => {
@@ -92,16 +92,37 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
       setPinnedToBottom(true)
     }
 
-    // 連続する同話者の行を .turn にまとめる（話者が変わった時だけ見出し）
-    const turns: Array<{ speaker: ConversationLine['speaker']; head: number; items: number[] }> = []
+    // 連続する同ラベルの行を .turn にまとめる（話者が変わった時だけ見出し）。
+    // 話者分離の名前（既定名・ユーザー命名を含む）をキーにするため、
+    // 同じ名前を付けた話者は 1 つのターンにまとまる。
+    const [renamingTurn, setRenamingTurn] = React.useState<number | null>(null)
+    const turns: Array<{ speaker: ConversationLine['speaker']; label: string | null; head: number; items: number[] }> = []
     lines.forEach((line, index) => {
+      const label = lineSpeakerLabel(line)
       const last = turns[turns.length - 1]
-      if (!last || last.speaker !== line.speaker) {
-        turns.push({ speaker: line.speaker, head: index, items: [index] })
+      if (!last || last.label !== label) {
+        turns.push({ speaker: line.speaker, label, head: index, items: [index] })
       } else {
         last.items.push(index)
       }
     })
+
+    // turn 内の話者キー（重複なし）。リネーム確定時にキー単位で保存する
+    const turnSpeakerKeys = (turn: { items: number[] }): string[] => {
+      const keys: string[] = []
+      for (const index of turn.items) {
+        const key = lines[index].speakerKey
+        if (key && !keys.includes(key)) keys.push(key)
+      }
+      return keys
+    }
+
+    const commitSpeakerRename = (keys: string[], value: string, currentLabel: string): void => {
+      setRenamingTurn(null)
+      const name = value.trim()
+      if (name === currentLabel) return
+      for (const key of keys) onSpeakerRename?.(key, name)
+    }
 
     return (
       <>
@@ -113,12 +134,39 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
           onScroll={handleScroll}
         >
         {turns.map((turn) => {
-          const label = speakerLabel(turn.speaker)
+          const label = turn.label
+          const renameKeys = turnSpeakerKeys(turn)
+          const canRename = Boolean(onSpeakerRename) && renameKeys.length > 0
           return (
             <div className="turn" key={`turn-${turn.head}`}>
               {label !== null && (
                 <div className={`who ${turn.speaker === 'me' ? 'me' : 'other'}`}>
-                  {label}
+                  {renamingTurn === turn.head ? (
+                    <input
+                      className="who-input"
+                      data-testid="speaker-name-input"
+                      defaultValue={label}
+                      autoFocus
+                      onBlur={(e) => commitSpeakerRename(renameKeys, e.target.value, label)}
+                      onKeyDown={(e) => {
+                        // IME 変換確定の Enter で名前を途中確定しないようガード
+                        if (e.nativeEvent.isComposing) return
+                        if (e.key === 'Enter') commitSpeakerRename(renameKeys, e.currentTarget.value, label)
+                        if (e.key === 'Escape') setRenamingTurn(null)
+                      }}
+                    />
+                  ) : canRename ? (
+                    <button
+                      className="who-name"
+                      data-testid="speaker-name"
+                      title="クリックで名前を編集"
+                      onClick={() => setRenamingTurn(turn.head)}
+                    >
+                      {label}
+                    </button>
+                  ) : (
+                    label
+                  )}
                   <span className="tm">{lineTime(startedAt, lines[turn.head])}</span>
                 </div>
               )}

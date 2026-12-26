@@ -17,7 +17,7 @@ export function registerSpeechCppModelsIpc(ctx: MainContext): void {
     resolveBinary: () => defaultResolveSpeechCppBinary(resolveProjectRoot(__dirname))
   })
 
-  handle('speechCpp:listModels', () => requireService().listModels())
+  handle('speechCpp:listModels', (_event, tasks?: string[]) => requireService().listModels(tasks))
 
   handle('speechCpp:pullModel', (event, model) =>
     requireService().pull(model, (progress) => {
