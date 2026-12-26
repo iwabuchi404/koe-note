@@ -19,7 +19,7 @@ import {
   type ContextPack
 } from './contextBlocks'
 import type { ConversationLine } from './conversation'
-import { markForLine } from './conversation'
+import { lineSpeakerLabel, markForLine } from './conversation'
 
 /** プロンプト文言（編集 UI は未実装。変更はここを直す） */
 export const PROMPT_TEXT = {
@@ -43,11 +43,6 @@ const MARK_LABEL: Record<Exclude<SessionMarkKind, 'quote'>, string> = {
   important: '重要',
   decision: '決定',
   question: '疑問'
-}
-
-const SPEAKER_LABEL: Record<NonNullable<ConversationLine['speaker']>, string> = {
-  me: '自分',
-  other: '相手'
 }
 
 /** 「解説」に付ける選択文字列の上限（plan §2: 最大80字） */
@@ -78,11 +73,17 @@ export interface PromptInput {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
-/** 発言の時刻・話者プレフィックス（`[HH:mm 自分]`。話者不明は `[HH:mm]`） */
+/**
+ * 発言の時刻・話者プレフィックス（`[HH:mm 自分]`。話者不明は `[HH:mm]`）
+ *
+ * 話者は lineSpeakerLabel を使うため、話者分離の名前
+ * （既定名・ユーザー命名を含む）がそのまま出る。
+ */
 export function formatLineTimePrefix(line: ConversationLine, startedAt: Date): string {
   const t = new Date(startedAt.getTime() + line.start * 1000)
   const hhmm = `${pad2(t.getHours())}:${pad2(t.getMinutes())}`
-  const speaker = line.speaker ? ` ${SPEAKER_LABEL[line.speaker]}` : ''
+  const label = lineSpeakerLabel(line)
+  const speaker = label ? ` ${label}` : ''
   return `[${hhmm}${speaker}]`
 }
 
@@ -95,9 +96,16 @@ export function formatConversationLine(line: ConversationLine, startedAt: Date):
 function headerLines(input: PromptInput): string[] {
   const m = input.startedAt
   const date = `${m.getMonth() + 1}/${m.getDate()} ${pad2(m.getHours())}:${pad2(m.getMinutes())}`
-  const speakers = [...new Set(input.lines.map((l) => l.speaker).filter((s): s is NonNullable<typeof s> => s !== null))]
-    .sort((a, b) => (a === 'me' ? -1 : 1) - (b === 'me' ? -1 : 1))
-    .map((s) => SPEAKER_LABEL[s])
+  // 話者一覧: 「自分」を先頭、残りは初登場順（話者分離の名前を含む）
+  const labels: string[] = []
+  for (const line of input.lines) {
+    const label = lineSpeakerLabel(line)
+    if (label && !labels.includes(label)) labels.push(label)
+  }
+  const speakers = [
+    ...labels.filter((label) => label === '自分'),
+    ...labels.filter((label) => label !== '自分')
+  ]
   const speakerPart = speakers.length > 0 ? `、話者: ${speakers.join(' / ')}` : ''
   const title = input.title?.trim()
   const head = title

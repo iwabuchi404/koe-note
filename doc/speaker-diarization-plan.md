@@ -423,7 +423,7 @@ KamoX の自動 E2E にはモデル取得が必要なので、今回は追加し
 | DZ-2 | 完了 | 実行とジョブ統合。speechCppDiarize.test.ts 9 件を含む全 735 件 pass、tsc 通過。実機検証: A_1on1.wav（53 秒）で dia-001.json 生成・8 区間 2 話者を確認（tmp/dz0/verifyRealDiarize.test.ts、gitignore 済み領域） |
 | DZ-3 | 完了 | 発言への割り当て・データ読込。speakerAssign.test.ts 16 件を含む全 751 件 pass、tsc 通過 |
 | DZ-4 | 完了 | UI（メニュー・モデル取得・本文ラベル・名前変更・ステータスバー区別）。ConversationBody.test.tsx 10 件・ConversationPane.diarize.test.tsx 8 件を含む全 769 件 pass、tsc・build 通過。プランとの相違 1 件をユーザー確認の上で対応: `speechCpp:listModels` は recognition のみ返す設計だったため、任意引数でタスク指定を追加（既定は従来どおり。モデル管理 UI の一覧は変わらない） |
-| DZ-5 | 未着手 | |
+| DZ-5 | 完了 | AI 用コピー。formatLineTimePrefix / headerLines を lineSpeakerLabel ベースに変更。prompts.test.ts に 4 件追加、全 773 件 pass、tsc 通過 |
 | DZ-6 | 未着手 | |
 
 ### DZ-0 結果（2026-12-26 計測）

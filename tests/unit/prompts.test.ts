@@ -279,3 +279,61 @@ describe('buildContextPackPrompt', () => {
     expect(out).toContain('## 会話全体')
   })
 })
+describe('話者分離の名前（DZ-5）', () => {
+  const namedLine = (
+    startMin: number,
+    speaker: ConversationLine['speaker'],
+    text: string,
+    speakerName: string,
+    speakerKey = 'desktop#dia-001#0'
+  ): ConversationLine => ({
+    ...line(startMin, speaker, text),
+    speakerName,
+    speakerKey
+  })
+
+  it('話者名がある行は [HH:mm 名前] になる', () => {
+    expect(formatConversationLine(namedLine(0, 'other', 'あ', '田中さん'), startedAt)).toBe(
+      '[14:00 田中さん] あ'
+    )
+  })
+
+  it('ヘッダーの話者一覧は自分が先頭・残りは初登場順', () => {
+    const input: PromptInput = {
+      ...baseInput,
+      lines: [
+        // 初登場は田中さん → 佐藤さん → 自分 の順だが、自分が先頭に来る
+        namedLine(0, 'other', 'おはようございます', '田中さん', 'desktop#dia-001#0'),
+        namedLine(1, 'other', 'おはようございます', '佐藤さん', 'desktop#dia-001#1'),
+        line(2, 'me', '始めましょう'),
+        namedLine(3, 'other', 'はい', '田中さん', 'desktop#dia-001#0')
+      ]
+    }
+    const out = buildSummaryPrompt(input)
+    expect(out).toContain('話者: 自分 / 田中さん / 佐藤さん')
+    // 発言にも名前が出る
+    expect(out).toContain('[14:00 田中さん] おはようございます')
+    expect(out).toContain('[14:01 佐藤さん] おはようございます')
+  })
+
+  it('既定名（相手 1 等）もそのままヘッダーと発言に出る', () => {
+    const input: PromptInput = {
+      ...baseInput,
+      lines: [
+        line(0, 'me', '始めます'),
+        namedLine(1, 'other', 'よろしくお願いします', '相手 1', 'desktop#dia-001#0'),
+        namedLine(2, 'other', 'お願いします', '相手 2', 'desktop#dia-001#1')
+      ]
+    }
+    const out = buildSummaryPrompt(input)
+    expect(out).toContain('話者: 自分 / 相手 1 / 相手 2')
+    expect(out).toContain('[14:01 相手 1] よろしくお願いします')
+  })
+
+  it('話者分離なしの既存形式は変わらない', () => {
+    const out = buildSummaryPrompt(baseInput)
+    expect(out).toContain('話者: 自分 / 相手')
+    expect(out).toContain('[14:00 自分] 定例始めます。')
+    expect(out).toContain('[14:01 相手] 先週のヒアリング結果です。')
+  })
+})
