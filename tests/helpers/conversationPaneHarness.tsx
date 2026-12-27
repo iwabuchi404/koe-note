@@ -63,6 +63,7 @@ vi.mock('@renderer/features/recording/services/AudioWorkletRecordingService', ()
         : Promise.resolve(undefined)
     )
     stop = vi.fn().mockResolvedValue(new Blob(['final']))
+    getCaptureStartTime = vi.fn().mockReturnValue(0)
 
     constructor(
       onChunkReady: (event: ChunkReadyEvent) => Promise<void>,

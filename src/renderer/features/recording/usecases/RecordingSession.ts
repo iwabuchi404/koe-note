@@ -7,8 +7,10 @@
  * 担保する不変条件:
  *   - チャンクの audioOffsetSeconds は前チャンクの累積長から連続的に採番する
  *     （旧 manifest のような推定値ではなく、録音側が逐次管理する実値）
- *     offset はソースごとに独立して採番する（ソース=トラックであり、
- *     それぞれ時間 0 から始まるため）
+ *     offset はソースごとに独立して採番する。各ソースは時間 0 起点が
+ *     基本だが、separate 録音でキャプチャ開始がずれる場合は
+ *     initialOffsetSeconds だけ後ろにずらし、全ソースが
+ *     「最も早いキャプチャ開始を 0 とする共有タイムライン」に乗るようにする
  *   - 文字起こし結果は chunk の実測位置（offset/duration）を持つセグメントに
  *     変換して保存する。チャンクのタイミングがまだ来ていない結果は
  *     ペンディングし、appendChunk 時に後追いで反映する
@@ -48,11 +50,22 @@ export interface RecordingSessionSourceConfig {
     model: string
     language: string
   }
+  /**
+   * 共有タイムライン上でのこのソースの開始位置（秒。省略時 0）。
+   * separate 録音ではソースごとにキャプチャ開始時刻がずれるため、
+   * 最も早く開始したソースを 0 とするずれ量をここに渡す
+   */
+  initialOffsetSeconds?: number
 }
 
 export interface RecordingSessionConfig {
   /** 録音ソース（1 件以上） */
   sources: RecordingSessionSourceConfig[]
+  /**
+   * 録音開始時刻（ISO8601）。実際に音声取り込みを開始した時刻を渡す。
+   * 省略時は start() 呼び出し時刻（session の createdAt/startedAt に使われる）
+   */
+  startedAt?: string
   /** session.json の meta に載せる補助情報 */
   meta?: Record<string, unknown>
 }
@@ -140,6 +153,7 @@ export class RecordingSession {
         format: source.format,
         encoding: source.encoding
       })),
+      createdAt: config.startedAt,
       meta: config.meta
     }
     const { id } = await this.store.createSession(params)
@@ -149,7 +163,9 @@ export class RecordingSession {
     for (const source of config.sources) {
       const state: SourceState = {
         config: source,
-        nextOffsetSeconds: 0,
+        // キャプチャ開始が他ソースより遅い場合はずれ量から始める
+        // （共有タイムラインに乗せる補正）
+        nextOffsetSeconds: source.initialOffsetSeconds ?? 0,
         chunkTimings: new Map(),
         transcript: null,
         pendingTranscriptions: []

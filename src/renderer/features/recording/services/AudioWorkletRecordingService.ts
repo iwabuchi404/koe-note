@@ -112,6 +112,22 @@ export class AudioWorkletRecordingService {
   // 文字起こし機能
   private transcriptionService: IpcTranscriptionEngine | null = null;
   private transcriptionConfig: TranscriptionConfig | null = null;
+  /**
+   * エンジン接続完了前に生成されたチャンクの保持キュー。
+   * エンジン起動（数秒）の間も録音が流れるため、接続できるまで
+   * 送信を保留して冒頭の文字起こし欠落を防ぐ。接続後に順番どおり送る
+   */
+  private pendingTranscriptionChunks: ChunkReadyEvent[] = [];
+  private transcriptionPumpRunning: boolean = false;
+  /** 初回接続試行の状態。connecting の間だけチャンクを保持する */
+  private transcriptionStartupPhase: 'idle' | 'connecting' | 'done' = 'idle';
+  /**
+   * 非ブロッキングで走らせた初期化の完了プロミス。
+   * 停止時はこれを待ってから切断する（起動中エンジンの接続が
+   * 停止後に残ったり、同じ connectionId で再起動した録音の
+   * 接続を巻き込んだりしないようにするため）
+   */
+  private transcriptionInitPromise: Promise<void> | null = null;
   
   // 統計更新タイマー
   private statsTimer: NodeJS.Timeout | null = null;
@@ -373,15 +389,12 @@ export class AudioWorkletRecordingService {
       // 音量レベル更新開始
       this.startAudioLevelUpdates();
       
-      // 文字起こし機能の初期化
+      // 文字起こし機能の初期化（エンジン起動は数秒かかるため待たない）。
+      // 接続完了までに生成されたチャンクはキューに保持され、
+      // 接続後に順番どおり送信される（録音冒頭の欠落防止）
       if (this.transcriptionConfig?.enabled) {
-        try {
-          await this.initializeTranscriptionService();
-        } catch (error) {
-          logger.warn('🎵 文字起こしサービス初期化失敗、録音は継続します:', error);
-          // 文字起こしサービスの初期化に失敗しても録音は継続
-          this.transcriptionService = null;
-        }
+        this.transcriptionStartupPhase = 'connecting';
+        this.transcriptionInitPromise = this.initializeTranscriptionService();
       }
       
       logger.debug('🎵 AudioWorkletRecordingService: 録音開始完了');
@@ -498,15 +511,35 @@ export class AudioWorkletRecordingService {
 
       // サーバーに接続
       const connected = await this.transcriptionService.connect();
+      this.transcriptionStartupPhase = 'done';
       if (connected) {
         logger.debug('🎵 文字起こしサービス初期化完了');
       } else {
         logger.warn('🎵 文字起こしサーバーへの接続に失敗');
+        // 接続失敗時は1度だけ通知する（チャンクごとのエラー表示はしない）
+        this.onError(new Error('文字起こしエラー: サーバーに接続できませんでした'));
       }
-      
+
+      // 接続完了前に停止された場合は接続を即座に閉じる
+      // （停止と起動のレースで WS が残り続けるのを防ぐ）
+      if (!this.isRecording) {
+        this.pendingTranscriptionChunks = [];
+        this.transcriptionService.disconnect();
+        this.transcriptionService = null;
+        return;
+      }
+
+      // 保持していたチャンクを順番どおり送信する
+      // （接続失敗時はポンプがそのまま破棄する）
+      void this.pumpTranscriptionQueue();
+
     } catch (error) {
       logger.error('🎵 文字起こしサービス初期化エラー:', error);
+      this.transcriptionStartupPhase = 'done';
       this.transcriptionService = null;
+      // 初期化に失敗した場合は保持チャンクを破棄して1度だけ通知する
+      this.pendingTranscriptionChunks = [];
+      this.onError(new Error('文字起こしエラー: サービスの初期化に失敗しました'));
     }
   }
 
@@ -1033,35 +1066,62 @@ export class AudioWorkletRecordingService {
 
   /**
    * 文字起こしサーバーへのチャンク送信
+   *
+   * 常にキュー経由にして順序を保つ。エンジン接続前のチャンクは
+   * 接続完了後にフラッシュされる（起動直後の冒頭欠落防止）。
+   * 接続失敗・切断後は従来どおり失効させる（無制限には溜めない）
    */
   private async sendChunkForTranscription(chunkEvent: ChunkReadyEvent): Promise<void> {
-    if (!this.transcriptionService || !this.transcriptionConfig?.enabled) {
+    if (!this.transcriptionConfig?.enabled) {
       // 文字起こし機能が無効の場合はスキップ
       return;
     }
+    this.pendingTranscriptionChunks.push(chunkEvent);
+    await this.pumpTranscriptionQueue();
+  }
 
+  /**
+   * 保持キューから接続中のサーバーへ順番どおり送信する
+   *
+   * connecting 中は送信せず保持したまま待機する。
+   * 多重起動はポンプフラグで防ぎ、到着順＝送信順を担保する
+   */
+  private async pumpTranscriptionQueue(): Promise<void> {
+    if (this.transcriptionPumpRunning) {
+      return;
+    }
+    this.transcriptionPumpRunning = true;
     try {
-      logger.debug(`🎵 チャンク#${chunkEvent.chunkNumber}を文字起こしサーバーに送信開始`);
-
-      // TranscriptionChunk形式に変換
-      const transcriptionChunk = {
-        chunkNumber: chunkEvent.chunkNumber,
-        audioData: chunkEvent.chunk,
-        timestamp: chunkEvent.timestamp
-      };
-
-      // サーバーに送信
-      const success = await this.transcriptionService.sendChunkForTranscription(transcriptionChunk);
-      
-      if (success) {
-        logger.debug(`🎵 チャンク#${chunkEvent.chunkNumber}送信成功`);
-      } else {
-        logger.warn(`🎵 チャンク#${chunkEvent.chunkNumber}送信失敗`);
+      while (this.pendingTranscriptionChunks.length > 0) {
+        const service = this.transcriptionService;
+        if (!service || !service.getConnectionStatus()) {
+          if (this.transcriptionStartupPhase === 'connecting') {
+            // エンジン起動中: 接続後のフラッシュまで保持する
+            break;
+          }
+          // 接続失敗・切断済み: 従来どおりそのチャンクは失効
+          this.pendingTranscriptionChunks.shift();
+          continue;
+        }
+        const next = this.pendingTranscriptionChunks.shift()!;
+        try {
+          logger.debug(`🎵 チャンク#${next.chunkNumber}を文字起こしサーバーに送信開始`);
+          const success = await service.sendChunkForTranscription({
+            chunkNumber: next.chunkNumber,
+            audioData: next.chunk,
+            timestamp: next.timestamp
+          });
+          if (success) {
+            logger.debug(`🎵 チャンク#${next.chunkNumber}送信成功`);
+          } else {
+            logger.warn(`🎵 チャンク#${next.chunkNumber}送信失敗`);
+          }
+        } catch (error) {
+          logger.error('🎵 文字起こしチャンク送信処理エラー:', error);
+        }
       }
-
-    } catch (error) {
-      logger.error('🎵 文字起こしチャンク送信処理エラー:', error);
-      throw error;
+    } finally {
+      this.transcriptionPumpRunning = false;
     }
   }
 
@@ -1069,6 +1129,21 @@ export class AudioWorkletRecordingService {
    * 文字起こしサービスの切断
    */
   private async disconnectTranscriptionService(): Promise<void> {
+    // 未送信の保持チャンクを破棄する（停止後に再接続しても送らない）
+    this.pendingTranscriptionChunks = [];
+    this.transcriptionStartupPhase = 'idle';
+    // 起動中の初期化がある場合は完了を待ってから切断する。
+    // 待たないと接続が停止後に残り、同じ connectionId で再起動した
+    // 録音の接続と競合する（初期化側でも isRecording を見て自己切断する
+    // ため、ここでの await は停止直後のレースを直列化するだけ）
+    if (this.transcriptionInitPromise) {
+      try {
+        await this.transcriptionInitPromise;
+      } catch {
+        // 初期化内で捕捉済みのためここには来ないが、念のため握り潰す
+      }
+      this.transcriptionInitPromise = null;
+    }
     if (this.transcriptionService) {
       try {
         this.transcriptionService.disconnect();
@@ -1078,5 +1153,15 @@ export class AudioWorkletRecordingService {
         logger.error('🎵 文字起こしサービス切断エラー:', error);
       }
     }
+  }
+
+  /**
+   * 実際に音声取り込みを開始した時刻（ms epoch。未開始は 0）
+   *
+   * エンジン接続を待たずに capture を始めるため、
+   * セッションの開始時刻・ソース間の時間ずれ補正はこの値を基準にする
+   */
+  getCaptureStartTime(): number {
+    return this.recordingStartTime;
   }
 }

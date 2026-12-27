@@ -169,6 +169,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const statsBySourceRef = useRef<Map<string, RecordingStats>>(new Map())
   // SD-3: ソース別のチャンク累積オフセット（秒。可変長チャンクの実測位置）
   const chunkOffsetsBySourceRef = useRef<Map<string, number>>(new Map())
+  // 「両方」録音のソース間キャプチャ開始ずれ（秒）。共有タイムライン補正用
+  const chunkSkewBySourceRef = useRef<Map<string, number>>(new Map())
   const recordingStartTimeRef = useRef<number>(0)
   const baseFileNameRef = useRef<string>('')
   // 開始処理中フラグ。isRecording は全 await 完了後にしか立たないため、
@@ -184,6 +186,23 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [])
   // v2 セッション永続化
   const recordingSessionRef = useRef<RecordingSession | null>(null)
+  // セッション作成前に到着したチャンク・文字起こし結果の保持キュー。
+  // セッションは全ソース起動後に作られるため、起動中に生成された分は
+  // ここに保持し、作成後に順番どおり保存する（開始失敗時は破棄する）
+  const pendingSessionChunksRef = useRef<Array<{
+    sourceId: string
+    chunkNumber: number
+    blob: Blob
+    recordedAt: string
+    durationSeconds?: number
+  }>>([])
+  const pendingSessionTranscriptionsRef = useRef<Array<{
+    sourceId: string
+    chunkNumber: number
+    text: string
+  }>>([])
+  const sessionPumpRunningRef = useRef(false)
+  const sessionPumpPromiseRef = useRef<Promise<void>>(Promise.resolve())
 
   // エラー追加ヘルパー
   const addError = useCallback((type: 'recording' | 'transcription' | 'encoding', message: string) => {
@@ -201,16 +220,76 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     logger.error(`グローバル録音 ${type} エラー: ${message}`)
   }, [])
 
+  // 保持キューからセッションへ順番どおり保存するポンプ。
+  // セッションが無い間は何もせず（作成後の呼び出しで流れる）。
+  // 多重起動はフラグで防ぎ、到着順＝保存順を担保する
+  const pumpSessionQueues = useCallback((): void => {
+    if (sessionPumpRunningRef.current) {
+      return
+    }
+    sessionPumpRunningRef.current = true
+    sessionPumpPromiseRef.current = (async () => {
+      try {
+        while (
+          recordingSessionRef.current &&
+          (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
+        ) {
+          const session = recordingSessionRef.current
+          // チャンクを先に流す（transcript のセグメント位置が早く確定する）
+          if (pendingSessionChunksRef.current.length > 0) {
+            const item = pendingSessionChunksRef.current[0]
+            try {
+              await session.appendChunk(
+                item.sourceId,
+                item.chunkNumber,
+                item.blob,
+                item.recordedAt,
+                item.durationSeconds
+              )
+            } catch (error) {
+              const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッション保存失敗: ${error instanceof Error ? error.message : String(error)}`
+              addError('recording', errorMessage)
+            }
+            pendingSessionChunksRef.current.shift()
+          } else {
+            const item = pendingSessionTranscriptionsRef.current[0]
+            try {
+              await session.appendTranscription(item.sourceId, item.chunkNumber, item.text)
+              logger.info(`グローバル録音 [${item.sourceId}] チャンク#${item.chunkNumber}セッションtranscript保存完了`)
+            } catch (error) {
+              const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッションtranscript保存失敗: ${error instanceof Error ? error.message : String(error)}`
+              addError('transcription', errorMessage)
+            }
+            pendingSessionTranscriptionsRef.current.shift()
+          }
+        }
+      } finally {
+        sessionPumpRunningRef.current = false
+        // 退出判定と同時に到着した分の取りこぼしを防ぐ
+        if (
+          recordingSessionRef.current &&
+          (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
+        ) {
+          pumpSessionQueues()
+        }
+      }
+    })()
+  }, [addError])
+
   // チャンク準備完了コールバック（sourceId = トラック識別子）
   const handleChunkReady = useCallback((sourceId: string) => async (event: ChunkReadyEvent) => {
     logger.info(`グローバル録音 [${sourceId}] チャンク#${event.chunkNumber}生成`, { size: event.size })
 
     // SD-3: ソース別累積オフセットを実測タイムスタンプとして記録する。
     // 可変長チャンクでは event.durationSeconds がチャンクごとに異なるため、
-    // 固定 chunkDuration による近似（ライブ行時刻のズレ）を避ける
-    const offsetSeconds = chunkOffsetsBySourceRef.current.get(sourceId) ?? 0
+    // 固定 chunkDuration による近似（ライブ行時刻のズレ）を避ける。
+    // 「両方」ではソース間のキャプチャ開始ずれ（chunkSkewBySourceRef）を足して
+    // 共有タイムラインに乗せる。累積値とは分離して管理し、ずれ確定前に
+    // 到着したチャンクで累積が潰れないようにする
+    const accumulated = chunkOffsetsBySourceRef.current.get(sourceId) ?? 0
     const durationSeconds = event.durationSeconds
-    chunkOffsetsBySourceRef.current.set(sourceId, offsetSeconds + (durationSeconds ?? 0))
+    chunkOffsetsBySourceRef.current.set(sourceId, accumulated + (durationSeconds ?? 0))
+    const offsetSeconds = (chunkSkewBySourceRef.current.get(sourceId) ?? 0) + accumulated
 
     const newChunk = {
       id: event.chunkNumber,
@@ -228,20 +307,22 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       chunks: [...prev.chunks, newChunk]
     }))
 
-    // セッションへの保存（失敗しても録音は継続する）
-    try {
-      await recordingSessionRef.current?.appendChunk(
+    // セッションへの保存は保持キュー経由で順序どおり行う。
+    // セッション作成前（開始処理中）に到着した分もここに保持され、
+    // 作成後にポンプが流す（開始失敗時はキューごと破棄される）。
+    // 開始完了後にセッションが無い場合は作成に失敗しているため、
+    // 無制限に溜めないよう従来どおり破棄する
+    if (recordingSessionRef.current || startingRef.current) {
+      pendingSessionChunksRef.current.push({
         sourceId,
-        event.chunkNumber,
-        event.chunk,
-        new Date(event.timestamp).toISOString(),
-        event.durationSeconds
-      )
-    } catch (error) {
-      const errorMessage = `[${sourceId}] チャンク#${event.chunkNumber}セッション保存失敗: ${error instanceof Error ? error.message : String(error)}`
-      addError('recording', errorMessage)
+        chunkNumber: event.chunkNumber,
+        blob: event.chunk,
+        recordedAt: new Date(event.timestamp).toISOString(),
+        durationSeconds: event.durationSeconds
+      })
+      pumpSessionQueues()
     }
-  }, [addError])
+  }, [addError, pumpSessionQueues])
 
   // 録音統計更新コールバック（複数ソースの統計は合算。音量は最大値）
   const handleStatsUpdate = useCallback((sourceId: string) => (stats: RecordingStats) => {
@@ -292,18 +373,20 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       )
     }))
 
-    // 文字起こし結果をセッションの transcript に反映
-    // （失敗しても録音は継続する）
+    // 文字起こし結果をセッションの transcript に反映する。
+    // チャンクと同じく保持キュー経由にし、セッション作成前に
+    // 到着した結果も作成後に順番どおり保存する（失敗しても録音は継続する）
     if (result.text && result.text.trim()) {
-      try {
-        await recordingSessionRef.current?.appendTranscription(sourceId, result.chunkNumber, result.text)
-        logger.info(`グローバル録音 [${sourceId}] チャンク#${result.chunkNumber}セッションtranscript保存完了`)
-      } catch (error) {
-        const errorMessage = `[${sourceId}] チャンク#${result.chunkNumber}セッションtranscript保存失敗: ${error instanceof Error ? error.message : String(error)}`
-        addError('transcription', errorMessage)
+      if (recordingSessionRef.current || startingRef.current) {
+        pendingSessionTranscriptionsRef.current.push({
+          sourceId,
+          chunkNumber: result.chunkNumber,
+          text: result.text
+        })
+        pumpSessionQueues()
       }
     }
-  }, [addError])
+  }, [addError, pumpSessionQueues])
 
   // 文字起こし進捗コールバック（sourceId = トラック識別子）
   const handleTranscriptionProgress = useCallback((sourceId: string) => (progress: ChunkTranscriptionProgress) => {
@@ -409,6 +492,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // v2 セッションは全ソースの起動成功後に作成する（開始失敗で
       // ゴミセッションが sessions/ に残らないようにするため）
       recordingSessionRef.current = null
+      // 前回の保持キューも破棄する（開始失敗で残った分が混入しないよう）
+      pendingSessionChunksRef.current = []
+      pendingSessionTranscriptionsRef.current = []
 
       // 残存サービスの後始末。停止漏れ（二重開始や停止失敗）で残った
       // サービスは録音・文字起こし送信を続けて新しいセッションに混入する
@@ -427,11 +513,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
       chunkOffsetsBySourceRef.current = new Map()
+      chunkSkewBySourceRef.current = new Map()
       const startedServices: AudioWorkletRecordingService[] = []
+      // ソースごとの実キャプチャ開始時刻（ms epoch）。「両方」ではソース間で
+      // 開始がずれるため、共有タイムラインへの補正とセッション開始時刻に使う
+      const captureStartTimes = new Map<string, number>()
       // PC 音声（getDisplayMedia）はクリック直後のユーザー操作の有効期間内に
-      // 呼ばないと拒否される。マイク側の開始は文字起こしエンジン接続を待つため
-      // 初回は数秒かかり期限切れになる。そのため PC 音声を先に開始する
-      // （セッションのソース順は pipelines のまま）
+      // 呼ばないと拒否される。マイクの getUserMedia も非同期で待つため、
+      // 念のため PC 音声を先に開始する（セッションのソース順は pipelines のまま）
+      // なお逐次起動でソース間のキャプチャ開始はずれるが、
+      // captureStartTimes による補正で共有タイムラインに揃える
       const startOrder = [...pipelines].sort(
         (a, b) => Number(b.kind === 'desktop') - Number(a.kind === 'desktop')
       )
@@ -478,6 +569,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           await service.startWithConfig(pipeline.audioConfig)
           audioWorkletServicesRef.current.set(pipeline.sourceId, service)
           startedServices.push(service)
+
+          // 実キャプチャ開始時刻を記録し、最も早いソースを 0 とする
+          // 共有タイムライン上のずれをこのソースの初期オフセットにする。
+          // 逐次起動のため先に開始したソースほど早く、後のソースは
+          // 正のずれを持つ（チャンクのオフセットはこの値から積み上がる）
+          const captureStart = service.getCaptureStartTime() || Date.now()
+          captureStartTimes.set(pipeline.sourceId, captureStart)
+          const earliestSoFar = Math.min(...captureStartTimes.values())
+          chunkSkewBySourceRef.current.set(pipeline.sourceId, (captureStart - earliestSoFar) / 1000)
         } catch (error) {
           service.stop().catch(() => undefined)
           for (const started of startedServices) {
@@ -493,6 +593,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
+      // 録音開始時刻は実際に音声取り込みを始めた時刻に合わせる。
+      // エンジン起動を待たずに capture を始めるため、ここまでの
+      // セットアップ時間も録音に含まれる（最も早いソースの開始時刻）
+      const earliestCaptureStart = Math.min(...captureStartTimes.values())
+      recordingStartTimeRef.current = earliestCaptureStart
+
       // v2 セッション開始（失敗しても録音は継続する）
       try {
         const session = new RecordingSession(new IpcSessionStore())
@@ -503,6 +609,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             device: pipeline.audioConfig.deviceId,
             format: config.recordingSettings.format,
             encoding: { ...recordingEncoding },
+            // キャプチャ開始が他ソースより遅い場合はずれ量を初期オフセットにし、
+            // 全ソースを共有タイムラインに乗せる（「両方」の行時刻のずれ補正）
+            initialOffsetSeconds:
+              ((captureStartTimes.get(pipeline.sourceId) ?? earliestCaptureStart) - earliestCaptureStart) / 1000,
             transcription: config.transcriptionSettings.enabled
               ? {
                   engine: config.transcriptionSettings.engine ?? 'speech.cpp',
@@ -511,17 +621,22 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 }
               : undefined
           })),
+          startedAt: new Date(earliestCaptureStart).toISOString(),
           meta: { displayName: baseFileNameRef.current }
         })
         recordingSessionRef.current = session
         logger.info('v2 セッション開始', { sessionId: session.id })
+        // セッション作成前に保持していたチャンク・文字起こし結果を流す
+        pumpSessionQueues()
       } catch (error) {
         const errorMessage = `セッション作成失敗: ${error instanceof Error ? error.message : String(error)}`
         addError('recording', errorMessage)
+        // セッションが作れない以上キューは二度と流れないため破棄する
+        pendingSessionChunksRef.current = []
+        pendingSessionTranscriptionsRef.current = []
       }
 
-      recordingStartTimeRef.current = Date.now()
-      const now = new Date()
+      const now = new Date(earliestCaptureStart)
       setRecordingData(prev => ({
         ...prev,
         isRecording: true,
@@ -562,6 +677,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
       addError('recording', `録音開始失敗: ${errorMessage}`)
+      // 開始失敗時は保持キューを破棄する（ゴミのセッションを残さない
+      // 動作と同様、保存されないチャンクを溜め続けない）
+      pendingSessionChunksRef.current = []
+      pendingSessionTranscriptionsRef.current = []
       // ライブビューが開かないため、非録音画面のバナーで失敗を知らせる
       setStartError(errorMessage)
       setStartErrorKind(error instanceof MicrophonePermissionError ? 'micPermission' : null)
@@ -570,7 +689,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       startingRef.current = false
       setIsStarting(false)
     }
-  }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile])
+  }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile, pumpSessionQueues])
 
   // 録音停止
   const stopRecording = useCallback(async (): Promise<Blob | null> => {
@@ -613,7 +732,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }))
 
       // v2 セッションを締める（dual-write。失敗しても停止処理は継続する）
+      // その前に保持キューのポンプを空になるまで待つ（停止時の最終フラッシュ分を
+      // 取りこぼさない。セッションが無い場合は流れないので待たない）
       const finishedSessionId = recordingSessionRef.current?.id ?? null
+      while (
+        recordingSessionRef.current &&
+        (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
+      ) {
+        pumpSessionQueues()
+        await sessionPumpPromiseRef.current
+      }
       try {
         const endedAt = new Date().toISOString()
         const elapsed = recordingStartTimeRef.current
@@ -638,6 +766,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
       chunkOffsetsBySourceRef.current = new Map()
+      chunkSkewBySourceRef.current = new Map()
+      pendingSessionChunksRef.current = []
+      pendingSessionTranscriptionsRef.current = []
       recordingStartTimeRef.current = 0
 
       // 左ペインとの連携: 録音中状態をクリア
@@ -653,7 +784,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       addError('recording', `録音停止失敗: ${errorMessage}`)
       return null
     }
-  }, [addError, setRecordingFile])
+  }, [addError, setRecordingFile, pumpSessionQueues])
 
   // 設定更新
   const updateConfig = useCallback((newConfig: Partial<AdvancedRecordingConfig>) => {

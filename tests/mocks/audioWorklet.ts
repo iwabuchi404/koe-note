@@ -16,7 +16,9 @@ import type { ChunkTranscriptionResult } from '@shared/types'
 export const mockAudioWorklet = {
   mode: 'resolve' as 'resolve' | 'reject' | 'pending',
   pending: [] as Array<() => void>,
-  instances: [] as MockAudioWorkletRecordingService[]
+  instances: [] as MockAudioWorkletRecordingService[],
+  /** 全インスタンス共通のキャプチャ開始時刻。0 は未設定（呼び出し側がフォールバックする） */
+  captureStartTime: 0
 }
 
 /** pending 中の startWithConfig を全て解決する */
@@ -42,6 +44,7 @@ export class MockAudioWorkletRecordingService {
     return Promise.resolve(undefined)
   })
   stop = vi.fn().mockResolvedValue(new Blob(['final']))
+  getCaptureStartTime = vi.fn().mockImplementation(() => mockAudioWorklet.captureStartTime)
 
   constructor(
     onChunkReady: (event: ChunkReadyEvent) => Promise<void>,
@@ -63,4 +66,5 @@ export const resetMockAudioWorklet = (): void => {
   mockAudioWorklet.mode = 'resolve'
   mockAudioWorklet.pending = []
   mockAudioWorklet.instances = []
+  mockAudioWorklet.captureStartTime = 0
 }
