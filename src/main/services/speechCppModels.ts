@@ -69,10 +69,13 @@ export function toModelInfo(model: SpeechCppCatalogModel): SpeechCppModelInfo {
   }
 }
 
-/** `models --json` 応答 → 文字起こし系（recognition）のみの UI 行 */
-export function parseCatalog(json: SpeechCppCatalogJson): SpeechCppModelInfo[] {
+/** `models --json` 応答 → 指定タスクの UI 行（既定は文字起こし系 recognition のみ） */
+export function parseCatalog(
+  json: SpeechCppCatalogJson,
+  tasks: readonly string[] = ['recognition']
+): SpeechCppModelInfo[] {
   return (json.models ?? [])
-    .filter((model) => model.task === 'recognition')
+    .filter((model) => tasks.includes(model.task))
     .filter((model) => !EXCLUDED_SPEECH_CPP_MODEL_IDS.includes(model.name))
     .map(toModelInfo)
     .sort((a, b) => {
@@ -108,8 +111,8 @@ export class SpeechCppModelService {
     return binary
   }
 
-  /** モデル一覧（recognition タスクのみ、既定タイプ基準） */
-  listModels(): Promise<SpeechCppModelInfo[]> {
+  /** モデル一覧（既定は recognition タスクのみ、既定タイプ基準） */
+  listModels(tasks?: string[]): Promise<SpeechCppModelInfo[]> {
     return new Promise((resolve, reject) => {
       let binary: string
       try {
@@ -129,7 +132,7 @@ export class SpeechCppModelService {
           return
         }
         try {
-          resolve(parseCatalog(JSON.parse(stdout) as SpeechCppCatalogJson))
+          resolve(parseCatalog(JSON.parse(stdout) as SpeechCppCatalogJson, tasks))
         } catch (parseError) {
           reject(
             new AppError(

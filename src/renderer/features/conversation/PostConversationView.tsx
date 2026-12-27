@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { markForLine } from '@shared/conversation'
+import { parseSpeakerKey } from '@shared/speakerAssign'
+import type { SessionMeta } from '@shared/session'
 import { findHitLineIndex } from '@shared/conversationSearch'
 import { buildExplainPrompt } from '@shared/prompts'
 import { formatDurationClock } from '@shared/conversationList'
@@ -20,10 +22,9 @@ const formatMeta = (d: Date): string =>
 
 interface PostConversationViewProps {
   data: ConversationData
-  updateSessionMeta: (meta: {
-    title?: string
-    memo?: string
-  }) => Promise<void>
+  updateSessionMeta: (
+    meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'speakerNames'>>
+  ) => Promise<void>
 }
 
 /**
@@ -162,6 +163,28 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     [lines, data.loadedTranscripts, updateTranscript, showToast]
   )
 
+  // 話者名のリネーム: speakerKey から diarizationId と番号を取り、
+  // meta.speakerNames にマージ保存する（空文字は削除＝既定名に戻す）
+  const handleSpeakerRename = useCallback(
+    async (speakerKey: string, name: string): Promise<void> => {
+      const parsed = parseSpeakerKey(speakerKey)
+      if (!parsed || !data.session) return
+      const current = data.session.meta?.speakerNames ?? {}
+      const forDia = { ...(current[parsed.diarizationId] ?? {}) }
+      if (name) {
+        forDia[String(parsed.speaker)] = name
+      } else {
+        delete forDia[String(parsed.speaker)]
+      }
+      try {
+        await updateSessionMeta({ speakerNames: { ...current, [parsed.diarizationId]: forDia } })
+      } catch {
+        showToast('話者名の保存に失敗しました')
+      }
+    },
+    [data.session, updateSessionMeta, showToast]
+  )
+
   const totalSec = data.durationSeconds || duration
   const posRatio = totalSec > 0 ? Math.min(1, position / totalSec) : 0
 
@@ -292,6 +315,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
         onLineEditStart={readOnly ? undefined : setEditingIndex}
         onLineEditCommit={(index, text) => void commitLineEdit(index, text)}
         onLineEditCancel={() => setEditingIndex(null)}
+        onSpeakerRename={readOnly ? undefined : (key, name) => void handleSpeakerRename(key, name)}
       />
       {toolbar}
     </>

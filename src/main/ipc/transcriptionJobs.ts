@@ -5,9 +5,12 @@
  * 状態遷移を transcription:jobUpdate で全ウィンドウへ push する。
  * ライブは liveTranscription.ts（別経路）。
  */
-import type { TranscriptionQueue } from '../services/transcriptionQueue'
+import type { TranscriptionJobExecutor, TranscriptionQueue } from '../services/transcriptionQueue'
 import { TranscriptionQueue as Queue } from '../services/transcriptionQueue'
 import { createPostTranscriptionExecutor } from '../services/postTranscription'
+import { diarizeSessionSource } from '../services/speechCppDiarize'
+import { defaultResolveSpeechCppBinary } from '../services/speechCppServer'
+import { resolveProjectRoot } from '../services/processUtils'
 import {
   getSpeechCppServer,
   enqueueSpeechCppRequest,
@@ -28,20 +31,44 @@ export function registerTranscriptionJobsIpc(ctx: MainContext): void {
   // ensureRunning が呼ばれるまでプロセスは立たない（遅延起動）
   const speechCppTranscriber = createSpeechCppTranscriber({ server: getSpeechCppServer() })
 
-  queue = new Queue(
-    createPostTranscriptionExecutor({
-      sessionsRoot: () => resolveWithinRoot(workspaceRoot(), 'sessions'),
-      transcribeFileFor: (engine, model) => {
-        if (engine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
-          const transcribe = speechCppTranscriber(model)
-          // serve は1リクエストずつしか捌けない → ライブと POST を直列化
-          return (filePath, language) =>
-            enqueueSpeechCppRequest(() => transcribe(filePath, language))
-        }
-        throw new Error(`未対応の文字起こしエンジンです: ${engine}`)
+  const sessionsRoot = () => resolveWithinRoot(workspaceRoot(), 'sessions')
+
+  const postExecutor = createPostTranscriptionExecutor({
+    sessionsRoot,
+    transcribeFileFor: (engine, model) => {
+      if (engine === TRANSCRIPTION_ENGINES.SPEECH_CPP) {
+        const transcribe = speechCppTranscriber(model)
+        // serve は1リクエストずつしか捌けない → ライブと POST を直列化
+        return (filePath, language) =>
+          enqueueSpeechCppRequest(() => transcribe(filePath, language))
       }
-    })
-  )
+      throw new Error(`未対応の文字起こしエンジンです: ${engine}`)
+    }
+  })
+
+  // 話者分離は `speech diarize` CLI の子プロセスで、serve への HTTP は
+  // 使わないため enqueueSpeechCppRequest は通さない（§3.4）。
+  // ASR と CPU/GPU を取り合わないよう同じキューで直列実行する。
+  const executor: TranscriptionJobExecutor = (job) => {
+    const target = job.target
+    if (target.type === 'diarize') {
+      return (async () => {
+        const result = await diarizeSessionSource(
+          {
+            sessionsRoot,
+            resolveBinary: () => defaultResolveSpeechCppBinary(resolveProjectRoot(__dirname))
+          },
+          target.sessionId,
+          target.sourceId,
+          job.model
+        )
+        return { diarizationId: result.id }
+      })()
+    }
+    return postExecutor(job)
+  }
+
+  queue = new Queue(executor)
 
   queue.onUpdate((job) => {
     const win = ctx.getMainWindow()

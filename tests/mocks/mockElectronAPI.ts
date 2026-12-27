@@ -426,6 +426,9 @@ export const createMockElectronAPI = (): ElectronAPI => ({
     if (!t) throw new Error(`transcript が見つかりません: ${sessionId}/${transcriptId}`)
     return t
   },
+  sessionLoadDiarization: async (sessionId, diarizationId) => {
+    throw new Error(`diarization が見つかりません: ${sessionId}/${diarizationId}`)
+  },
   sessionDelete: async (sessionId) => {
     const i = mockSessions.findIndex((s) => s.id === sessionId)
     if (i >= 0) mockSessions.splice(i, 1)

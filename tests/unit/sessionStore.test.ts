@@ -20,14 +20,17 @@ import {
   exportSessionAudio,
   listSessions,
   loadSession,
+  loadSessionDiarization,
   loadSessionTranscript,
   readSessionAudio,
+  saveSessionDiarization,
   saveSessionTranscript,
   updateSession
 } from '@main/services/sessionStore'
 import { SESSIONS_DIR } from '@shared/session'
 import { DEFAULT_ENCODING } from '@shared/audioFormat'
 import type { TranscriptResult } from '@shared/transcript'
+import type { DiarizationResult } from '@shared/diarization'
 
 let rootDir: string
 let sessionsDir: string
@@ -362,6 +365,86 @@ describe('saveSessionTranscript / loadSessionTranscript', () => {
         loadSessionTranscript(sessionsDir, session.id, bad)
       ).toThrow()
     }
+  })
+})
+
+// =============================================================================
+// 話者分離結果の保存・読み込み
+// =============================================================================
+
+const makeDiarization = (sessionId: string, id = 'dia-001'): DiarizationResult => ({
+  version: 1,
+  id,
+  sessionId,
+  sourceId: 'microphone',
+  model: 'nemotron-3-diarization',
+  status: 'completed',
+  createdAt: '2026-11-15T13:42:00.000Z',
+  segments: [
+    { start: 0, end: 1.5, speaker: 0 },
+    { start: 2, end: 4, speaker: 1 },
+    { start: 5, end: 6, speaker: 0 }
+  ]
+})
+
+describe('saveSessionDiarization / loadSessionDiarization', () => {
+  it('diarization を diarization/<id>.json に保存し参照を session.json に追加する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    const result = makeDiarization(session.id)
+
+    saveSessionDiarization(sessionsDir, session.id, result)
+
+    const filePath = path.join(sessionsDir, session.id, 'diarization', 'dia-001.json')
+    expect(fs.existsSync(filePath)).toBe(true)
+
+    const loaded = loadSession(sessionsDir, session.id)
+    expect(loaded.diarizations).toHaveLength(1)
+    expect(loaded.diarizations?.[0].id).toBe('dia-001')
+    expect(loaded.diarizations?.[0].file).toBe('diarization/dia-001.json')
+    expect(loaded.diarizations?.[0].status).toBe('completed')
+    // speakerCount は segments から導出される（speaker 0 と 1 の 2 人）
+    expect(loaded.diarizations?.[0].speakerCount).toBe(2)
+
+    expect(loadSessionDiarization(sessionsDir, session.id, 'dia-001')).toEqual(result)
+  })
+
+  it('同じ id の再保存は参照を重複させない（upsert）', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    saveSessionDiarization(sessionsDir, session.id, makeDiarization(session.id))
+    saveSessionDiarization(sessionsDir, session.id, {
+      ...makeDiarization(session.id),
+      segments: [{ start: 0, end: 1, speaker: 0 }]
+    })
+    const loaded = loadSession(sessionsDir, session.id)
+    expect(loaded.diarizations).toHaveLength(1)
+    expect(loaded.diarizations?.[0].speakerCount).toBe(1)
+  })
+
+  it('sessionId が不一致の diarization は拒否する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    expect(() =>
+      saveSessionDiarization(sessionsDir, session.id, makeDiarization('other'))
+    ).toThrow()
+  })
+
+  it('不正な diarizationId は拒否する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    expect(() =>
+      saveSessionDiarization(sessionsDir, session.id, makeDiarization(session.id, '../dia'))
+    ).toThrow()
+  })
+
+  it('存在しない diarization の読み込みはエラーになる', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    expect(() =>
+      loadSessionDiarization(sessionsDir, session.id, 'dia-999')
+    ).toThrow()
+  })
+
+  it('diarizations のない旧 session.json を読める', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    const loaded = loadSession(sessionsDir, session.id)
+    expect(loaded.diarizations).toBeUndefined()
   })
 })
 

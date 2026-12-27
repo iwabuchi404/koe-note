@@ -22,7 +22,7 @@ const StatusBar: React.FC = () => {
   const { settings } = useSettings()
   const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
   const activeModel = settings.transcription.speechCppModel
-  const { health, queue, jobError } = useTranscriptionStatus(engine, activeModel)
+  const { health, queue, diarizeQueue, jobError } = useTranscriptionStatus(engine, activeModel)
   const { isRecording, isStarting } = useRecordingContext()
   const { openSettings } = useSettingsModal()
   // UP-6: エラー詳細ポップオーバー（クリックで開閉・外クリックで閉じる）
@@ -79,6 +79,11 @@ const StatusBar: React.FC = () => {
       {queue && (
         <span className="statusbar__queue" data-testid="transcription-queue">
           文字起こし中 {queue.current}/{queue.total}
+        </span>
+      )}
+      {diarizeQueue && (
+        <span className="statusbar__queue" data-testid="diarize-queue">
+          話者分離中 {diarizeQueue.current}/{diarizeQueue.total}
         </span>
       )}
       {jobError && (

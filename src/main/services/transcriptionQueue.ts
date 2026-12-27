@@ -15,9 +15,10 @@ import type {
 import type { TranscriptionResult } from '@shared/types'
 import { generateSessionId } from '@shared/session'
 
-/** executor の戻り値（どちらかは必須ではない: file は result、session は transcriptId） */
+/** executor の戻り値（どちらかは必須ではない: file は result、session は transcriptId、diarize は diarizationId） */
 export interface TranscriptionJobOutput {
   transcriptId?: string
+  diarizationId?: string
   result?: TranscriptionResult
 }
 
@@ -111,6 +112,7 @@ export class TranscriptionQueue {
             status: 'completed',
             completedAt: this.now(),
             transcriptId: output.transcriptId,
+            diarizationId: output.diarizationId,
             result: output.result
           })
         } catch (error) {

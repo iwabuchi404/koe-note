@@ -7,6 +7,7 @@
 import type { CreateSessionParams, Session } from '@shared/session'
 import { SESSIONS_DIR } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
+import type { DiarizationResult } from '@shared/diarization'
 import type { SessionAppendChunkRequest, SessionUpdateRequest } from '@shared/ipcContract'
 import { resolveWithinRoot } from '../core/paths'
 import { toAppError } from '../core/errors'
@@ -19,6 +20,7 @@ import {
   exportSessionAudio,
   listSessions,
   loadSession,
+  loadSessionDiarization,
   loadSessionTranscript,
   saveSessionTranscript,
   updateSession
@@ -121,6 +123,18 @@ export function registerSessionsIpc(): void {
         return loadSessionTranscript(sessionsRoot(), sessionId, transcriptId)
       } catch (error) {
         throw toAppError(error, 'transcript の読み込みに失敗しました')
+      }
+    }
+  )
+
+  // 話者分離結果の読み込み
+  handle(
+    'sessions:loadDiarization',
+    async (event, sessionId: string, diarizationId: string): Promise<DiarizationResult> => {
+      try {
+        return loadSessionDiarization(sessionsRoot(), sessionId, diarizationId)
+      } catch (error) {
+        throw toAppError(error, '話者分離結果の読み込みに失敗しました')
       }
     }
   )
