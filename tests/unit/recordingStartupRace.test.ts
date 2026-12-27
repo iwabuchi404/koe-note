@@ -183,7 +183,7 @@ describe('録音開始レース: エンジン接続遅延中のチャンク保�
     expect(h.sendChunkSpy).not.toHaveBeenCalled()
   })
 
-  it('停止後に接続が完了してもチャンクを送信せず切断する', async () => {
+  it('停止後に接続が完了しても生成済みチャンクを送信する', async () => {
     const h = makeService()
     beginEngineStartup(h.internals)
 
@@ -195,7 +195,7 @@ describe('録音開始レース: エンジン接続遅延中のチャンク保�
     h.resolveConnect(true)
     await new Promise((r) => setTimeout(r, 20))
 
-    expect(h.sendChunkSpy).not.toHaveBeenCalled()
+    expect(h.sendChunkSpy).toHaveBeenCalledTimes(1)
   })
 
   it('切断は起動中の初期化完了を待って直列化される（再起動レース防止）', async () => {

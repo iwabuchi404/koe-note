@@ -118,6 +118,8 @@ export class AudioWorkletRecordingService {
    * 送信を保留して冒頭の文字起こし欠落を防ぐ。接続後に順番どおり送る
    */
   private pendingTranscriptionChunks: ChunkReadyEvent[] = [];
+  private readonly awaitingResults = new Set<number>();
+  private onDrained?: () => void;
   private transcriptionPumpRunning: boolean = false;
   /** 初回接続試行の状態。connecting の間だけチャンクを保持する */
   private transcriptionStartupPhase: 'idle' | 'connecting' | 'done' = 'idle';
@@ -495,10 +497,12 @@ export class AudioWorkletRecordingService {
         onChunkTranscriptionResult: (result) => {
           logger.debug('🎵 文字起こし結果受信:', result.text);
           this.onChunkTranscriptionResult?.(result);
+          this.finishTranscription(result.chunkNumber);
         },
         onChunkTranscriptionProgress: (progress) => {
           logger.debug('🎵 文字起こし進捗:', progress.status);
           this.onChunkTranscriptionProgress?.(progress);
+          if (progress.status === 'failed') this.finishTranscription(progress.chunkNumber);
         },
         onError: (error) => {
           logger.error('🎵 文字起こしエラー:', error);
@@ -518,15 +522,6 @@ export class AudioWorkletRecordingService {
         logger.warn('🎵 文字起こしサーバーへの接続に失敗');
         // 接続失敗時は1度だけ通知する（チャンクごとのエラー表示はしない）
         this.onError(new Error('文字起こしエラー: サーバーに接続できませんでした'));
-      }
-
-      // 接続完了前に停止された場合は接続を即座に閉じる
-      // （停止と起動のレースで WS が残り続けるのを防ぐ）
-      if (!this.isRecording) {
-        this.pendingTranscriptionChunks = [];
-        this.transcriptionService.disconnect();
-        this.transcriptionService = null;
-        return;
       }
 
       // 保持していたチャンクを順番どおり送信する
@@ -1104,6 +1099,7 @@ export class AudioWorkletRecordingService {
           continue;
         }
         const next = this.pendingTranscriptionChunks.shift()!;
+        this.awaitingResults.add(next.chunkNumber);
         try {
           logger.debug(`🎵 チャンク#${next.chunkNumber}を文字起こしサーバーに送信開始`);
           const success = await service.sendChunkForTranscription({
@@ -1114,36 +1110,49 @@ export class AudioWorkletRecordingService {
           if (success) {
             logger.debug(`🎵 チャンク#${next.chunkNumber}送信成功`);
           } else {
+            this.finishTranscription(next.chunkNumber);
             logger.warn(`🎵 チャンク#${next.chunkNumber}送信失敗`);
           }
         } catch (error) {
+          this.finishTranscription(next.chunkNumber);
           logger.error('🎵 文字起こしチャンク送信処理エラー:', error);
         }
       }
     } finally {
       this.transcriptionPumpRunning = false;
+      this.checkDrained();
     }
   }
 
-  /**
-   * 文字起こしサービスの切断
-   */
-  private async disconnectTranscriptionService(): Promise<void> {
-    // 未送信の保持チャンクを破棄する（停止後に再接続しても送らない）
-    this.pendingTranscriptionChunks = [];
-    this.transcriptionStartupPhase = 'idle';
-    // 起動中の初期化がある場合は完了を待ってから切断する。
-    // 待たないと接続が停止後に残り、同じ connectionId で再起動した
-    // 録音の接続と競合する（初期化側でも isRecording を見て自己切断する
-    // ため、ここでの await は停止直後のレースを直列化するだけ）
-    if (this.transcriptionInitPromise) {
-      try {
-        await this.transcriptionInitPromise;
-      } catch {
-        // 初期化内で捕捉済みのためここには来ないが、念のため握り潰す
-      }
-      this.transcriptionInitPromise = null;
+  private finishTranscription(chunkNumber: number): void {
+    this.awaitingResults.delete(chunkNumber);
+    this.checkDrained();
+  }
+
+  private checkDrained(): void {
+    if (!this.transcriptionPumpRunning && !this.pendingTranscriptionChunks.length && !this.awaitingResults.size) {
+      this.onDrained?.();
     }
+  }
+
+  private async disconnectTranscriptionService(): Promise<void> {
+    await this.transcriptionInitPromise;
+    this.transcriptionInitPromise = null;
+    // IPC の送信成功は受付のみ。結果を待ち、応答が途絶えた分は既存の停止後補完に任せる。
+    if (this.transcriptionPumpRunning || this.awaitingResults.size) {
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 10000);
+        this.onDrained = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        this.checkDrained();
+      });
+      this.onDrained = undefined;
+    }
+    this.pendingTranscriptionChunks = [];
+    this.awaitingResults.clear();
+    this.transcriptionStartupPhase = 'idle';
     if (this.transcriptionService) {
       try {
         this.transcriptionService.disconnect();

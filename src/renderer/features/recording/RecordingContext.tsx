@@ -701,18 +701,17 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       logger.info('グローバル録音システム停止開始')
 
-      // 全ソースを停止（1つの失敗が他の停止を妨げないよう個別に await する）
-      const blobs: Blob[] = []
-      for (const [sourceId, service] of audioWorkletServicesRef.current) {
+      // 後処理を待つ前に全トラックの取り込みを止め、終了時刻を固定する。
+      const stoppedAt = Date.now()
+      const blobs = await Promise.all(Array.from(audioWorkletServicesRef.current, async ([sourceId, service]) => {
         try {
-          const blob = await service.stop()
-          if (blob) blobs.push(blob)
+          return await service.stop()
         } catch (error) {
-          const errorMessage = `[${sourceId}] 録音停止エラー: ${error instanceof Error ? error.message : String(error)}`
-          addError('recording', errorMessage)
+          addError('recording', '[' + sourceId + '] 録音停止エラー: ' + (error instanceof Error ? error.message : String(error)))
+          return null
         }
-      }
-      const finalBlob = blobs[0] ?? new Blob()
+      }))
+      const finalBlob = blobs.find(Boolean) ?? new Blob()
       
       // 未処理チャンクをキャンセル処理
       setRecordingData(prev => ({
@@ -743,9 +742,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         await sessionPumpPromiseRef.current
       }
       try {
-        const endedAt = new Date().toISOString()
+        const endedAt = new Date(stoppedAt).toISOString()
         const elapsed = recordingStartTimeRef.current
-          ? (Date.now() - recordingStartTimeRef.current) / 1000
+          ? (stoppedAt - recordingStartTimeRef.current) / 1000
           : 0
         await recordingSessionRef.current?.finalize(endedAt, elapsed)
       } catch (error) {
