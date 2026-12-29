@@ -49,6 +49,9 @@ const mutateFirstPack = (
   return [mutate(packs[0]), ...packs.slice(1)]
 }
 
+/** ブロック保存の状態。saved は短時間で消えるが failed は再試行まで残す */
+export type BlockSaveState = 'saving' | 'saved' | 'failed'
+
 export interface ActiveConversationValue {
   /** 会話中（ライブ表示中）か */
   live: boolean
@@ -93,6 +96,10 @@ export interface ActiveConversationValue {
   removeMarks: (range: { start: number; end: number }) => void
   /** 中央本文の該当行へスクロール（右ペインからのジャンプ用） */
   scrollToLine: (index: number) => void
+  /** ブロック単位の保存状態（会話後の永続化のみ。キー不在=保存要求なし） */
+  blockSaveStates: Record<string, BlockSaveState>
+  /** 失敗したブロック保存の再試行。現在の内容で保存し直す */
+  retryBlockSave: (blockId: string) => void
   /** コピー結果のトースト（中央ペイン上部に2秒表示） */
   toast: string | null
   showToast: (message: string) => void
@@ -193,24 +200,86 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
 
   // 会話後パックの永続化。contextPacks と導出 marks を同じパッチで書き、
   // session.json を直接読む経路（検索等）とも整合させる
+  // 連続した編集は React の再描画を待たずに次の mutation が走りうるため、
+  // render 時点の data ではなく最新の編集結果を ref で参照する。
+  // （render の data を読むと、直前の編集が反映される前の状態に対して
+  // 次の編集を適用し、先の編集が保存内容から抜け落ちうる）
+  const postPacksRef = useRef<ContextPack[] | null>(null)
+  // 会話が切り替わったら ref は破棄し、新しく読み込んだ data から再開する
+  useEffect(() => {
+    postPacksRef.current = null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.session?.id])
+
   const mutatePostPacks = useCallback(
-    (mutator: (packs: ContextPack[]) => ContextPack[]): void => {
-      if (!data?.session || data.readOnly) return
-      const next = mutator(resolveContextPacks(data.session.meta))
-      void post.updateSessionMeta({ contextPacks: next, marks: deriveMarksFromPacks(next) })
+    (mutator: (packs: ContextPack[]) => ContextPack[]): Promise<void> | null => {
+      if (!data?.session || data.readOnly) return null
+      const base = postPacksRef.current ?? resolveContextPacks(data.session.meta)
+      const next = mutator(base)
+      postPacksRef.current = next
+      return post.updateSessionMeta({ contextPacks: next, marks: deriveMarksFromPacks(next) })
     },
     [data, post]
   )
 
   const mutatePacks = useCallback(
-    (mutator: (packs: ContextPack[]) => ContextPack[]): void => {
+    (mutator: (packs: ContextPack[]) => ContextPack[]): Promise<void> | null => {
       if (live) {
         livePacks.mutatePacks(mutator)
-        return
+        return null
       }
-      mutatePostPacks(mutator)
+      return mutatePostPacks(mutator)
     },
     [live, livePacks, mutatePostPacks]
+  )
+
+  // ブロック単位の保存状態。gen は編集のたびに進み、
+  // 完了時に gen が変わっていなければその保存で確定したとみなす
+  const [blockSaveStates, setBlockSaveStates] = useState<Record<string, BlockSaveState>>({})
+  const blockSaveGenRef = useRef(new Map<string, number>())
+
+  const trackBlockSave = useCallback((blockId: string, save: Promise<void>): void => {
+    const gen = (blockSaveGenRef.current.get(blockId) ?? 0) + 1
+    blockSaveGenRef.current.set(blockId, gen)
+    setBlockSaveStates((prev) => ({ ...prev, [blockId]: 'saving' }))
+    save.then(
+      () => {
+        if (blockSaveGenRef.current.get(blockId) !== gen) return
+        setBlockSaveStates((prev) => ({ ...prev, [blockId]: 'saved' }))
+        // 成功表示だけは短時間で消す。失敗は入力を守るため残す
+        setTimeout(() => {
+          if (blockSaveGenRef.current.get(blockId) !== gen) return
+          setBlockSaveStates((prev) => {
+            if (prev[blockId] !== 'saved') return prev
+            const next = { ...prev }
+            delete next[blockId]
+            return next
+          })
+        }, 2500)
+      },
+      () => {
+        if (blockSaveGenRef.current.get(blockId) !== gen) return
+        setBlockSaveStates((prev) => ({ ...prev, [blockId]: 'failed' }))
+      }
+    )
+  }, [])
+
+  // 会話の切り替えで保存状態は引き継がない。
+  // 切り替え後の再読込で表示内容はディスクの正に戻るため、古い失敗表示はむしろ誤解を招く
+  useEffect(() => {
+    setBlockSaveStates({})
+    blockSaveGenRef.current.clear()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.session?.id])
+
+  // 失敗した保存の再試行。永続化はパック全体の書き換えなので、
+  // 現在の内容をそのまま保存し直せば対象ブロックの最新テキストも含まれる
+  const retryBlockSave = useCallback(
+    (blockId: string): void => {
+      const save = mutatePostPacks((packs) => packs)
+      if (save) trackBlockSave(blockId, save)
+    },
+    [mutatePostPacks, trackBlockSave]
   )
 
   const linesRef = useRef<ConversationLine[]>(lines)
@@ -252,7 +321,7 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     (label: MemoLabel = 'note', atSeconds?: number): string | null => {
       if (readOnly) return null
       const id = crypto.randomUUID()
-      mutatePacks((packs) =>
+      const save = mutatePacks((packs) =>
         mutateFirstPack(packs, (pack) => ({
           ...pack,
           blocks: addBlock(pack.blocks, {
@@ -265,9 +334,10 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
           })
         }))
       )
+      if (save) trackBlockSave(id, save)
       return id
     },
-    [readOnly, mutatePacks]
+    [readOnly, mutatePacks, trackBlockSave]
   )
 
   const updateBlock = useCallback(
@@ -276,11 +346,12 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
       patch: Partial<Pick<MemoContextBlock, 'text' | 'label'>> & Partial<Pick<QuoteContextBlock, 'note' | 'tag'>>
     ): void => {
       if (readOnly) return
-      mutatePacks((packs) =>
+      const save = mutatePacks((packs) =>
         mutateFirstPack(packs, (pack) => ({ ...pack, blocks: updateBlockPure(pack.blocks, id, patch) }))
       )
+      if (save) trackBlockSave(id, save)
     },
-    [readOnly, mutatePacks]
+    [readOnly, mutatePacks, trackBlockSave]
   )
 
   const moveBlock = useCallback(
@@ -406,6 +477,8 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     removeBlock,
     removeMarks,
     scrollToLine,
+    blockSaveStates,
+    retryBlockSave,
     toast,
     showToast,
     selectTranscript: post.selectTranscript,

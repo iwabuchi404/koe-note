@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { MEMO_LABEL_TEXT, type MemoContextBlock } from '@shared/contextBlocks'
 import { CardActions, formatSeconds, useCardDnD, type DragProps } from './blockCardShared'
 
@@ -14,6 +14,9 @@ interface MemoBlockCardProps extends DragProps {
   onMove: (dir: -1 | 1) => void
   onDuplicate: () => void
   onRemove: () => void
+  /** 保存状態（会話後の永続化があるときだけ渡る）。failed は再試行できる */
+  saveState?: 'saving' | 'saved' | 'failed'
+  onRetrySave?: () => void
 }
 
 const MemoBlockCard: React.FC<MemoBlockCardProps> = ({
@@ -26,17 +29,32 @@ const MemoBlockCard: React.FC<MemoBlockCardProps> = ({
   onMove,
   onDuplicate,
   onRemove,
+  saveState,
+  onRetrySave,
   ...drag
 }) => {
   const dnd = useCardDnD(block.id, readOnly, drag)
   const draggingClass = drag.draggingId === block.id ? ' dragging' : ''
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  // 追加時の保存が残っている間に空 blur されたとき、保存完了を待ってから消す
+  const [pendingEmptyDelete, setPendingEmptyDelete] = useState(false)
+
   // 内容行数を min-height に反映する（MemoField と同じ仕組み）
   const autoGrow = (el: HTMLTextAreaElement | null): void => {
+    textareaRef.current = el
     if (!el) return
     el.style.minHeight = '0px'
     el.style.minHeight = `${el.scrollHeight}px`
   }
+
+  // 保存中に空 blur されたブロックの遅延削除。
+  // 保存完了までに再フォーカスで入力が始まっていれば消さない
+  useEffect(() => {
+    if (!pendingEmptyDelete || saveState === 'saving') return
+    setPendingEmptyDelete(false)
+    if (!textareaRef.current?.value.trim()) onDeleteIfEmpty()
+  }, [pendingEmptyDelete, saveState, onDeleteIfEmpty])
 
   return (
     <div
@@ -82,9 +100,15 @@ const MemoBlockCard: React.FC<MemoBlockCardProps> = ({
           onInput={(e) => autoGrow(e.currentTarget)}
           onBlur={(e) => {
             const text = e.target.value
-            // 空のまま blur した新規（未保存テキスト）ブロックは自動削除してゴミを残さない
+            // 空のまま blur した新規（未保存テキスト）ブロックは自動削除してゴミを残さない。
+            // ただし追加時の保存が残っている間は消さない
+            // （削除の保存と追加の保存が重なってブロックが復活するのを防ぐ）
             if (!text.trim() && !block.text) {
-              onDeleteIfEmpty()
+              if (saveState === 'saving') {
+                setPendingEmptyDelete(true)
+              } else {
+                onDeleteIfEmpty()
+              }
               return
             }
             if (text !== block.text) onCommit(text.trim())
@@ -99,6 +123,31 @@ const MemoBlockCard: React.FC<MemoBlockCardProps> = ({
             if (e.key === 'Escape') e.currentTarget.blur()
           }}
         />
+      )}
+      {!readOnly && saveState === 'saving' && (
+        <p className="csave-state" data-testid={`memo-savestate-${block.id}`}>
+          保存中…
+        </p>
+      )}
+      {!readOnly && saveState === 'saved' && (
+        <p className="csave-state" data-testid={`memo-savestate-${block.id}`}>
+          保存しました
+        </p>
+      )}
+      {!readOnly && saveState === 'failed' && (
+        <p className="csave-state csave-failed" data-testid={`memo-savestate-${block.id}`}>
+          保存できませんでした。入力は残っています
+          {onRetrySave && (
+            <button
+              type="button"
+              className="csave-retry"
+              data-testid={`memo-saveretry-${block.id}`}
+              onClick={onRetrySave}
+            >
+              再試行
+            </button>
+          )}
+        </p>
       )}
     </div>
   )

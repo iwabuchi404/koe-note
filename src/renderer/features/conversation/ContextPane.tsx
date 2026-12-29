@@ -46,6 +46,8 @@ const ContextPane: React.FC = () => {
     duplicateBlock,
     removeBlock,
     scrollToLine,
+    blockSaveStates,
+    retryBlockSave,
     showToast
   } = useActiveConversation()
 
@@ -178,6 +180,8 @@ const ContextPane: React.FC = () => {
               }
               onCommit={(text) => updateBlock(block.id, { text })}
               onDeleteIfEmpty={() => removeBlock(block.id)}
+              saveState={blockSaveStates[block.id]}
+              onRetrySave={() => retryBlockSave(block.id)}
               onMove={(dir) => moveBlock(block.id, dir)}
               onDuplicate={() => duplicateBlock(block.id)}
               onRemove={() => removeBlock(block.id)}

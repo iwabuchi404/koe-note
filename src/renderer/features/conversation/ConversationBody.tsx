@@ -178,6 +178,9 @@ const ConversationBody = forwardRef<HTMLDivElement, ConversationBodyProps>(
                     className={`ln${live && index === lines.length - 1 ? ' new' : ''}${activeLineIndex === index ? ' playing' : ''}${onLineClick ? ' ln-clickable' : ''}`}
                     key={index}
                     data-i={index}
+                    // 検索ヒットからのジャンプ先としてプログラム的にフォーカスできるようにする
+                    // （Tab 順には入れない）
+                    tabIndex={-1}
                     onClick={(e) => onLineClick?.(index, e)}
                     onDoubleClick={onLineEditStart ? () => onLineEditStart(index) : undefined}
                   >

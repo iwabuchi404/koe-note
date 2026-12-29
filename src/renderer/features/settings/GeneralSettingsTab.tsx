@@ -158,7 +158,10 @@ const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
               参照…
             </button>
           </div>
-          <div className="sm-hint">録音・文字起こし結果の保存・読み込み先</div>
+          <div className="sm-hint">録音セッション・音声・文字起こし結果の保存・読み込みに使います</div>
+          <div className="sm-hint" data-testid="workspace-folder-move-note">
+            変更すると今後の保存は新しいフォルダに行います。既存の会話は移動・複製されず以前のフォルダに残るため、一覧には新しいフォルダの内容が表示されます
+          </div>
           {validationErrors
             .filter((e) => e.field === 'saveFolder')
             .map((e) => (

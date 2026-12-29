@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session, SessionMark, SessionMeta } from '@shared/session'
 import { mergeSessionMeta } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
@@ -192,17 +192,53 @@ export function useConversationData(selection: ConversationSelection | null): {
     }
   }, [loadedSession, legacyLines, activeTranscriptId])
 
+  // meta 保存の直列化と世代管理。
+  // contextPacks は全体書き換えなので、同じセッションへの書き込みが並走すると
+  // 完了順によって古い内容で上書きされうる。セッションごとに直列化して防ぐ。
+  const saveChainsRef = useRef(new Map<string, Promise<void>>())
+  // ローカル編集の版。保存完了時により新しい編集があれば、古い応答で上書きしない
+  const editRevisionRef = useRef(0)
+  // 最後に書き込み成功したパッチ（同一内容の重複送信を省く。失敗時は記録しない）
+  const lastSavedPatchRef = useRef(new Map<string, string>())
+
   const updateSessionMeta = useCallback(
     async (meta: Partial<Pick<SessionMeta, 'title' | 'memo' | 'marks' | 'contextPacks' | 'speakerNames'>>) => {
       if (!selection || selection.kind !== 'session') return
+      // 保存先は要求時点のセッションに固定する。会話を切り替えても保存は元の会話に完了させ、
+      // 結果の表示反映だけを切り替え先に載せない
+      const targetSessionId = selection.sessionId
+      editRevisionRef.current += 1
+      const revision = editRevisionRef.current
       // ブロック並べ替え等の操作感を損なわないよう先にローカル反映し、
       // 永続化後にサーバー側の正で上書きする
       setLoadedSession((prev) =>
-        prev ? { ...prev, session: mergeSessionMeta(prev.session, meta) } : prev
+        prev && prev.session.id === targetSessionId
+          ? { ...prev, session: mergeSessionMeta(prev.session, meta) }
+          : prev
       )
-      await window.electronAPI.sessionUpdate(selection.sessionId, { meta })
-      const session = await window.electronAPI.sessionLoad(selection.sessionId)
-      setLoadedSession((prev) => (prev ? { ...prev, session } : prev))
+      const chain = saveChainsRef.current.get(targetSessionId) ?? Promise.resolve()
+      const run = chain.catch(() => undefined).then(async () => {
+        // 直前に成功した保存と同じ内容なら送らない（blur の二重発火など）
+        const patchKey = JSON.stringify(meta)
+        if (lastSavedPatchRef.current.get(targetSessionId) === patchKey) return
+        await window.electronAPI.sessionUpdate(targetSessionId, { meta })
+        lastSavedPatchRef.current.set(targetSessionId, patchKey)
+        const session = await window.electronAPI.sessionLoad(targetSessionId)
+        // 表示反映は同じ会話を開いていて、より新しい編集がない場合だけ
+        setLoadedSession((prev) => {
+          if (!prev || prev.session.id !== targetSessionId) return prev
+          if (editRevisionRef.current !== revision) return prev
+          return { ...prev, session }
+        })
+      })
+      saveChainsRef.current.set(targetSessionId, run)
+      try {
+        await run
+      } finally {
+        if (saveChainsRef.current.get(targetSessionId) === run) {
+          saveChainsRef.current.delete(targetSessionId)
+        }
+      }
     },
     [selection]
   )

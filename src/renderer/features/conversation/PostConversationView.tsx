@@ -126,6 +126,9 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
       el.scrollIntoView?.({ block: 'center' })
       el.classList.add('search-hit')
       window.setTimeout(() => el.classList.remove('search-hit'), 2000)
+      // キーボード操作・スクリーンリーダーでも移動先を把握できるよう、
+      // ハイライトだけでなくフォーカス自体を行へ移す
+      ;(el as HTMLElement).focus({ preventScroll: true })
     }
     clearFocus()
   }, [pendingFocus, selection, data, lines, focusTranscriptId, selectTranscript, clearFocus])

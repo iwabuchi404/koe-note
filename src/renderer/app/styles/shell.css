@@ -1056,6 +1056,23 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 .cmemo:focus { outline: none; }
 .cmemo::placeholder { color: var(--text-faint); }
 .cmemo-readonly { margin: 0; font-size: var(--font-size-sm); line-height: 1.6; white-space: pre-wrap; }
+.csave-state {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.csave-failed { color: var(--recording); }
+.csave-retry {
+  margin-left: 8px;
+  border: 1px solid rgba(200, 70, 61, .4);
+  background: none;
+  color: var(--recording);
+  font-size: inherit;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.csave-retry:hover { background: rgba(200, 70, 61, .08); }
 
 .nfoot-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .nfullcheck {
