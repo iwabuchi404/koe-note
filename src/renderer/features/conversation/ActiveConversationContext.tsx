@@ -198,43 +198,10 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
   // 印は引用ブロックから導出する（本文ハイライト・帯・プロンプト共通の SSOT）
   const marks = useMemo(() => deriveMarksFromPacks(packs), [packs])
 
-  // 会話後パックの永続化。contextPacks と導出 marks を同じパッチで書き、
-  // session.json を直接読む経路（検索等）とも整合させる
-  // 連続した編集は React の再描画を待たずに次の mutation が走りうるため、
-  // render 時点の data ではなく最新の編集結果を ref で参照する。
-  // （render の data を読むと、直前の編集が反映される前の状態に対して
-  // 次の編集を適用し、先の編集が保存内容から抜け落ちうる）
-  const postPacksRef = useRef<ContextPack[] | null>(null)
-  // 会話が切り替わったら ref は破棄し、新しく読み込んだ data から再開する
-  useEffect(() => {
-    postPacksRef.current = null
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.session?.id])
-
-  const mutatePostPacks = useCallback(
-    (mutator: (packs: ContextPack[]) => ContextPack[]): Promise<void> | null => {
-      if (!data?.session || data.readOnly) return null
-      const base = postPacksRef.current ?? resolveContextPacks(data.session.meta)
-      const next = mutator(base)
-      postPacksRef.current = next
-      return post.updateSessionMeta({ contextPacks: next, marks: deriveMarksFromPacks(next) })
-    },
-    [data, post]
-  )
-
-  const mutatePacks = useCallback(
-    (mutator: (packs: ContextPack[]) => ContextPack[]): Promise<void> | null => {
-      if (live) {
-        livePacks.mutatePacks(mutator)
-        return null
-      }
-      return mutatePostPacks(mutator)
-    },
-    [live, livePacks, mutatePostPacks]
-  )
-
   // ブロック単位の保存状態。gen は編集のたびに進み、
-  // 完了時に gen が変わっていなければその保存で確定したとみなす
+  // 完了時に gen が変わっていなければその保存で確定したとみなす。
+  // 会話を切り替えても消さない: 未保存の内容はセッション単位で復帰するため、
+  // 失敗表示は切り替え後も意味を持つ（A1）
   const [blockSaveStates, setBlockSaveStates] = useState<Record<string, BlockSaveState>>({})
   const blockSaveGenRef = useRef(new Map<string, number>())
 
@@ -244,8 +211,15 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     setBlockSaveStates((prev) => ({ ...prev, [blockId]: 'saving' }))
     save.then(
       () => {
-        if (blockSaveGenRef.current.get(blockId) !== gen) return
-        setBlockSaveStates((prev) => ({ ...prev, [blockId]: 'saved' }))
+        // 保存は直列化されているため、この成功でそれより前の編集はすべて
+        // ディスクに乗っている。先行する失敗表示は内容が救済済みなので消す
+        setBlockSaveStates((prev) => {
+          const next = Object.fromEntries(
+            Object.entries(prev).filter(([, state]) => state !== 'failed')
+          )
+          if (blockSaveGenRef.current.get(blockId) !== gen) return next
+          return { ...next, [blockId]: 'saved' }
+        })
         // 成功表示だけは短時間で消す。失敗は入力を守るため残す
         setTimeout(() => {
           if (blockSaveGenRef.current.get(blockId) !== gen) return
@@ -264,22 +238,93 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     )
   }, [])
 
-  // 会話の切り替えで保存状態は引き継がない。
-  // 切り替え後の再読込で表示内容はディスクの正に戻るため、古い失敗表示はむしろ誤解を招く
+  // 保存に失敗した編集の退避（セッション単位・ビューから独立）。
+  // 会話を切り替えても破棄せず、戻ってきたときに未保存状態を復帰して再保存する
+  const unsavedPacksRef = useRef(
+    new Map<string, { packs: ContextPack[]; failedBlockIds: Set<string> }>()
+  )
+
+  // 会話後パックの永続化。contextPacks と導出 marks を同じパッチで書き、
+  // session.json を直接読む経路（検索等）とも整合させる
+  // 連続した編集は React の再描画を待たずに次の mutation が走りうるため、
+  // render 時点の data ではなく最新の編集結果を ref で参照する。
+  // （render の data を読むと、直前の編集が反映される前の状態に対して
+  // 次の編集を適用し、先の編集が保存内容から抜け落ちうる）
+  const postPacksRef = useRef<ContextPack[] | null>(null)
+  // 会話が切り替わったら ref は破棄し、新しく読み込んだ data から再開する。
+  // 未保存の退避がある場合は直後の復帰 effect が ref を戻す
   useEffect(() => {
-    setBlockSaveStates({})
-    blockSaveGenRef.current.clear()
+    postPacksRef.current = null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.session?.id])
+
+  const mutatePostPacks = useCallback(
+    (
+      mutator: (packs: ContextPack[]) => ContextPack[],
+      affectedBlockIds: string[] = []
+    ): Promise<void> | null => {
+      if (!data?.session || data.readOnly) return null
+      const sid = data.session.id
+      const base = postPacksRef.current ?? resolveContextPacks(data.session.meta)
+      const next = mutator(base)
+      postPacksRef.current = next
+      const save = post.updateSessionMeta({ contextPacks: next, marks: deriveMarksFromPacks(next) })
+      // セッションの未保存退避。ビューの状態（会話切り替え）に関係なく管理する。
+      // 保存は直列化されているため、成功すればそれより前の内容はすべてディスクに乗っている
+      save.then(
+        () => {
+          unsavedPacksRef.current.delete(sid)
+        },
+        () => {
+          const entry = unsavedPacksRef.current.get(sid) ?? {
+            packs: next,
+            failedBlockIds: new Set<string>()
+          }
+          entry.packs = next
+          for (const id of affectedBlockIds) entry.failedBlockIds.add(id)
+          unsavedPacksRef.current.set(sid, entry)
+        }
+      )
+      for (const id of affectedBlockIds) trackBlockSave(id, save)
+      return save
+    },
+    [data, post, trackBlockSave]
+  )
+
+  // 未保存の編集が残る会話へ戻ってきたとき、内容を復帰して再保存を試みる。
+  // 成功すれば退避は消え、失敗すれば失敗表示が再び出て手動で再試行できる
+  useEffect(() => {
+    const sid = data?.session?.id
+    if (!sid || live || data?.readOnly) return
+    const entry = unsavedPacksRef.current.get(sid)
+    if (!entry) return
+    postPacksRef.current = entry.packs
+    mutatePostPacks((packs) => packs, [...entry.failedBlockIds])
+    // 発火は会話を開いたときだけに制限する（再試行の失敗でループさせない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.session?.id])
+
+  const mutatePacks = useCallback(
+    (
+      mutator: (packs: ContextPack[]) => ContextPack[],
+      affectedBlockIds: string[] = []
+    ): Promise<void> | null => {
+      if (live) {
+        livePacks.mutatePacks(mutator)
+        return null
+      }
+      return mutatePostPacks(mutator, affectedBlockIds)
+    },
+    [live, livePacks, mutatePostPacks]
+  )
 
   // 失敗した保存の再試行。永続化はパック全体の書き換えなので、
   // 現在の内容をそのまま保存し直せば対象ブロックの最新テキストも含まれる
   const retryBlockSave = useCallback(
     (blockId: string): void => {
-      const save = mutatePostPacks((packs) => packs)
-      if (save) trackBlockSave(blockId, save)
+      mutatePostPacks((packs) => packs, [blockId])
     },
-    [mutatePostPacks, trackBlockSave]
+    [mutatePostPacks]
   )
 
   const linesRef = useRef<ConversationLine[]>(lines)
@@ -321,23 +366,24 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     (label: MemoLabel = 'note', atSeconds?: number): string | null => {
       if (readOnly) return null
       const id = crypto.randomUUID()
-      const save = mutatePacks((packs) =>
-        mutateFirstPack(packs, (pack) => ({
-          ...pack,
-          blocks: addBlock(pack.blocks, {
-            id,
-            type: 'memo',
-            label,
-            text: '',
-            ...(atSeconds !== undefined ? { atSeconds } : {}),
-            createdAt: new Date().toISOString()
-          })
-        }))
+      mutatePacks(
+        (packs) =>
+          mutateFirstPack(packs, (pack) => ({
+            ...pack,
+            blocks: addBlock(pack.blocks, {
+              id,
+              type: 'memo',
+              label,
+              text: '',
+              ...(atSeconds !== undefined ? { atSeconds } : {}),
+              createdAt: new Date().toISOString()
+            })
+          })),
+        [id]
       )
-      if (save) trackBlockSave(id, save)
       return id
     },
-    [readOnly, mutatePacks, trackBlockSave]
+    [readOnly, mutatePacks]
   )
 
   const updateBlock = useCallback(
@@ -346,12 +392,13 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
       patch: Partial<Pick<MemoContextBlock, 'text' | 'label'>> & Partial<Pick<QuoteContextBlock, 'note' | 'tag'>>
     ): void => {
       if (readOnly) return
-      const save = mutatePacks((packs) =>
-        mutateFirstPack(packs, (pack) => ({ ...pack, blocks: updateBlockPure(pack.blocks, id, patch) }))
+      mutatePacks(
+        (packs) =>
+          mutateFirstPack(packs, (pack) => ({ ...pack, blocks: updateBlockPure(pack.blocks, id, patch) })),
+        [id]
       )
-      if (save) trackBlockSave(id, save)
     },
-    [readOnly, mutatePacks, trackBlockSave]
+    [readOnly, mutatePacks]
   )
 
   const moveBlock = useCallback(

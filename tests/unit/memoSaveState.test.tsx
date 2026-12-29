@@ -260,4 +260,133 @@ describe('memoSaveState', () => {
       expect(blockCount()).toBe(0)
     })
   })
+
+  it('書き込み成功後に再読込だけ失敗しても保存失敗にしない', async () => {
+    // sessionUpdate は成功するが、その後の sessionLoad を1回だけ失敗させる
+    let current: Session = { ...markedSession, meta: {} }
+    let failNextLoad = false
+    api.sessionLoad = vi.fn().mockImplementation(() => {
+      if (failNextLoad) {
+        failNextLoad = false
+        return Promise.reject(new Error('read failed'))
+      }
+      return Promise.resolve(current)
+    })
+    api.sessionUpdate = vi.fn().mockImplementation((_id: string, patch: MetaPatch) => {
+      if (patch?.meta) current = mergeSessionMeta(current, patch.meta)
+      failNextLoad = true
+      return Promise.resolve(undefined)
+    })
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+
+    const id = await addMemoAndCommit('書き込みは成功するメモ')
+    // 再読込が失敗しても書き込みは成功しているので成功表示になる
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).toContain('保存しました')
+    })
+    expect(screen.getByTestId(`memo-savestate-${id}`).textContent).not.toContain('保存できませんでした')
+  })
+
+  it('失敗後に別の編集の保存が成功すると失敗表示は消える', async () => {
+    const { pending } = controlledMirror({ [SESSION_ID]: { ...markedSession, meta: {} } })
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+
+    await act(async () => {
+      screen.getByTestId('add-memo-block').click()
+    })
+    const el = memoTextarea()
+    const id = el.getAttribute('data-testid')!.replace('memo-text-', '')
+    await resolveOne(pending)
+
+    // テキストの保存を失敗させる
+    fireEvent.change(el, { target: { value: 'いったん失敗するメモ' } })
+    await act(async () => {
+      fireEvent.blur(el)
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await act(async () => {
+      pending.shift()!.reject(new Error('write failed'))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).toContain('保存できませんでした')
+    })
+
+    // 種別ピル切替の保存が成功すれば、直列化でテキストも乗っているため失敗表示は消える
+    await act(async () => {
+      screen.getByTestId(`memo-label-${id}`).click()
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await resolveOne(pending)
+    // 失敗表示は消える（新しい保存の成功表示に変わる）
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).not.toContain('保存できませんでした')
+    })
+  })
+
+  it('保存失敗後に会話を切り替えても未保存の編集が復帰し再保存される', async () => {
+    const OTHER_ID = '20261116_100000_b9c1'
+    const otherSession: Session = {
+      ...markedSession,
+      id: OTHER_ID,
+      meta: { title: '切り替え先の会話' }
+    }
+    const { pending, current } = controlledMirror({
+      [SESSION_ID]: { ...markedSession, meta: {} },
+      [OTHER_ID]: otherSession
+    })
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+
+    // メモを追加してテキストの保存を失敗させる
+    await act(async () => {
+      screen.getByTestId('add-memo-block').click()
+    })
+    const el = memoTextarea()
+    const id = el.getAttribute('data-testid')!.replace('memo-text-', '')
+    await resolveOne(pending)
+    fireEvent.change(el, { target: { value: '持ち越す未保存メモ' } })
+    await act(async () => {
+      fireEvent.blur(el)
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await act(async () => {
+      pending.shift()!.reject(new Error('write failed'))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).toContain('保存できませんでした')
+    })
+
+    // 別の会話へ切り替えてから戻る
+    await selectSession(OTHER_ID)
+    await selectSession()
+
+    // 未保存の内容が復帰し、自動で再保存が発行される
+    await waitFor(() => {
+      expect(memoTextarea().value).toBe('持ち越す未保存メモ')
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await resolveOne(pending)
+
+    // 再保存が成功すれば失敗表示は消え、ディスクにも残る
+    await waitFor(() => {
+      const state = screen.queryByTestId(`memo-savestate-${id}`)
+      expect(state === null || !state.textContent!.includes('保存できませんでした')).toBe(true)
+    })
+    const packs = current[SESSION_ID].meta?.contextPacks ?? []
+    const blocks = packs[0]?.blocks ?? []
+    expect(blocks.some((b) => b.type === 'memo' && b.text === '持ち越す未保存メモ')).toBe(true)
+  })
 })

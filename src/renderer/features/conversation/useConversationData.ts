@@ -223,13 +223,20 @@ export function useConversationData(selection: ConversationSelection | null): {
         if (lastSavedPatchRef.current.get(targetSessionId) === patchKey) return
         await window.electronAPI.sessionUpdate(targetSessionId, { meta })
         lastSavedPatchRef.current.set(targetSessionId, patchKey)
-        const session = await window.electronAPI.sessionLoad(targetSessionId)
-        // 表示反映は同じ会話を開いていて、より新しい編集がない場合だけ
-        setLoadedSession((prev) => {
-          if (!prev || prev.session.id !== targetSessionId) return prev
-          if (editRevisionRef.current !== revision) return prev
-          return { ...prev, session }
-        })
+        // 再読込は表示をサーバー側の正に合わせるための best-effort。
+        // 書き込みは成功しているため、ここが失敗しても保存失敗にはしない
+        // （失敗表示にすると、再試行が重複判定で省かれ未読込のまま成功表示になる）
+        try {
+          const session = await window.electronAPI.sessionLoad(targetSessionId)
+          // 表示反映は同じ会話を開いていて、より新しい編集がない場合だけ
+          setLoadedSession((prev) => {
+            if (!prev || prev.session.id !== targetSessionId) return prev
+            if (editRevisionRef.current !== revision) return prev
+            return { ...prev, session }
+          })
+        } catch {
+          // 楽観反映のままにする。次の編集やジョブ完了時の再読込で追いつく
+        }
       })
       saveChainsRef.current.set(targetSessionId, run)
       try {
