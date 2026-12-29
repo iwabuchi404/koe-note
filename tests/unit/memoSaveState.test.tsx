@@ -389,4 +389,150 @@ describe('memoSaveState', () => {
     const blocks = packs[0]?.blocks ?? []
     expect(blocks.some((b) => b.type === 'memo' && b.text === '持ち越す未保存メモ')).toBe(true)
   })
+
+  it('失敗確定が切り替えより遅れても、復帰時に正しい内容で再保存される', async () => {
+    // レビュー検証シナリオ:
+    // 会話Aで入力 → 保存完了前にBへ移動 → Aに戻る → 失敗確定 → 再試行
+    // で内容が失われないこと
+    const OTHER_ID = '20261116_100000_b9c1'
+    const otherSession: Session = {
+      ...markedSession,
+      id: OTHER_ID,
+      meta: { title: '切り替え先の会話' }
+    }
+    const { pending, current } = controlledMirror({
+      [SESSION_ID]: { ...markedSession, meta: {} },
+      [OTHER_ID]: otherSession
+    })
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+
+    // メモを追加し、テキストを確定（保存は保留のまま）
+    await act(async () => {
+      screen.getByTestId('add-memo-block').click()
+    })
+    const el = memoTextarea()
+    const id = el.getAttribute('data-testid')!.replace('memo-text-', '')
+    await resolveOne(pending)
+    fireEvent.change(el, { target: { value: '遅延失敗から守るメモ' } })
+    await act(async () => {
+      fireEvent.blur(el)
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+
+    // 保存が完了する前に会話Bへ移動し、Aへ戻る
+    await selectSession(OTHER_ID)
+    await selectSession()
+
+    // 復帰時点で入力内容が戻っている（ディスクの空文字に戻らない）
+    await waitFor(() => {
+      expect(memoTextarea().value).toBe('遅延失敗から守るメモ')
+    })
+
+    // ここで元の保存を失敗させる（遅延確定）。
+    // 直列化で復帰時の再保存が後続に乗っているので、それが発行されるまで待つ
+    await act(async () => {
+      pending.shift()!.reject(new Error('write failed'))
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    // 後続の再保存も失敗させ、手動再試行の経路を検証する
+    await act(async () => {
+      pending.shift()!.reject(new Error('write failed again'))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).toContain('保存できませんでした')
+    })
+    // 失敗確定後も入力内容は残っている
+    expect(memoTextarea().value).toBe('遅延失敗から守るメモ')
+
+    // 手動で再試行: 退避した内容で保存され、空文字で上書きされない
+    await act(async () => {
+      screen.getByTestId(`memo-saveretry-${id}`).click()
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await resolveOne(pending)
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).toContain('保存しました')
+    })
+    const packs = current[SESSION_ID].meta?.contextPacks ?? []
+    const blocks = packs[0]?.blocks ?? []
+    expect(blocks.some((b) => b.type === 'memo' && b.text === '遅延失敗から守るメモ')).toBe(true)
+  })
+
+  it('別セッションの保存成功では失敗表示が消えない', async () => {
+    // 会話Aを表示したまま、完了待ちだった会話Bの保存が成功しても
+    // Aの失敗表示は残っていなければならない（直列化はセッション単位）
+    const OTHER_ID = '20261116_100000_b9c1'
+    const otherSession: Session = {
+      ...markedSession,
+      id: OTHER_ID,
+      meta: { title: '会話B' }
+    }
+    const { pending } = controlledMirror({
+      [SESSION_ID]: { ...markedSession, meta: {} },
+      [OTHER_ID]: otherSession
+    })
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+
+    // 会話Bでメモを追加しテキストを確定。テキストの保存は保留のままにする
+    await selectSession(OTHER_ID)
+    await act(async () => {
+      screen.getByTestId('add-memo-block').click()
+    })
+    const elB = memoTextarea()
+    await act(async () => {})
+    // B の追加保存だけ先に解決する
+    const saveAddB = pending.shift()!
+    await act(async () => {
+      saveAddB.resolve()
+    })
+    fireEvent.change(elB, { target: { value: 'Bのメモ' } })
+    await act(async () => {
+      fireEvent.blur(elB)
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    const saveTextB = pending.shift()!
+
+    // 会話Aへ移り、メモを追加してテキストの保存を失敗させる
+    await selectSession()
+    await act(async () => {
+      screen.getByTestId('add-memo-block').click()
+    })
+    const elA = memoTextarea()
+    const idA = elA.getAttribute('data-testid')!.replace('memo-text-', '')
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await resolveOne(pending)
+    fireEvent.change(elA, { target: { value: 'Aの失敗するメモ' } })
+    await act(async () => {
+      fireEvent.blur(elA)
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+    await act(async () => {
+      pending.shift()!.reject(new Error('write failed'))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${idA}`).textContent).toContain('保存できませんでした')
+    })
+
+    // Aを表示したままBの保存を成功させる。Aの失敗表示は残るべき
+    await act(async () => {
+      saveTextB.resolve()
+    })
+    await act(async () => {})
+    expect(screen.getByTestId(`memo-savestate-${idA}`).textContent).toContain('保存できませんでした')
+  })
 })
