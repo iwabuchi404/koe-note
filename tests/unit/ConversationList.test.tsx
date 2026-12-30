@@ -14,7 +14,7 @@ import { installElectronAPI, type ElectronAPIMock } from '../mocks/electronAPI'
 import { WorkspaceProvider, useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import { SettingsProvider } from '@renderer/features/settings/SettingsContext'
 import { AudioImportProvider } from '@renderer/features/library/AudioImportContext'
-import { RecordingProvider } from '@renderer/features/recording/RecordingContext'
+import { RecordingProvider, useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import ConversationList from '@renderer/features/library/ConversationList'
 import { createSession, type Session } from '@shared/session'
 import { DEFAULT_ENCODING } from '@shared/audioFormat'
@@ -420,5 +420,85 @@ describe('行メニューの操作', () => {
       expect(api.deleteFile).toHaveBeenCalledWith('recording_20261122.mp3')
     )
     expect(api.deleteFile).toHaveBeenCalledWith('recording_20261122.trans.txt')
+  })
+})
+
+describe('1b-2: 録音中セッションの削除保護（UI）', () => {
+  // 録音コンテキストを操作するプローブ
+  let recordingCtx: ReturnType<typeof useRecordingContext> | null = null
+  const RecordingProbe = (): null => {
+    recordingCtx = useRecordingContext()
+    return null
+  }
+
+  const renderListWithRecording = (sessions: Session[]) => {
+    api = installElectronAPI({
+      sessionList: vi.fn().mockResolvedValue(sessions),
+      getFileList: vi.fn().mockResolvedValue([]),
+      sessionCreate: vi.fn().mockResolvedValue({ id: SESSION_ID }),
+      getMicrophoneAccess: vi.fn().mockResolvedValue('granted')
+    })
+    render(
+      <SettingsProvider>
+        <RecordingProvider>
+          <WorkspaceProvider>
+            <AudioImportProvider>
+              <RecordingProbe />
+              <ConversationList />
+            </AudioImportProvider>
+          </WorkspaceProvider>
+        </RecordingProvider>
+      </SettingsProvider>
+    )
+  }
+
+  const startRecording = async () => {
+    const { act } = await import('@testing-library/react')
+    await act(async () => {
+      await recordingCtx!.startRecording({
+        recordingSettings: {
+          source: 'microphone',
+          deviceId: undefined,
+          chunkSize: 64,
+          chunkDuration: 3.0,
+          chunkSizeMode: 'duration',
+          format: 'wav'
+        },
+        transcriptionSettings: { enabled: false, serverUrl: '', language: 'ja', model: 'small' }
+      })
+    })
+  }
+
+  it('録音中のセッションは削除ボタンが無効化され削除されない', async () => {
+    const other = { ...buildSession('別の会話'), id: '20261123-150000-cd34' }
+    renderListWithRecording([buildSession('朝会メモ'), other])
+    await screen.findByText('朝会メモ')
+    await startRecording()
+    // 録音中のセッションが保護対象になっている
+    expect(recordingCtx!.protectedSessionId).toBe(SESSION_ID)
+
+    // 保護対象の行メニューでは削除が無効化される
+    const menuButtons = screen.getAllByTestId('item-menu-btn')
+    fireEvent.click(menuButtons[0])
+    const deleteButton = screen.getByTestId('item-delete') as HTMLButtonElement
+    expect(deleteButton.disabled).toBe(true)
+    expect(deleteButton.title).toContain('削除できません')
+
+    // 無関係な過去セッションは削除できる
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await screen.findByText('別の会話')
+  }, 15000)
+
+  it('録音していないときは同じセッションを削除できる', async () => {
+    renderListWithRecording([buildSession('朝会メモ')])
+    await screen.findByText('朝会メモ')
+    expect(recordingCtx!.protectedSessionId).toBeNull()
+
+    fireEvent.click(screen.getByTestId('item-menu-btn'))
+    const deleteButton = screen.getByTestId('item-delete') as HTMLButtonElement
+    expect(deleteButton.disabled).toBe(false)
+    fireEvent.click(deleteButton)
+    fireEvent.click(screen.getByTestId('item-delete-go'))
+    await waitFor(() => expect(api.sessionDelete).toHaveBeenCalledWith(SESSION_ID))
   })
 })
