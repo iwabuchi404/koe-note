@@ -127,6 +127,31 @@ describe('RecordingSession', () => {
     expect(store.chunks[1].chunkNumber).toBe(2)
   })
 
+  it('同一チャンク番号の再試行は採番済みの位置を再利用し二重加算しない（1a-2）', async () => {
+    const { store, session } = makeSession()
+    await session.start(SINGLE_CONFIG)
+
+    // 1つ目を保存し、2つ目の最初の試行が失敗した体で再試行する
+    await session.appendChunk('microphone', 1, new Uint8Array(16000).buffer, '2026-11-15T13:42:01.000Z')
+    await session.appendChunk('microphone', 2, new Uint8Array(16000).buffer, '2026-11-15T13:42:02.000Z')
+      .catch(() => undefined) // 1回目の試行が失敗しても採番は済んでいる
+    await session.appendChunk('microphone', 2, new Uint8Array(16000).buffer, '2026-11-15T13:42:02.000Z')
+    // 再試行の成功後に後続チャンクが来る
+    await session.appendChunk('microphone', 3, new Uint8Array(16000).buffer, '2026-11-15T13:42:03.000Z')
+
+    // 再送分の offset/duration は最初の試行と同じ（加算されない）
+    const retries = store.chunks.filter((c) => c.chunkNumber === 2)
+    expect(retries.length).toBeGreaterThanOrEqual(2)
+    for (const c of retries) {
+      expect(c.audioOffsetSeconds).toBe(1)
+      expect(c.durationSeconds).toBe(1)
+    }
+    // 後続チャンクは再試行の影響を受けず正しい位置に乗る
+    const third = store.chunks.find((c) => c.chunkNumber === 3)
+    expect(third?.audioOffsetSeconds).toBe(2)
+    expect(third?.durationSeconds).toBe(1)
+  })
+
   it('appendTranscription: チャンク位置を持つセグメントとして保存する', async () => {
     const { store, session } = makeSession()
     await session.start(SINGLE_CONFIG)

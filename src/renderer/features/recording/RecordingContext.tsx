@@ -23,6 +23,15 @@ import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFacto
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
 
+// 1a-2: 保存障害対策の定数。
+// 保持上限はメモリ保護が目的: mp3(約48KB/3sチャンク)では件数上限が先に効き
+// 約15分・14MB、wav(約265KB/3s)ではバイト上限が先に効く。どちらも
+// 一時障害の回復待ちとして十分で、Electron アプリの許容メモリ内に収まる。
+// drain 待ちの上限は、利用者の停止操作を無限待ちにしないための値
+const RETENTION_BYTES_LIMIT = 64 * 1024 * 1024
+const RETENTION_COUNT_LIMIT = 300
+const DRAIN_WAIT_MS = 30000
+
 /** 録音開始失敗の種類（バナーの追加アクションを決める） */
 export type StartErrorKind = 'micPermission'
 
@@ -95,6 +104,9 @@ interface RecordingContextType {
   isRecording: boolean
   /** 開始処理中（デバイス取得・エンジン接続待ち）。録音開始まで数秒かかる */
   isStarting: boolean
+  /** 音声保存の健全性（A8）。ok: 保存待ちなし。retrying: 一時失敗で再試行中
+   * （録音継続・データ保持）。actionRequired: 保持上限で安全停止。利用者の対応が必要 */
+  saveHealth: 'ok' | 'retrying' | 'actionRequired'
   /** 直近の開始失敗メッセージ（非録音時にエラーバナーで表示する） */
   startError: string | null
   /** 開始失敗の種類。micPermission のときバナーに「マイクの設定を開く」を出す */
@@ -203,6 +215,29 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }>>([])
   const sessionPumpRunningRef = useRef(false)
   const sessionPumpPromiseRef = useRef<Promise<void>>(Promise.resolve())
+  // ---- 1a-2: 保存障害対策 ----
+  // 未保存チャンクの保持バイト数（メモリ上限の管理用。push/shift で増減する）
+  const pendingChunkBytesRef = useRef(0)
+  // 先頭チャンクの連続失敗回数（バックオフ用。成功で 0 に戻る）
+  const chunkRetryCountRef = useRef(0)
+  // 失敗の初回だけエラー記録するためのフラグ（再試行ごとにエラーを増やさない）
+  const chunkFailureLoggedRef = useRef(false)
+  // 音声保存の健全性。retrying: 一時失敗で再試行中（録音継続）。
+  // actionRequired: 保持上限に達し安全停止した（利用者の対応が必要）
+  const [saveHealth, setSaveHealth] = useState<'ok' | 'retrying' | 'actionRequired'>('ok')
+  // 保持上限による自動停止の多重発火防止
+  const autoStopTriggeredRef = useRef(false)
+  // 停止処理の共有（二重停止でサービス停止・finalize が二重に走らないように: A3）
+  const stopPromiseRef = useRef<Promise<Blob | null> | null>(null)
+  // 停止要求で確定した終了時刻・録音時間（drain 後の finalize で使う）
+  const stopEndedAtRef = useRef<string | null>(null)
+  const stopDurationRef = useRef(0)
+  // drain 後の finalize 多重実行防止
+  const finalizeRunningRef = useRef(false)
+  // 相互参照の解決用（handleChunkReady→stopRecording、pump→finalizeStoppedSession
+  // は定義順の関係で直接参照できないため、レンダー時に代入して使う）
+  const stopRecordingRef = useRef<(() => Promise<Blob | null>) | null>(null)
+  const finalizeStoppedSessionRef = useRef<(() => Promise<void>) | null>(null)
 
   // エラー追加ヘルパー
   const addError = useCallback((type: 'recording' | 'transcription' | 'encoding', message: string) => {
@@ -246,17 +281,45 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 item.recordedAt,
                 item.durationSeconds
               )
+              // 成功時だけ先頭を外す。再試行は usecase/main 双方で冪等なので、
+              // 同じ chunkNumber の再送で offset 二重加算や重複登録は起きない
+              pendingSessionChunksRef.current.shift()
+              pendingChunkBytesRef.current -= item.blob.size
+              chunkRetryCountRef.current = 0
+              chunkFailureLoggedRef.current = false
+              if (pendingSessionChunksRef.current.length === 0) {
+                setSaveHealth((h) => (h === 'retrying' ? 'ok' : h))
+              }
             } catch (error) {
-              const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッション保存失敗: ${error instanceof Error ? error.message : String(error)}`
-              addError('recording', errorMessage)
+              // 失敗したチャンクは破棄せず先頭に保持し、バックオフで再試行する
+              // （A1/A2: 保存できていないデータを保存済みとして扱わない）。
+              // 2s → 5s → 10s（cap）。再試行中も後続チャンクはキューに溜まり、
+              // 順序を保ったまま先頭の回復を待つ。保持はメモリ上限で制限し、
+              // 上限到達時は取り込みを安全停止する（handleChunkReady 側）
+              chunkRetryCountRef.current += 1
+              if (!chunkFailureLoggedRef.current) {
+                chunkFailureLoggedRef.current = true
+                const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッション保存失敗（再試行中）: ${error instanceof Error ? error.message : String(error)}`
+                addError('recording', errorMessage)
+              }
+              setSaveHealth((h) => (h === 'actionRequired' ? h : 'retrying'))
+              const delayMs =
+                chunkRetryCountRef.current <= 1
+                  ? 2000
+                  : chunkRetryCountRef.current === 2
+                    ? 5000
+                    : 10000
+              await new Promise((resolve) => setTimeout(resolve, delayMs))
             }
-            pendingSessionChunksRef.current.shift()
           } else {
             const item = pendingSessionTranscriptionsRef.current[0]
             try {
               await session.appendTranscription(item.sourceId, item.chunkNumber, item.text)
               logger.info(`グローバル録音 [${item.sourceId}] チャンク#${item.chunkNumber}セッションtranscript保存完了`)
             } catch (error) {
+              // transcript 保存は全体書き換えの冪等操作で、後続セグメントの保存や
+              // finalize の全体保存・fill 補完で自然に治癒される。
+              // 音声保存を妨げないよう再試行はせず、記録だけ残して次へ進む
               const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッションtranscript保存失敗: ${error instanceof Error ? error.message : String(error)}`
               addError('transcription', errorMessage)
             }
@@ -271,6 +334,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
         ) {
           pumpSessionQueues()
+        } else if (
+          recordingSessionRef.current &&
+          stopEndedAtRef.current &&
+          pendingSessionChunksRef.current.length === 0 &&
+          pendingSessionTranscriptionsRef.current.length === 0
+        ) {
+          // drain 完了: 停止済みでキューが空になった。
+          // 停止時のdrain待ちが打ち切られていた場合でもここで確定に進む
+          void finalizeStoppedSessionRef.current?.()
         }
       }
     })()
@@ -320,6 +392,32 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         recordedAt: new Date(event.timestamp).toISOString(),
         durationSeconds: event.durationSeconds
       })
+      pendingChunkBytesRef.current += event.size
+      // 保持上限: 64MB または 300 チャンク（先に達した方）。
+      // 保存障害が継続してもメモリが無制限に増えないようにし、
+      // 上限到達時は古いチャンクを黙って破棄するのではなく、
+      // データを保持したまま取り込みを安全停止して再試行を継続する（A1/A2）。
+      // mp3(約48KB/3s)では件数上限が先に効き約15分・14MB、
+      // wav(約265KB/3s)ではバイト上限が先に効き約12分以内に収まる
+      if (
+        !autoStopTriggeredRef.current &&
+        (pendingChunkBytesRef.current >= RETENTION_BYTES_LIMIT ||
+          pendingSessionChunksRef.current.length >= RETENTION_COUNT_LIMIT) &&
+        recordingSessionRef.current
+      ) {
+        autoStopTriggeredRef.current = true
+        setSaveHealth('actionRequired')
+        addError(
+          'recording',
+          '音声の保存が追いつかないため録音を安全に停止しました。' +
+            '未保存の音声は保持したまま保存を再試行しています。保存先の空き容量とアクセス可否を確認してください'
+        )
+        // 停止は排他制御された stopRecording に任せる（取り込みが止まれば
+        // メモリは増えず、ポンプの再試行でdrainが進む）
+        void stopRecordingRef.current?.().catch((error) => {
+          logger.error(`保持上限到達時の自動停止に失敗: ${error instanceof Error ? error.message : String(error)}`)
+        })
+      }
       pumpSessionQueues()
     }
   }, [addError, pumpSessionQueues])
@@ -411,6 +509,23 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       logger.warn('既に録音中です')
       return null
     }
+    // 未保存の音声が残っている間は新しい録音を開始しない（A1/A2）。
+    // 前回の停止時にdrainが間に合わなかった場合、保持キューとセッションは
+    // 残ったままバックグラウンドで再試行されている。ここで開始を許すと
+    // キューを破棄するか混入するかの二者択一になり、どちらもデータを失う
+    if (
+      recordingSessionRef.current ||
+      pendingSessionChunksRef.current.length > 0 ||
+      pendingSessionTranscriptionsRef.current.length > 0
+    ) {
+      const message =
+        '前回の録音で保存できていない音声があります。保存の再試行が完了するまで' +
+        '新しい録音を開始できません。保存先の空き容量とアクセス可否を確認してください'
+      addError('recording', message)
+      setStartError(message)
+      setStartErrorKind(null)
+      return null
+    }
     startingRef.current = true
     setIsStarting(true)
     setStartError(null)
@@ -492,9 +607,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // v2 セッションは全ソースの起動成功後に作成する（開始失敗で
       // ゴミセッションが sessions/ に残らないようにするため）
       recordingSessionRef.current = null
-      // 前回の保持キューも破棄する（開始失敗で残った分が混入しないよう）
+      // 開始前のガードで未保存が無いことを確認済みだが、開始失敗で残った
+      // 空のキューを念のため初期化する（保存データの破棄ではない）
       pendingSessionChunksRef.current = []
       pendingSessionTranscriptionsRef.current = []
+      pendingChunkBytesRef.current = 0
+      chunkRetryCountRef.current = 0
+      chunkFailureLoggedRef.current = false
+      autoStopTriggeredRef.current = false
+      setSaveHealth('ok')
 
       // 残存サービスの後始末。停止漏れ（二重開始や停止失敗）で残った
       // サービスは録音・文字起こし送信を続けて新しいセッションに混入する
@@ -706,8 +827,60 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile, pumpSessionQueues])
 
+  // drain 完了後にセッションを確定して後始末する共通処理。
+  // 停止時にキューが間に合えばインラインで、間に合わなければ
+  // ポンプが空になった時点でバックグラウンドから呼ばれる。
+  // 多重実行は finalizeRunningRef で防ぐ
+  const finalizeStoppedSession = useCallback(async (): Promise<void> => {
+    const session = recordingSessionRef.current
+    if (!session || finalizeRunningRef.current || !stopEndedAtRef.current) {
+      return
+    }
+    finalizeRunningRef.current = true
+    // finalize できるのは作成済みセッションだけなので id は存在する
+    const finishedSessionId = session.id
+    const endedAt = stopEndedAtRef.current
+    if (!endedAt || !finishedSessionId) {
+      finalizeRunningRef.current = false
+      return
+    }
+    try {
+      await session.finalize(endedAt, stopDurationRef.current)
+
+      // 末尾欠落の自動補完（失敗はログのみ）
+      if (currentConfigRef.current.transcriptionSettings.enabled) {
+        const settings = currentConfigRef.current.transcriptionSettings
+        void enqueueMissingLiveChunkFill(finishedSessionId, settings).catch((error) =>
+          logger.warn('末尾チャンクの自動補完に失敗:', error)
+        )
+      }
+
+      // 確定できたので後始末する（ここまで来た時点で保持キューは空）
+      recordingSessionRef.current = null
+      stopEndedAtRef.current = null
+      pendingSessionChunksRef.current = []
+      pendingSessionTranscriptionsRef.current = []
+      pendingChunkBytesRef.current = 0
+      chunkRetryCountRef.current = 0
+      chunkFailureLoggedRef.current = false
+      setSaveHealth('ok')
+      setRecordingFile(null)
+    } catch (error) {
+      const errorMessage = `セッション確定失敗: ${error instanceof Error ? error.message : String(error)}`
+      addError('recording', errorMessage)
+    } finally {
+      finalizeRunningRef.current = false
+    }
+  }, [addError, setRecordingFile])
+
   // 録音停止
   const stopRecording = useCallback(async (): Promise<Blob | null> => {
+    // 二重停止は進行中の処理を共有する（自動停止と利用者操作の競合、
+    // 連打などでサービス停止・finalize が二重に走らないように: A3）
+    if (stopPromiseRef.current) {
+      return stopPromiseRef.current
+    }
+    stopPromiseRef.current = (async (): Promise<Blob | null> => {
     try {
       if (audioWorkletServicesRef.current.size === 0) {
         addError('recording', '録音サービスが初期化されていません')
@@ -745,60 +918,73 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         })
       }))
 
-      // v2 セッションを締める（dual-write。失敗しても停止処理は継続する）
-      // その前に保持キューのポンプを空になるまで待つ（停止時の最終フラッシュ分を
-      // 取りこぼさない。セッションが無い場合は流れないので待たない）
-      const finishedSessionId = recordingSessionRef.current?.id ?? null
+      // 停止要求の確定情報を記録する（drain 後の確定処理で使う。
+      // stopEndedAtRef の存在が「停止済み・確定待ち」の印になる）
+      stopEndedAtRef.current = new Date(stoppedAt).toISOString()
+      stopDurationRef.current = recordingStartTimeRef.current
+        ? (stoppedAt - recordingStartTimeRef.current) / 1000
+        : 0
+
+      // 保持キューのdrainを待つが、保存障害が続いている場合に無限待ちに
+      // ならないよう30秒で打ち切る。間に合えばここで確定し、間に合わなければ
+      // データを保持したままバックグラウンドの再試行に委ね、drain 完了時に
+      // finalizeStoppedSession が確定する（未保存音声を破棄しない: A1/A2）
+      const drainDeadline = Date.now() + DRAIN_WAIT_MS
       while (
         recordingSessionRef.current &&
-        (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
+        (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0) &&
+        Date.now() < drainDeadline
       ) {
         pumpSessionQueues()
-        await sessionPumpPromiseRef.current
+        await Promise.race([
+          sessionPumpPromiseRef.current,
+          new Promise((resolve) => setTimeout(resolve, Math.max(1, drainDeadline - Date.now())))
+        ])
       }
-      try {
-        const endedAt = new Date(stoppedAt).toISOString()
-        const elapsed = recordingStartTimeRef.current
-          ? (stoppedAt - recordingStartTimeRef.current) / 1000
-          : 0
-        await recordingSessionRef.current?.finalize(endedAt, elapsed)
-      } catch (error) {
-        const errorMessage = `セッション確定失敗: ${error instanceof Error ? error.message : String(error)}`
-        addError('recording', errorMessage)
-      }
-      recordingSessionRef.current = null
-
-      // 末尾欠落の自動補完（失敗はログのみ。停止処理は妨げない）
-      if (finishedSessionId && currentConfigRef.current.transcriptionSettings.enabled) {
-        const settings = currentConfigRef.current.transcriptionSettings
-        void enqueueMissingLiveChunkFill(finishedSessionId, settings).catch((error) =>
-          logger.warn('末尾チャンクの自動補完に失敗:', error)
+      const drained =
+        pendingSessionChunksRef.current.length === 0 &&
+        pendingSessionTranscriptionsRef.current.length === 0
+      if (recordingSessionRef.current && drained) {
+        await finalizeStoppedSession()
+      } else if (recordingSessionRef.current) {
+        addError(
+          'recording',
+          '音声の保存が完了していないため、バックグラウンドで保存を継続します。' +
+            '完了するまでアプリを終了しないでください'
         )
       }
 
-      // サービスクリーンアップ
+      // サービスクリーンアップ（取り込み系は確定の有無に関わらず解放する。
+      // 未保存データは保持キューとセッション参照に残り、再試行が継続する）
       audioWorkletServicesRef.current = new Map()
       statsBySourceRef.current = new Map()
       chunkOffsetsBySourceRef.current = new Map()
       chunkSkewBySourceRef.current = new Map()
-      pendingSessionChunksRef.current = []
-      pendingSessionTranscriptionsRef.current = []
       recordingStartTimeRef.current = 0
+      if (!recordingSessionRef.current) {
+        // 確定済みならキュー参照も空（finalizeStoppedSession で処理済み）
+        pendingSessionChunksRef.current = []
+        pendingSessionTranscriptionsRef.current = []
+        // 左ペインとの連携: 録音中状態をクリア
+        setRecordingFile(null)
+      }
 
-      // 左ペインとの連携: 録音中状態をクリア
-      setRecordingFile(null)
-
-      // 左ペインは setRecordingFile(null) の変更で自動更新される
-
-      logger.info('グローバル録音システム停止完了', { finalBlobSize: finalBlob.size })
+      logger.info('グローバル録音システム停止完了', { finalBlobSize: finalBlob.size, drained })
       return finalBlob
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
       addError('recording', `録音停止失敗: ${errorMessage}`)
       return null
+    } finally {
+      stopPromiseRef.current = null
     }
-  }, [addError, setRecordingFile, pumpSessionQueues])
+    })()
+    return stopPromiseRef.current
+  }, [addError, setRecordingFile, pumpSessionQueues, finalizeStoppedSession])
+
+  stopRecordingRef.current = stopRecording
+  finalizeStoppedSessionRef.current = finalizeStoppedSession
 
   // 設定更新
   const updateConfig = useCallback((newConfig: Partial<AdvancedRecordingConfig>) => {
@@ -915,6 +1101,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     recordingData,
     isRecording: recordingData.isRecording,
     isStarting,
+    saveHealth,
     startError,
     startErrorKind,
     clearStartError,

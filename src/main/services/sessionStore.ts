@@ -180,10 +180,35 @@ export function appendSessionChunk(
     throw new Error(`セッション ${req.sessionId} にソース ${req.sourceId} がありません`)
   }
 
+  // 冪等性: 保存対象は (sessionId, sourceId, chunkNumber) で一意に識別する。
+  // manifest に同じ番号があれば再送とみなし、内容が一致すれば成功 no-op、
+  // 異なれば黙って上書きせずエラーにする（A2）
+  if (req.chunkNumber !== undefined) {
+    const existing = source.audio.chunks.find((c) => c.chunkNumber === req.chunkNumber)
+    if (existing) {
+      const identical =
+        existing.bytes === req.data.length &&
+        existing.audioOffsetSeconds === req.audioOffsetSeconds &&
+        existing.durationSeconds === req.durationSeconds
+      if (identical) {
+        return { file: existing.file, session }
+      }
+      throw new Error(
+        `セッション ${req.sessionId} [${req.sourceId}] チャンク#${req.chunkNumber} は` +
+          '既に異なる内容で保存されています'
+      )
+    }
+  }
+
   // 1) チャンクファイルを書く（不変ファイル。tmp→rename）
-  //    番号は manifest 件数ではなく実在ファイルも見て決める
-  //    （json 更新失敗で残った原本を次のチャンクで上書きしないため）
-  const chunkIndex = nextChunkFileIndex(sessionDir(rootDir, req.sessionId), source)
+  //    chunkNumber が渡される場合はファイル名もその番号から決める:
+  //    rename 成功後に manifest 更新だけ失敗した場合の再送が
+  //    同じ名前に同内容を書くため冪等になり、孤立ファイルを増やさない。
+  //    chunkNumber の無い旧クライアントのために従来の採番も残す
+  const chunkIndex =
+    req.chunkNumber !== undefined
+      ? req.chunkNumber - 1
+      : nextChunkFileIndex(sessionDir(rootDir, req.sessionId), source)
   const fileName = `chunk_${String(chunkIndex).padStart(3, '0')}.${source.audio.format}`
   const chunkPath = path.join(sessionDir(rootDir, req.sessionId), source.audio.dir, fileName)
   const chunkDir = path.dirname(chunkPath)

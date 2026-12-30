@@ -770,3 +770,101 @@ describe('exportSessionAudio', () => {
     ).toThrow()
   })
 })
+
+// =============================================================================
+// appendSessionChunk の冪等性（1a-2）
+// =============================================================================
+
+describe('appendSessionChunk の冪等性', () => {
+  const appendNumbered = (
+    sessionId: string,
+    chunkNumber: number,
+    bytes: number[],
+    offset = 0,
+    sourceId = 'microphone'
+  ) =>
+    appendSessionChunk(sessionsDir, {
+      sessionId,
+      sourceId,
+      chunkNumber,
+      data: new Uint8Array(bytes),
+      audioOffsetSeconds: offset,
+      durationSeconds: 3,
+      recordedAt: '2026-11-15T13:42:00.000Z'
+    })
+
+  const readRaw = (sessionId: string) =>
+    JSON.parse(fs.readFileSync(path.join(sessionsDir, sessionId, 'session.json'), 'utf-8'))
+
+  it('同一内容の再送は成功 no-op で重複登録しない（IPC応答失敗後の再試行）', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    const first = appendNumbered(session.id, 1, [82, 73, 70, 70])
+    // IPC 応答だけ失われた体で同じチャンクを再送する
+    const second = appendNumbered(session.id, 1, [82, 73, 70, 70])
+
+    expect(second.file).toBe(first.file)
+    const raw = readRaw(session.id)
+    expect(raw.sources[0].audio.chunks).toHaveLength(1)
+    expect(raw.sources[0].audio.chunks[0].chunkNumber).toBe(1)
+    // 録音時間が二重加算されていない
+    expect(raw.recording.durationSeconds).toBe(3)
+  })
+
+  it('同じ番号で内容が異なる再送は黙って上書きせずエラーにする', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+
+    expect(() => appendNumbered(session.id, 1, [1, 2, 3, 4, 5])).toThrow(/既に異なる内容/)
+    // 元の内容が壊れていない
+    const chunkPath = path.join(sessionsDir, session.id, 'audio/microphone/chunk_000.wav')
+    expect(fs.readFileSync(chunkPath)).toEqual(Buffer.from([82, 73, 70, 70]))
+    expect(readRaw(session.id).sources[0].audio.chunks).toHaveLength(1)
+  })
+
+  it('offset/duration が異なる再送も不一致としてエラーにする', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70], 0)
+
+    expect(() => appendNumbered(session.id, 1, [82, 73, 70, 70], 3)).toThrow(/既に異なる内容/)
+  })
+
+  it('chunkNumber 指定ではファイル名が番号から決まる（連番と一致）', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    const r1 = appendNumbered(session.id, 1, [82, 73, 70, 70])
+    const r2 = appendNumbered(session.id, 2, [82, 73, 70, 70], 3)
+    expect(r1.file).toBe('audio/microphone/chunk_000.wav')
+    expect(r2.file).toBe('audio/microphone/chunk_001.wav')
+  })
+
+  it('rename 成功後に manifest 更新だけ失敗した状態から再送で整合性が回復する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    // 「ファイルだけ残り manifest に無い」状態を再現する
+    const orphanDir = path.join(sessionsDir, session.id, 'audio/microphone')
+    fs.mkdirSync(orphanDir, { recursive: true })
+    fs.writeFileSync(path.join(orphanDir, 'chunk_000.wav'), Buffer.from([82, 73, 70, 70]))
+
+    // 再送: manifest に登録され、ファイル名がぶつからず内容も正しい
+    const result = appendNumbered(session.id, 1, [82, 73, 70, 70])
+    expect(result.file).toBe('audio/microphone/chunk_000.wav')
+
+    const raw = readRaw(session.id)
+    expect(raw.sources[0].audio.chunks).toHaveLength(1)
+    const chunkPath = path.join(sessionsDir, session.id, result.file)
+    expect(fs.readFileSync(chunkPath)).toEqual(Buffer.from([82, 73, 70, 70]))
+    // 孤立ファイルが別番号で二重に残っていない
+    expect(fs.readdirSync(orphanDir).filter((f) => f.endsWith('.wav'))).toEqual(['chunk_000.wav'])
+  })
+
+  it('順序どおりの複数チャンクは manifest・ファイルともに一貫する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70], 0)
+    appendNumbered(session.id, 2, [1, 2, 3, 4], 3)
+    appendNumbered(session.id, 3, [5, 6, 7, 8], 6)
+
+    const raw = readRaw(session.id)
+    const chunks = raw.sources[0].audio.chunks
+    expect(chunks.map((c: { chunkNumber: number }) => c.chunkNumber)).toEqual([1, 2, 3])
+    expect(chunks.map((c: { audioOffsetSeconds: number }) => c.audioOffsetSeconds)).toEqual([0, 3, 6])
+    expect(raw.recording.durationSeconds).toBe(9)
+  })
+})

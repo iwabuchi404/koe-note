@@ -211,9 +211,18 @@ export class RecordingSession {
     const durationSeconds =
       measuredDurationSeconds ??
       durationFromBytes(bytes, state.config.format, state.config.encoding)
-    const offsetSeconds = state.nextOffsetSeconds
-    state.nextOffsetSeconds = roundSeconds(offsetSeconds + durationSeconds)
-    state.chunkTimings.set(chunkNumber, { offsetSeconds, durationSeconds })
+    // 同一チャンク番号の再試行では採番済みの位置を再利用する
+    // （最初の試行で既に nextOffsetSeconds を進めているため、
+    // ここで再計算すると offset/duration が二重加算される: A2）
+    const registered = state.chunkTimings.get(chunkNumber)
+    let offsetSeconds: number
+    if (registered) {
+      offsetSeconds = registered.offsetSeconds
+    } else {
+      offsetSeconds = state.nextOffsetSeconds
+      state.nextOffsetSeconds = roundSeconds(offsetSeconds + durationSeconds)
+      state.chunkTimings.set(chunkNumber, { offsetSeconds, durationSeconds })
+    }
 
     // 先にタイミングを登録する。後で来た pending 結果に位置を付けられる
     await this.store.appendChunk({
