@@ -91,9 +91,13 @@ function installEngine() {
   type Listener = (event: ChunkTranscriptionResult & { connectionId: string }) => void
   const listeners = new Set<Listener>()
   const send = vi.fn(async ({ chunkNumber }: { chunkNumber: number }, connectionId: string) => {
+    // connectionId は録音ごとに一意（uuid:track）になったため、
+    // 識別用のマーカー文字列はトラック部分だけを使う。
+    // ルーティング自体は完全な connectionId で行われる
+    const marker = connectionId.includes(':') ? connectionId.split(':').pop() : connectionId
     setTimeout(() => {
       for (const notify of listeners) {
-      notify({ connectionId, chunkNumber, text: connectionId + '-' + chunkNumber,
+      notify({ connectionId, chunkNumber, text: marker + '-' + chunkNumber,
         timestamp: Date.now(), segments: [] })
       }
     }, 50)
@@ -180,7 +184,11 @@ it.each([
       expect(pcm.length).toBe(44100)
       expect(pcm.every(x => x === (id === 'desktop' ? -16383 : 16383))).toBe(true)
     }
-    const connection = source === 'separate' ? id : 'default'
+    // 期待値の変更理由（A6 混入防止）: connectionId は録音ごとに一意の
+    // `uuid:track` 形式になり、単一音源でも 'default' ではなくトラック名を
+    // 含む。ハーネスはマーカーにトラック部分を使うため、期待値は全音源で
+    // トラック id になる
+    const connection = id
     const saved = sessionStore.saveTranscript.mock.calls.map(([, t]) => t).filter(t => t.sourceId === id).at(-1)
     expect.soft(saved?.segments.map((s: { text: string }) => s.text) ?? [], id + ' transcript')
       .toEqual(numbers.map(n => connection + '-' + n))

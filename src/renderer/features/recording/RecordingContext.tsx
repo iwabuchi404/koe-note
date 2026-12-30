@@ -730,10 +730,20 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // finalizing（未保存データの保存・確定中）での拒否は、
     // 利用者が対応できるよう具体的な理由を示す
     // 操作可能条件の正本は recordingLifecycle の純粋関数（1b-1）。
-    // UI の無効化と処理入口で同じ判定を使う
-    if (!canStartRecording(phaseRef.current, false)) {
+    // UI の無効化と処理入口で同じ判定を使う。
+    // 未保存の音声が残っている間は新しい録音を開始しない（A1/A2）:
+    // 前回の停止時にdrainが間に合わなかった場合、保持キューとセッションは
+    // 残ったままバックグラウンドで再試行されている。ここで開始を許すと
+    // キューを破棄するか混入するかの二者択一になり、どちらもデータを失う
+    const hasUnsavedData =
+      recordingSessionRef.current !== null ||
+      pendingSessionChunksRef.current.length > 0 ||
+      pendingSessionTranscriptionsRef.current.length > 0
+    if (!canStartRecording(phaseRef.current, hasUnsavedData)) {
       logger.warn('既に録音中または開始・停止処理中です')
-      if (phaseRef.current === 'finalizing') {
+      // finalizing（保存・確定の処理中）と未保存データの滞留では、
+      // 利用者が対応できるよう具体的な理由を示す
+      if (phaseRef.current === 'finalizing' || hasUnsavedData) {
         const message =
           '前回の録音で保存できていない音声があります。保存の再試行が完了するまで' +
           '新しい録音を開始できません。保存先の空き容量とアクセス可否を確認してください'
@@ -741,23 +751,6 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setStartError(message)
         setStartErrorKind(null)
       }
-      return null
-    }
-    // 未保存の音声が残っている間は新しい録音を開始しない（A1/A2）。
-    // 前回の停止時にdrainが間に合わなかった場合、保持キューとセッションは
-    // 残ったままバックグラウンドで再試行されている。ここで開始を許すと
-    // キューを破棄するか混入するかの二者択一になり、どちらもデータを失う
-    if (
-      recordingSessionRef.current ||
-      pendingSessionChunksRef.current.length > 0 ||
-      pendingSessionTranscriptionsRef.current.length > 0
-    ) {
-      const message =
-        '前回の録音で保存できていない音声があります。保存の再試行が完了するまで' +
-        '新しい録音を開始できません。保存先の空き容量とアクセス可否を確認してください'
-      addError('recording', message)
-      setStartError(message)
-      setStartErrorKind(null)
       return null
     }
     // 前回の停止・破棄が残っていれば完了を待つ（A3/A6）。
@@ -818,7 +811,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       baseFileNameRef.current = `recording_${timestamp}`
 
       // 録音パイプライン定義（separate はマイク・デスクトップの2トラック）
-      // connectionId はライブ文字起こし WS の多重化 ID とする
+      // connectionId はライブ文字起こし WS の多重化 ID とする。
+      // 録音ごとに一意にする: 再利用すると main 側から遅延して届く
+      // 前回録音の認識結果を、同じ connectionId で接続した次の録音の
+      // サービスが受け取り、世代チェックを通過して混入する（A6）
+      const recordingInstanceId = crypto.randomUUID()
       const sourceKindMap: Record<AudioSourceConfig['type'], SessionSourceKind> = {
         microphone: 'microphone',
         desktop: 'desktop',
@@ -835,13 +832,13 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               sourceId: 'microphone',
               kind: 'microphone',
               audioConfig: { type: 'microphone', deviceId: config.recordingSettings.deviceId },
-              connectionId: 'microphone'
+              connectionId: `${recordingInstanceId}:microphone`
             },
             {
               sourceId: 'desktop',
               kind: 'desktop',
               audioConfig: { type: 'desktop' },
-              connectionId: 'desktop'
+              connectionId: `${recordingInstanceId}:desktop`
             }
           ]
         : [
@@ -851,7 +848,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               audioConfig: {
                 type: config.recordingSettings.source as AudioSourceConfig['type'],
                 deviceId: config.recordingSettings.deviceId
-              }
+              },
+              connectionId: `${recordingInstanceId}:${sourceKindMap[config.recordingSettings.source]}`
             }
           ]
 

@@ -321,4 +321,35 @@ describe('録音ライフサイクルの一元管理（1b-1）', () => {
     await advance(200)
     expect(sessionStore.appendChunk.mock.calls.length).toBeGreaterThan(appendCallsBefore)
   })
+
+  it('文字起こしの connectionId は録音ごとに一意になる（IPC 混入防止）', async () => {
+    await renderProvider()
+    // 録音A
+    sessionStore.createSession.mockResolvedValueOnce({ id: 'session-a' })
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    const serviceA = serviceState.instances[0]
+    const connA = serviceA.setTranscriptionConfig.mock.calls[0]?.[0]?.connectionId as string
+    expect(connA).toBeTruthy()
+    expect(connA).toMatch(/:microphone$/)
+
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(1000)
+
+    // 録音B
+    sessionStore.createSession.mockResolvedValueOnce({ id: 'session-b' })
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    const serviceB = serviceState.instances[1]
+    const connB = serviceB.setTranscriptionConfig.mock.calls[0]?.[0]?.connectionId as string
+
+    // 録音間で再利用されない: 古いエンジンの遅延結果が同じ ID で届いても
+    // 次の録音のサービスは自分のものとして受け付けない
+    expect(connB).toBeTruthy()
+    expect(connB).not.toBe(connA)
+  })
 })

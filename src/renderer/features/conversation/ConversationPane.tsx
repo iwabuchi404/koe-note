@@ -19,7 +19,7 @@ import LiveConversationView from './LiveConversationView'
 const ConversationPane: React.FC = () => {
   const { selection, sourceChoice } = useWorkspace()
   const startConversation = useStartConversation()
-  const { isRecording, isStarting, startError, startErrorKind, clearStartError, recordingFile } = useRecordingContext()
+  const { isRecording, isStarting, phase, startError, startErrorKind, clearStartError, recordingFile } = useRecordingContext()
   const { data, error, updateSessionMeta, toast } = useActiveConversation()
 
   // 録音はバックグラウンド進行: ライブビューを出すのは録音中セッションの選択中だけ。
@@ -47,6 +47,7 @@ const ConversationPane: React.FC = () => {
         <EmptyStartArea
           sourceChoice={sourceChoice}
           isStarting={isStarting}
+          startDisabled={phase !== 'idle'}
           onStart={() => { void startConversation() }}
         />
       </div>
@@ -99,6 +100,7 @@ const ConversationPane: React.FC = () => {
 interface EmptyStartAreaProps {
   sourceChoice: SourceChoice
   isStarting: boolean
+  startDisabled: boolean
   onStart: () => void
 }
 
@@ -107,7 +109,7 @@ interface EmptyStartAreaProps {
  * 音源選択・マイク選択・開始ボタンを中央に集約し、
  * 未選択時はタイトルバーに開始ボタンを出さない分ここが唯一の導線になる。
  */
-const EmptyStartArea: React.FC<EmptyStartAreaProps> = ({ sourceChoice, isStarting, onStart }) => {
+const EmptyStartArea: React.FC<EmptyStartAreaProps> = ({ sourceChoice, isStarting, startDisabled, onStart }) => {
   const { setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
 
@@ -170,7 +172,8 @@ const EmptyStartArea: React.FC<EmptyStartAreaProps> = ({ sourceChoice, isStartin
       <button
         className="newbtn newbtn-solo"
         data-testid="new-conversation-empty"
-        disabled={isStarting}
+        disabled={startDisabled}
+        title={startDisabled && !isStarting ? '録音の停止・保存処理が完了するまで開始できません' : undefined}
         onClick={onStart}
       >
         {isStarting ? (

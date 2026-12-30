@@ -47,19 +47,32 @@ export function registerLiveTranscriptionIpc(ctx: MainContext): void {
     engines.get(connId)?.disconnect()
 
     const sender = event.sender
+    // 切断・張替え済みのエンジンから遅延して届く結果は現在の接続へ通知しない。
+    // コールバックの発行元が現在の登録インスタンスと一致するときだけ転送する
+    // （前回録音のエンジンが止めきれなかった場合に次の録音へ混入するのを防ぐ）
+    let engine: LiveEngine
+    const isCurrentEngine = (): boolean => engines.get(connId) === engine
     const callbacks = {
-      onConnectionChange: (connected: boolean) =>
-        sendTo(sender, 'transcription:connection', { connected, connectionId: connId }),
-      onChunkResult: (result: ChunkTranscriptionResult) =>
-        sendTo(sender, 'transcription:result', { ...result, connectionId: connId }),
-      onChunkProgress: (progress: ChunkTranscriptionProgress) =>
-        sendTo(sender, 'transcription:progress', { ...progress, connectionId: connId }),
-      onError: (message: string) =>
+      onConnectionChange: (connected: boolean) => {
+        if (!isCurrentEngine()) return
+        sendTo(sender, 'transcription:connection', { connected, connectionId: connId })
+      },
+      onChunkResult: (result: ChunkTranscriptionResult) => {
+        if (!isCurrentEngine()) return
+        sendTo(sender, 'transcription:result', { ...result, connectionId: connId })
+      },
+      onChunkProgress: (progress: ChunkTranscriptionProgress) => {
+        if (!isCurrentEngine()) return
+        sendTo(sender, 'transcription:progress', { ...progress, connectionId: connId })
+      },
+      onError: (message: string) => {
+        if (!isCurrentEngine()) return
         sendTo(sender, 'transcription:error', { message, connectionId: connId })
+      }
     }
 
     const engineId = options?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
-    const engine: LiveEngine = new SpeechCppLiveEngine({
+    engine = new SpeechCppLiveEngine({
       model: options?.model ?? DEFAULT_SPEECH_CPP_MODEL,
       language,
       callbacks,
