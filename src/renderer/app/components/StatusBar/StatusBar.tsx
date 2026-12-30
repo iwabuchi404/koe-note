@@ -27,6 +27,7 @@ const StatusBar: React.FC = () => {
   const {
     isRecording,
     isStarting,
+    phase,
     saveHealth,
     transcriptSaveFailures,
     pendingSaveCount,
@@ -57,13 +58,19 @@ const StatusBar: React.FC = () => {
   }, [jobError])
   const abnormal = health === 'server-stopped' || health === 'model-missing'
 
-  // 録音状態を優先して出す（停止・異常より「いま何が起きているか」が正しい状態）
-  const statusText = isRecording
-    ? '録音中'
-    : isStarting
-      ? '録音を開始しています…'
+  // 録音状態を優先して出す（停止・異常より「いま何が起きているか」が正しい状態）。
+  // 停止中・保存中は録音中と区別する（1b-1）
+  const statusText =
+    phase !== 'idle'
+      ? phase === 'starting'
+        ? '録音を開始しています…'
+        : phase === 'stopping'
+          ? '録音を停止しています…'
+          : phase === 'finalizing'
+            ? '音声を保存しています…'
+            : '録音中'
       : HEALTH_LABEL[health]
-  const statusHealth = isRecording || isStarting ? 'recording' : health
+  const statusHealth = phase !== 'idle' ? 'recording' : health
 
   return (
     <div className="statusbar" data-testid="statusbar">

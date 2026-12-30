@@ -25,6 +25,7 @@ import { missingLiveChunkNumbers } from '@shared/transcript'
 import { enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
 import { RecordingState } from './types'
+import { canTransition, type RecordingPhase } from './services/recordingLifecycle'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
@@ -116,6 +117,8 @@ interface RecordingContextType {
   // 状態
   recordingData: RecordingState
   isRecording: boolean
+  /** 録音ライフサイクルの状態（1b-1。isRecording/isStarting はここから導かれる） */
+  phase: RecordingPhase
   /** 開始処理中（デバイス取得・エンジン接続待ち）。録音開始まで数秒かかる */
   isStarting: boolean
   /** 音声保存の健全性（A8。状態の意味は saveRetryPolicy を参照） */
@@ -211,13 +214,32 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const chunkSkewBySourceRef = useRef<Map<string, number>>(new Map())
   const recordingStartTimeRef = useRef<number>(0)
   const baseFileNameRef = useRef<string>('')
-  // 開始処理中フラグ。isRecording は全 await 完了後にしか立たないため、
-  // これだけでは開始中の二重呼び出しを防げない（二重開始で取り残された
-  // サービスは録音を続け、後続セッションへチャンク・結果を混入させる）
-  const startingRef = useRef(false)
   const [isStarting, setIsStarting] = useState(false)
+  // 録音ライフサイクルの状態（1b-1）。正本はこの phase で、
+  // isRecording/isStarting や開始・停止の可否はここから導く。
+  // state と ref の分裂を防ぐため、更新は必ず setPhase を通す（A3/A5）
+  const [phase, setPhaseState] = useState<RecordingPhase>('idle')
+  const phaseRef = useRef<RecordingPhase>('idle')
   const [startError, setStartError] = useState<string | null>(null)
   const [startErrorKind, setStartErrorKind] = useState<StartErrorKind | null>(null)
+  // phase の唯一の更新経路。ref を先に更新してから state に反映し、
+  // React の再描画前に発生する連続操作も ref 側で正しく判定できるようにする。
+  // 不正な遷移は bookkeeping の誤りなのでログに残すが、録音保護そのものは
+  // 既存の Promise 共有・世代管理が担っているため遷移自体は適用する
+  const setPhase = useCallback((next: RecordingPhase) => {
+    const prev = phaseRef.current
+    if (prev === next) {
+      return
+    }
+    if (!canTransition(prev, next)) {
+      logger.error(`不正な録音状態遷移: ${prev} -> ${next}`)
+    }
+    phaseRef.current = next
+    setPhaseState(next)
+    setIsStarting(next === 'starting')
+    setRecordingData((prevData) => ({ ...prevData, isRecording: next === 'recording' }))
+  }, [])
+
   const clearStartError = useCallback(() => {
     setStartError(null)
     setStartErrorKind(null)
@@ -531,7 +553,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 作成後にポンプが流す（開始失敗時はキューごと破棄される）。
     // 開始完了後にセッションが無い場合は作成に失敗しているため、
     // 無制限に溜めないよう従来どおり破棄する
-    if (recordingSessionRef.current || startingRef.current) {
+    if (recordingSessionRef.current || phaseRef.current === 'starting') {
       pendingSessionChunksRef.current.push({
         sourceId,
         chunkNumber: event.chunkNumber,
@@ -623,7 +645,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // チャンクと同じく保持キュー経由にし、セッション作成前に
     // 到着した結果も作成後に順番どおり保存する（失敗しても録音は継続する）
     if (result.text && result.text.trim()) {
-      if (recordingSessionRef.current || startingRef.current) {
+      if (recordingSessionRef.current || phaseRef.current === 'starting') {
         pendingSessionTranscriptionsRef.current.push({
           sourceId,
           chunkNumber: result.chunkNumber,
@@ -653,8 +675,20 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // 録音開始
   const startRecording = useCallback(async (config: AdvancedRecordingConfig) => {
-    if (recordingData.isRecording || startingRef.current) {
-      logger.warn('既に録音中です')
+    // 開始の可否は phase が正本（1b-1）。idle でない間は開始できない。
+    // ref を見るため React の再描画前の連続操作も防げる。
+    // finalizing（未保存データの保存・確定中）での拒否は、
+    // 利用者が対応できるよう具体的な理由を示す
+    if (phaseRef.current !== 'idle') {
+      logger.warn('既に録音中または開始・停止処理中です')
+      if (phaseRef.current === 'finalizing') {
+        const message =
+          '前回の録音で保存できていない音声があります。保存の再試行が完了するまで' +
+          '新しい録音を開始できません。保存先の空き容量とアクセス可否を確認してください'
+        addError('recording', message)
+        setStartError(message)
+        setStartErrorKind(null)
+      }
       return null
     }
     // 未保存の音声が残っている間は新しい録音を開始しない（A1/A2）。
@@ -701,8 +735,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 世代を進める。これより前の世代の停止・破棄処理は
     // 共有参照に触れないようになる
     recordingGenerationRef.current += 1
-    startingRef.current = true
-    setIsStarting(true)
+    setPhase('starting')
     setStartError(null)
     setStartErrorKind(null)
     try {
@@ -986,6 +1019,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       // 左ペインは setRecordingFile の変更で自動更新される
 
+      // 録音成立。停止要求が開始中に来ていた場合は、ここで recording に
+      // なったあと停止処理側が進行する（開始だけが残ることを防ぐ）
+      setPhase('recording')
+
       logger.info('グローバル録音システム開始完了', { baseName: baseFileNameRef.current })
 
       return recordingSessionRef.current?.id ?? null
@@ -1000,10 +1037,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // ライブビューが開かないため、非録音画面のバナーで失敗を知らせる
       setStartError(errorMessage)
       setStartErrorKind(error instanceof MicrophonePermissionError ? 'micPermission' : null)
+      // 開始失敗: 音源・セッションは内側で解放済み。idle に戻して再開を許す
+      setPhase('idle')
       throw error
-    } finally {
-      startingRef.current = false
-      setIsStarting(false)
     }
   }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile, pumpSessionQueues])
 
@@ -1084,6 +1120,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       syncPendingSaveState()
       setSaveHealth('ok')
       setRecordingFile(null)
+      // バックグラウンドでの確定完了がライフサイクルを終える
+      setPhase('idle')
     } catch (error) {
       // session.json の確定に失敗した。音声チャンクは保存済みで、finalize は
       // 冪等なので再実行しても既存データを壊さない。10秒ごとに再試行し、
@@ -1136,6 +1174,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 自分が登録したプロミスと一致するときだけ外す（A3/A6）
     const work = (async (): Promise<Blob | null> => {
     try {
+      // 開始中の停止要求（1b-1）: getUserMedia やセッション作成は
+      // キャンセルできないため、開始処理の完了を待ってから停止する。
+      // これで開始だけが後から成功してサービスが残ることを防ぐ
+      while (phaseRef.current === 'starting') {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      if (phaseRef.current === 'recording') {
+        setPhase('stopping')
+      }
       if (audioWorkletServicesRef.current.size === 0) {
         addError('recording', '録音サービスが初期化されていません')
         return null
@@ -1185,6 +1232,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ? (stoppedAt - recordingStartTimeRef.current) / 1000
         : 0
 
+      // 音声取り込みは止まった。ここからは未保存データの保存と確定処理
+      if (phaseRef.current === 'stopping') {
+        setPhase('finalizing')
+      }
+
       // 保持キューのdrainを待つが、保存障害が続いている場合に無限待ちに
       // ならないよう30秒で打ち切る。間に合えばここで確定し、間に合わなければ
       // データを保持したままバックグラウンドの再試行に委ね、drain 完了時に
@@ -1221,6 +1273,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       chunkSkewBySourceRef.current = new Map()
       recordingStartTimeRef.current = 0
       if (!recordingSessionRef.current) {
+        // 確定済みならライフサイクルは終了。未保存が残る場合は finalizing
+        // のままバックグラウンドの再試行・確定が idle に戻す
+        setPhase('idle')
         // 確定済みならキュー参照も空（finalizeStoppedSession で処理済み）
         pendingSessionChunksRef.current = []
         pendingSessionTranscriptionsRef.current = []
@@ -1301,6 +1356,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 解除は await の後で、自分が登録したプロミスと一致するときだけ行う
     const work = (async (): Promise<void> => {
       try {
+        // 録音中・開始中の破棄では、破棄自体が取り込みを止める役割を持つ。
+        // 停止と同じ経路に載せるため stopping に進める
+        if (phaseRef.current === 'recording' || phaseRef.current === 'starting') {
+          setPhase('stopping')
+        }
         // 保存待ちの解除: キューとセッション参照を先に空にする。
         // 停止処理が drain を待っている場合、次のポーリングで直ちに抜ける
         if (finalizeRetryTimerRef.current) {
@@ -1349,9 +1409,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         chunkOffsetsBySourceRef.current = new Map()
         chunkSkewBySourceRef.current = new Map()
         recordingStartTimeRef.current = 0
-        setRecordingData((prev) => ({ ...prev, isRecording: false, audioLevel: 0 }))
+        setRecordingData((prev) => ({ ...prev, audioLevel: 0 }))
         setRecordingFile(null)
         setSaveHealth('ok')
+        setPhase('idle')
         addError(
           'recording',
           '未保存の音声を破棄しました。保存済みの部分はセッションとして残っています'
@@ -1487,6 +1548,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 状態
     recordingData,
     isRecording: recordingData.isRecording,
+    phase,
     isStarting,
     saveHealth,
     transcriptSaveFailures,

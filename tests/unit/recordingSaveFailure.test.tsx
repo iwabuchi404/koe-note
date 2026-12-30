@@ -205,7 +205,24 @@ describe('1a-2 録音途中の保存障害', () => {
       (e) => e.type === 'recording' && e.message.includes('再試行中')
     )
     expect(recordingErrors).toHaveLength(1)
-  })
+
+    // 後片付け: 再試行中のポンプを残すと、実時間のバックオフタイマーが
+    // 後続テストの中で共有モックを叩いて計測を汚染する。
+    // 保存を回復させて停止・確定まで待ち、バックグラウンドを残さない
+    sessionStore.appendChunk.mockResolvedValue({ file: 'x' })
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await waitFor(
+      () => {
+        expect(sessionStore.updateSession).toHaveBeenCalledWith(
+          '20261115_134200_x4f2',
+          expect.objectContaining({ state: 'completed' })
+        )
+      },
+      { timeout: 30000 }
+    )
+  }, 45000)
 
   it('保持上限に達すると安全停止し利用者の対応が必要な状態になる', async () => {
     await renderProvider()
