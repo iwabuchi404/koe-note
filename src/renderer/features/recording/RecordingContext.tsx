@@ -1129,7 +1129,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 共有参照（サービスマップ・キュー・確定情報）は新しい世代のものなので
     // この古い処理は触ってはいけない（A6）
     const generation = recordingGenerationRef.current
-    stopPromiseRef.current = (async (): Promise<Blob | null> => {
+    // 実行本体は先にローカル変数へ保持し、ref へ登録してから外側で await する。
+    // 本体が同期的に完了（早期 return 等）した場合、IIFE 内の finally は
+    // ref への代入より先に走ってしまい、完了済みプロミスが ref に残って
+    // 以降の停止が実行されなくなる。登録解除は必ず await の後ろで行い、
+    // 自分が登録したプロミスと一致するときだけ外す（A3/A6）
+    const work = (async (): Promise<Blob | null> => {
     try {
       if (audioWorkletServicesRef.current.size === 0) {
         addError('recording', '録音サービスが初期化されていません')
@@ -1230,11 +1235,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const errorMessage = error instanceof Error ? error.message : String(error)
       addError('recording', `録音停止失敗: ${errorMessage}`)
       return null
-    } finally {
-      stopPromiseRef.current = null
     }
     })()
-    return stopPromiseRef.current
+    stopPromiseRef.current = work
+    try {
+      return await work
+    } finally {
+      if (stopPromiseRef.current === work) {
+        stopPromiseRef.current = null
+      }
+    }
   }, [addError, setRecordingFile, pumpSessionQueues, finalizeStoppedSession])
 
   stopRecordingRef.current = stopRecording
@@ -1280,11 +1290,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (discardPromiseRef.current) {
       return discardPromiseRef.current
     }
-    discardPromiseRef.current = (async (): Promise<void> => {
-      // 世代を進める。進行中の停止処理は世代の変化を検出して
-      // 共有参照に触らず終えるようになる（A6）
-      recordingGenerationRef.current += 1
-      const generation = recordingGenerationRef.current
+    // 世代を進める。進行中の停止処理は世代の変化を検出して
+    // 共有参照に触らず終えるようになる（A6）
+    recordingGenerationRef.current += 1
+    const generation = recordingGenerationRef.current
+    // 停止と同じ構造にする: 本体を先にローカル変数へ保持し、ref へ登録してから
+    // 外側で await する。サービスが解放済みで停止処理も残っていない場合、
+    // 本体は同期的に完了しうるが、そのとき IIFE 内の finally は ref への代入より
+    // 先に走るため、完了済みプロミスが残り次回以降の破棄が実行されなくなる。
+    // 解除は await の後で、自分が登録したプロミスと一致するときだけ行う
+    const work = (async (): Promise<void> => {
       try {
         // 保存待ちの解除: キューとセッション参照を先に空にする。
         // 停止処理が drain を待っている場合、次のポーリングで直ちに抜ける
@@ -1341,11 +1356,21 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           'recording',
           '未保存の音声を破棄しました。保存済みの部分はセッションとして残っています'
         )
-      } finally {
-        discardPromiseRef.current = null
+      } catch (error) {
+        // 予期しない例外はログに残して呼び出し側へ伝える。
+        // ref の解除は外側の finally が全経路で行う
+        logger.warn('未保存データの破棄中にエラー:', error)
+        throw error
       }
     })()
-    return discardPromiseRef.current
+    discardPromiseRef.current = work
+    try {
+      await work
+    } finally {
+      if (discardPromiseRef.current === work) {
+        discardPromiseRef.current = null
+      }
+    }
   }, [addError, syncPendingSaveState])
 
   // 設定更新

@@ -467,3 +467,201 @@ describe('停止待ち中の破棄と再開始（不具合1の修正）', () => 
     ).toBe(false)
   })
 })
+
+
+describe('破棄・停止の Promise 管理（完了済みプロミスが ref に残らないこと）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    serviceState.instances = []
+    vi.clearAllMocks()
+    window.electronAPI.getMicrophoneAccess = vi.fn().mockResolvedValue('granted')
+    sessionStore.createSession.mockResolvedValue({ id: '20261115_134200_x4f2' })
+    sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.wav' })
+    sessionStore.updateSession.mockResolvedValue(undefined)
+    sessionStore.saveTranscript.mockResolvedValue(undefined)
+    probe.ctx = null
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('保存障害→停止待機期限超過→破棄→再録音を3回繰り返しても毎回破棄が実行される', async () => {
+    await renderProvider()
+    sessionStore.appendChunk.mockRejectedValue(new Error('disk full'))
+
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      // 次の録音が開始できる
+      await act(async () => {
+        await probe.ctx!.startRecording(makeConfig())
+      })
+      expect(probe.ctx!.isRecording).toBe(true)
+
+      // 保存障害を上限まで進める
+      await emitChunk(1)
+      await exhaustAutoRetries()
+      expect(probe.ctx!.saveHealth).toBe('actionRequired')
+
+      // 停止し、drain の待機期限（30秒）を超える。
+      // 停止処理は完了してサービスも解放済みになるため、
+      // この後の破棄は await を通らず同期的に完了しうる
+      await act(async () => {
+        void probe.ctx!.stopRecording()
+      })
+      await advance(31000)
+
+      // 破棄する
+      await act(async () => {
+        await probe.ctx!.discardUnsavedRecording()
+      })
+
+      // 毎回、破棄が実際に実行されていること
+      expect(probe.ctx!.saveHealth).toBe('ok')
+      expect(probe.ctx!.pendingSaveCount).toBe(0)
+      expect(probe.ctx!.pendingSaveBytes).toBe(0)
+      expect(probe.ctx!.isRecording).toBe(false)
+    }
+  })
+
+  it('破棄の連打でサービス停止が重複しない', async () => {
+    await renderProvider()
+    sessionStore.appendChunk.mockRejectedValue(new Error('disk full'))
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+    const service = lastService()
+
+    // 停止処理が進行していない状態で破棄を連打する
+    // （サービス停止は破棄が自分で行う経路）
+    await act(async () => {
+      await Promise.all([
+        probe.ctx!.discardUnsavedRecording(),
+        probe.ctx!.discardUnsavedRecording(),
+        probe.ctx!.discardUnsavedRecording()
+      ])
+    })
+
+    expect(service.stop).toHaveBeenCalledTimes(1)
+    expect(probe.ctx!.saveHealth).toBe('ok')
+    expect(probe.ctx!.pendingSaveCount).toBe(0)
+  })
+
+  it('破棄後に正常な録音・チャンク保存・停止・確定ができる', async () => {
+    await renderProvider()
+    sessionStore.appendChunk.mockRejectedValue(new Error('disk full'))
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+    await exhaustAutoRetries()
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(31000)
+    await act(async () => {
+      await probe.ctx!.discardUnsavedRecording()
+    })
+
+    // 保存先が回復した体で正常な録音サイクルを行う
+    sessionStore.appendChunk.mockResolvedValue({ file: 'x' })
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(probe.ctx!.isRecording).toBe(true)
+    await emitChunk(1)
+    await advance(300)
+    expect(probe.ctx!.pendingSaveCount).toBe(0)
+
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(1000)
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(sessionStore.updateSession).toHaveBeenCalledWith(
+      '20261115_134200_x4f2',
+      expect.objectContaining({ state: 'completed' })
+    )
+    expect(probe.ctx!.saveHealth).toBe('ok')
+  })
+
+  it('停止の早期 return（サービスなし）の後も、正常な停止処理が妨げられない', async () => {
+    await renderProvider()
+    // 録音していない状態で停止を呼ぶ: サービスマップが空なので
+    // await を通らず同期的に早期 return する
+    await act(async () => {
+      await probe.ctx!.stopRecording()
+    })
+
+    // その後に録音して停止する: 完了済みプロミスが残っていて
+    // 停止処理そのものがスキップされてはいけない
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+    const service = lastService()
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(1000)
+
+    expect(service.stop).toHaveBeenCalledTimes(1)
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(sessionStore.updateSession).toHaveBeenCalledWith(
+      '20261115_134200_x4f2',
+      expect.objectContaining({ state: 'completed' })
+    )
+  })
+
+  it('破棄中にサービス停止が失敗しても完了済みプロミスが残らず、次の破棄が実行できる', async () => {
+    await renderProvider()
+    sessionStore.appendChunk.mockRejectedValue(new Error('disk full'))
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+    await exhaustAutoRetries()
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(31000)
+
+    // 1回目の破棄（サービス停止自体は停止処理済みなので同期的に完了しうる）
+    await act(async () => {
+      await probe.ctx!.discardUnsavedRecording()
+    })
+    expect(probe.ctx!.saveHealth).toBe('ok')
+
+    // 2回目のサイクル: サービス停止が失敗する状況で破棄する
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+    const service = lastService()
+    service.stop.mockRejectedValueOnce(new Error('stop failed'))
+    // 停止処理が進行していない状態で破棄（破棄が自分でサービス停止し、失敗を捕捉する）
+    await act(async () => {
+      await probe.ctx!.discardUnsavedRecording()
+    })
+    // サービス停止に失敗しても破棄自体は完了する
+    expect(probe.ctx!.saveHealth).toBe('ok')
+    expect(probe.ctx!.pendingSaveCount).toBe(0)
+
+    // 3回目のサイクルでも破棄が実行できる（完了済みプロミスが残っていない）
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+    await exhaustAutoRetries()
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(31000)
+    await act(async () => {
+      await probe.ctx!.discardUnsavedRecording()
+    })
+    expect(probe.ctx!.saveHealth).toBe('ok')
+    expect(probe.ctx!.pendingSaveCount).toBe(0)
+    expect(probe.ctx!.isRecording).toBe(false)
+  })
+})
