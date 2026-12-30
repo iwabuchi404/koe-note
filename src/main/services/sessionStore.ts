@@ -20,6 +20,7 @@ import {
   formatSession,
   mergeSessionMeta,
   parseSession,
+  PERMANENT_SAVE_ERROR_PREFIX,
   transcriptFilePath,
   updateTranscriptRef,
   withRecordingEnded,
@@ -162,6 +163,21 @@ function nextChunkFileIndex(sessionDirPath: string, source: Session['sources'][n
   return Math.max(source.audio.chunks.length, maxOnDisk + 1)
 }
 
+/** chunk ファイルを tmp→rename で原子的に書く（既存の原子書き込みと同じ手順） */
+const writeChunkFile = (chunkPath: string, data: Buffer): void => {
+  const chunkDir = path.dirname(chunkPath)
+  if (!fs.existsSync(chunkDir)) {
+    fs.mkdirSync(chunkDir, { recursive: true })
+  }
+  const tmp = `${chunkPath}.tmp`
+  fs.writeFileSync(tmp, data)
+  fs.renameSync(tmp, chunkPath)
+}
+
+/** manifest に登録された session 相対パス（POSIX 区切り）をファイルシステムのパスに変換する */
+const chunkPathForExisting = (sessionDirPath: string, sessionRelativeFile: string): string =>
+  path.join(sessionDirPath, sessionRelativeFile)
+
 /**
  * チャンクを保存し session.json を更新する
  *
@@ -181,43 +197,86 @@ export function appendSessionChunk(
   }
 
   // 冪等性: 保存対象は (sessionId, sourceId, chunkNumber) で一意に識別する。
-  // manifest に同じ番号があれば再送とみなし、内容が一致すれば成功 no-op、
-  // 異なれば黙って上書きせずエラーにする（A2）
-  if (req.chunkNumber !== undefined) {
-    const existing = source.audio.chunks.find((c) => c.chunkNumber === req.chunkNumber)
-    if (existing) {
-      const identical =
-        existing.bytes === req.data.length &&
-        existing.audioOffsetSeconds === req.audioOffsetSeconds &&
-        existing.durationSeconds === req.durationSeconds
-      if (identical) {
-        return { file: existing.file, session }
-      }
-      throw new Error(
-        `セッション ${req.sessionId} [${req.sourceId}] チャンク#${req.chunkNumber} は` +
-          '既に異なる内容で保存されています'
-      )
-    }
-  }
+  // 同一判定は実際のバイト列で行う（A1/A2: サイズ一致だけで成功扱いしない）。
+  // 内容の不一致は再試行しても変わらない恒久エラーなので接頭辞を付ける
+  const permanent = (message: string): Error =>
+    new Error(`${PERMANENT_SAVE_ERROR_PREFIX}: ${message}`)
 
-  // 1) チャンクファイルを書く（不変ファイル。tmp→rename）
-  //    chunkNumber が渡される場合はファイル名もその番号から決める:
-  //    rename 成功後に manifest 更新だけ失敗した場合の再送が
-  //    同じ名前に同内容を書くため冪等になり、孤立ファイルを増やさない。
-  //    chunkNumber の無い旧クライアントのために従来の採番も残す
+  // chunkNumber が渡される場合はファイル名もその番号から決める:
+  // 異なる chunkNumber が同じ原本ファイルを参照することはなく、
+  // rename 成功後に manifest 更新だけ失敗した場合の再送も
+  // 同じ名前を参照するため冪等に回復できる。
+  // chunkNumber の無い旧クライアントのために従来の採番も残す
   const chunkIndex =
     req.chunkNumber !== undefined
       ? req.chunkNumber - 1
       : nextChunkFileIndex(sessionDir(rootDir, req.sessionId), source)
+  if (req.chunkNumber !== undefined && chunkIndex < 0) {
+    throw permanent(`不正な chunkNumber です: ${req.chunkNumber}`)
+  }
   const fileName = `chunk_${String(chunkIndex).padStart(3, '0')}.${source.audio.format}`
   const chunkPath = path.join(sessionDir(rootDir, req.sessionId), source.audio.dir, fileName)
-  const chunkDir = path.dirname(chunkPath)
-  if (!fs.existsSync(chunkDir)) {
-    fs.mkdirSync(chunkDir, { recursive: true })
+  const dataBuffer = Buffer.from(req.data)
+
+  // 原本ファイルの書き込みが必要かどうか。
+  // 既に同一内容の原本がある場合は再書き込みを避ける
+  let needWrite = true
+
+  if (req.chunkNumber !== undefined) {
+    const existing = source.audio.chunks.find((c) => c.chunkNumber === req.chunkNumber)
+    if (existing) {
+      // manifest 登録済み: 登録された file を参照する
+      const registeredPath = path.join(sessionDir(rootDir, req.sessionId), existing.file)
+      const sameTiming =
+        existing.audioOffsetSeconds === req.audioOffsetSeconds &&
+        existing.durationSeconds === req.durationSeconds
+      if (fs.existsSync(registeredPath)) {
+        const onDisk = fs.readFileSync(registeredPath)
+        if (onDisk.equals(dataBuffer) && sameTiming) {
+          // 同一内容の再送（IPC 応答失敗後の再試行など）: 成功 no-op
+          return { file: existing.file, session }
+        }
+        throw permanent(
+          `セッション ${req.sessionId} [${req.sourceId}] チャンク#${req.chunkNumber} は` +
+            '既に異なる内容で保存されています'
+        )
+      }
+      // manifest 登録済みで原本が無い: 安全に復旧できる場合のみ復旧する。
+      // メタデータが完全一致する再送は、キューに保持されていた同一 blob の
+      // 再送であり復旧して安全と判断できる。一致しない場合はデータを
+      // 推測で置けないため明示的エラーにする
+      if (sameTiming && existing.bytes === dataBuffer.length) {
+        writeChunkFile(chunkPathForExisting(sessionDir(rootDir, req.sessionId), existing.file), dataBuffer)
+        return { file: existing.file, session }
+      }
+      throw permanent(
+        `セッション ${req.sessionId} [${req.sourceId}] チャンク#${req.chunkNumber} の` +
+          '原本ファイルが失われており、再送データと manifest の記録が一致しません'
+      )
+    }
+    // manifest 未登録で原本ファイルが既にある場合:
+    // 同一内容なら原本を再利用して manifest のみ更新する
+    // （rename 成功後に manifest 更新だけ失敗した状態からの復旧）。
+    // 異なる内容なら別の録音のデータかもしれず、黙って上書きしない
+    if (fs.existsSync(chunkPath)) {
+      const onDisk = fs.readFileSync(chunkPath)
+      if (onDisk.equals(dataBuffer)) {
+        needWrite = false
+      } else {
+        throw permanent(
+          `セッション ${req.sessionId} [${req.sourceId}] チャンク#${req.chunkNumber} の保存先に` +
+            'manifest 未登録の異なる原本ファイルがあります。上書きせず中止しました'
+        )
+      }
+    }
   }
-  const tmp = `${chunkPath}.tmp`
-  fs.writeFileSync(tmp, req.data)
-  fs.renameSync(tmp, chunkPath)
+
+  // 1) チャンクファイルを書く（不変ファイル。tmp→rename）。
+  //    通常の新規保存で不要な原本読み込みは行わず、
+  //    同一内容の原本が既にある場合は再書き込みも避ける
+  if (needWrite) {
+    writeChunkFile(chunkPath, dataBuffer)
+  }
 
   // 2) session.json を更新
   //    録音側の chunkNumber が渡されていれば永続化する

@@ -14,7 +14,7 @@ import { RecordingSession } from './usecases/RecordingSession'
 import { IpcSessionStore } from './services/IpcSessionStore'
 import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration, mergeWavParts } from '@shared/audioFormat'
 import type { SessionSourceKind } from '@shared/session'
-import { presentChunkNumbers } from '@shared/session'
+import { presentChunkNumbers, isPermanentSaveError } from '@shared/session'
 import { missingLiveChunkNumbers } from '@shared/transcript'
 import { enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
@@ -238,6 +238,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const finalizeRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 確定失敗の通知は初回だけにする（10秒ごとの再試行で増殖させない）
   const finalizeErrorLoggedRef = useRef(false)
+  // 恒久エラー（内容不一致など）で保存が停止しているか。
+  // 再試行しても変わらないためポンプの再試行を止め、利用者の対応を待つ
+  const permanentSaveBlockRef = useRef(false)
   // 相互参照の解決用（handleChunkReady→stopRecording、pump→finalizeStoppedSession
   // は定義順の関係で直接参照できないため、レンダー時に代入して使う）
   const stopRecordingRef = useRef<(() => Promise<Blob | null>) | null>(null)
@@ -264,6 +267,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // 多重起動はフラグで防ぎ、到着順＝保存順を担保する
   const pumpSessionQueues = useCallback((): void => {
     if (sessionPumpRunningRef.current) {
+      return
+    }
+    // 恒久エラーで停止している間はポンプを起動しない
+    // （利用者の回復操作で解除されるまでデータは保持したまま待つ）
+    if (permanentSaveBlockRef.current) {
       return
     }
     sessionPumpRunningRef.current = true
@@ -295,6 +303,19 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 setSaveHealth((h) => (h === 'retrying' ? 'ok' : h))
               }
             } catch (error) {
+              const rawMessage = error instanceof Error ? error.message : String(error)
+              // 恒久エラー（内容の不一致など）は再試行しても変わらない。
+              // データは保持したまま再試行を止め、利用者の対応を待つ（A2/A8）
+              if (isPermanentSaveError(rawMessage)) {
+                permanentSaveBlockRef.current = true
+                addError(
+                  'recording',
+                  `[${item.sourceId}] チャンク#${item.chunkNumber}の保存に永久的な問題があります: ${rawMessage}。` +
+                    '未保存の音声は保持しています'
+                )
+                setSaveHealth('actionRequired')
+                break
+              }
               // 失敗したチャンクは破棄せず先頭に保持し、バックオフで再試行する
               // （A1/A2: 保存できていないデータを保存済みとして扱わない）。
               // 2s → 5s → 10s（cap）。再試行中も後続チャンクはキューに溜まり、
@@ -303,7 +324,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               chunkRetryCountRef.current += 1
               if (!chunkFailureLoggedRef.current) {
                 chunkFailureLoggedRef.current = true
-                const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッション保存失敗（再試行中）: ${error instanceof Error ? error.message : String(error)}`
+                const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッション保存失敗（再試行中）: ${rawMessage}`
                 addError('recording', errorMessage)
               }
               setSaveHealth((h) => (h === 'actionRequired' ? h : 'retrying'))
@@ -335,6 +356,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // 退出判定と同時に到着した分の取りこぼしを防ぐ
         if (
           recordingSessionRef.current &&
+          !permanentSaveBlockRef.current &&
           (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
         ) {
           pumpSessionQueues()
@@ -619,6 +641,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       chunkRetryCountRef.current = 0
       chunkFailureLoggedRef.current = false
       autoStopTriggeredRef.current = false
+      permanentSaveBlockRef.current = false
       setSaveHealth('ok')
 
       // 残存サービスの後始末。停止漏れ（二重開始や停止失敗）で残った
@@ -970,10 +993,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         Date.now() < drainDeadline
       ) {
         pumpSessionQueues()
-        await Promise.race([
-          sessionPumpPromiseRef.current,
-          new Promise((resolve) => setTimeout(resolve, Math.max(1, drainDeadline - Date.now())))
-        ])
+        // ポンプのプロミスを直接待つと、ポンプが既に退出済み（恒久ブロック等）の
+        // 場合に解決済みプロミスでビジースピンするため、一定間隔でポーリングする
+        await new Promise((resolve) => setTimeout(resolve, 100))
       }
       const drained =
         pendingSessionChunksRef.current.length === 0 &&

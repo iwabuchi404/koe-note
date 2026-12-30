@@ -867,4 +867,132 @@ describe('appendSessionChunk の冪等性', () => {
     expect(chunks.map((c: { audioOffsetSeconds: number }) => c.audioOffsetSeconds)).toEqual([0, 3, 6])
     expect(raw.recording.durationSeconds).toBe(9)
   })
+
+  // ---- 修正12: 内容照合による原本保護 ----
+
+  it('同一番号・同一サイズで異なるバイト列の再送はエラーになり原本を上書きしない', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+    // 同じ 4 バイトで内容だけ異なる再送（レビュー再現ケース1）
+    expect(() => appendNumbered(session.id, 1, [82, 73, 70, 71])).toThrow(/PERMANENT_SAVE_ERROR/)
+
+    const chunkPath = path.join(sessionsDir, session.id, 'audio/microphone/chunk_000.wav')
+    expect(fs.readFileSync(chunkPath)).toEqual(Buffer.from([82, 73, 70, 70]))
+    expect(readRaw(session.id).sources[0].audio.chunks).toHaveLength(1)
+  })
+
+  it('同一番号・異なるサイズの再送もエラーになる', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+    expect(() => appendNumbered(session.id, 1, [82, 73, 70])).toThrow(/PERMANENT_SAVE_ERROR/)
+    expect(readRaw(session.id).sources[0].audio.chunks).toHaveLength(1)
+  })
+
+  it('同一内容でも offset が異なる再送はエラーになる', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70], 0)
+    expect(() => appendNumbered(session.id, 1, [82, 73, 70, 70], 3)).toThrow(/PERMANENT_SAVE_ERROR/)
+  })
+
+  it('同一内容でも duration が異なる再送はエラーになる', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendSessionChunk(sessionsDir, {
+      sessionId: session.id,
+      sourceId: 'microphone',
+      chunkNumber: 1,
+      data: new Uint8Array([82, 73, 70, 70]),
+      audioOffsetSeconds: 0,
+      durationSeconds: 3,
+      recordedAt: '2026-11-15T13:42:00.000Z'
+    })
+    expect(() =>
+      appendSessionChunk(sessionsDir, {
+        sessionId: session.id,
+        sourceId: 'microphone',
+        chunkNumber: 1,
+        data: new Uint8Array([82, 73, 70, 70]),
+        audioOffsetSeconds: 0,
+        durationSeconds: 4,
+        recordedAt: '2026-11-15T13:42:00.000Z'
+      })
+    ).toThrow(/PERMANENT_SAVE_ERROR/)
+  })
+
+  it('manifest 登録済みで原本が消失している場合、メタデータ一致の再送で安全に復旧する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+    const chunkPath = path.join(sessionsDir, session.id, 'audio/microphone/chunk_000.wav')
+    fs.unlinkSync(chunkPath)
+
+    // メタデータ完全一致の再送は復旧として受理される
+    const result = appendNumbered(session.id, 1, [82, 73, 70, 70])
+    expect(result.file).toBe('audio/microphone/chunk_000.wav')
+    expect(fs.readFileSync(chunkPath)).toEqual(Buffer.from([82, 73, 70, 70]))
+    // manifest は重複登録されない
+    expect(readRaw(session.id).sources[0].audio.chunks).toHaveLength(1)
+  })
+
+  it('manifest 登録済みで原本が消失しメタデータが一致しない再送は明示的エラーになる', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+    fs.unlinkSync(path.join(sessionsDir, session.id, 'audio/microphone/chunk_000.wav'))
+
+    expect(() => appendNumbered(session.id, 1, [1, 2, 3, 4, 5, 6])).toThrow(/PERMANENT_SAVE_ERROR/)
+    // 推測でファイルを作らない
+    expect(fs.existsSync(path.join(sessionsDir, session.id, 'audio/microphone/chunk_000.wav'))).toBe(false)
+  })
+
+  it('manifest 未登録で同一内容の原本がある場合は再利用し manifest のみ更新する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    // rename 成功後に manifest 更新だけ失敗した状態を再現
+    const orphanDir = path.join(sessionsDir, session.id, 'audio/microphone')
+    fs.mkdirSync(orphanDir, { recursive: true })
+    const orphanPath = path.join(orphanDir, 'chunk_000.wav')
+    fs.writeFileSync(orphanPath, Buffer.from([82, 73, 70, 70]))
+    const before = fs.statSync(orphanPath).mtimeMs
+
+    const result = appendNumbered(session.id, 1, [82, 73, 70, 70])
+    expect(result.file).toBe('audio/microphone/chunk_000.wav')
+    const raw = readRaw(session.id)
+    expect(raw.sources[0].audio.chunks).toHaveLength(1)
+    expect(raw.sources[0].audio.chunks[0].chunkNumber).toBe(1)
+    // 原本は再書き込みされずそのまま残る（mtime が変わらない）
+    expect(fs.statSync(orphanPath).mtimeMs).toBe(before)
+  })
+
+  it('manifest 未登録で異なる内容の原本がある場合は上書きせずエラーにする', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    const orphanDir = path.join(sessionsDir, session.id, 'audio/microphone')
+    fs.mkdirSync(orphanDir, { recursive: true })
+    const orphanPath = path.join(orphanDir, 'chunk_000.wav')
+    fs.writeFileSync(orphanPath, Buffer.from([9, 9, 9, 9]))
+
+    expect(() => appendNumbered(session.id, 1, [82, 73, 70, 70])).toThrow(/PERMANENT_SAVE_ERROR/)
+    // 既存原本が上書きされていない
+    expect(fs.readFileSync(orphanPath)).toEqual(Buffer.from([9, 9, 9, 9]))
+    // manifest にも登録されない
+    expect(readRaw(session.id).sources[0].audio.chunks).toHaveLength(0)
+  })
+
+  it('同一チャンクの複数回再送は常に同じ結果で manifest・ファイルが一貫する', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+    for (let i = 0; i < 3; i++) {
+      const result = appendNumbered(session.id, 1, [82, 73, 70, 70])
+      expect(result.file).toBe('audio/microphone/chunk_000.wav')
+    }
+    const raw = readRaw(session.id)
+    expect(raw.sources[0].audio.chunks).toHaveLength(1)
+    expect(raw.recording.durationSeconds).toBe(3)
+    const orphanDir = path.join(sessionsDir, session.id, 'audio/microphone')
+    expect(fs.readdirSync(orphanDir).filter((f) => f.endsWith('.wav'))).toEqual(['chunk_000.wav'])
+  })
+
+  it('原本なし・manifest なしの新規保存はこれまでどおり書き込む', () => {
+    const session = createSessionOnDisk(sessionsDir, BASE_META)
+    appendNumbered(session.id, 1, [82, 73, 70, 70])
+    const chunkPath = path.join(sessionsDir, session.id, 'audio/microphone/chunk_000.wav')
+    expect(fs.readFileSync(chunkPath)).toEqual(Buffer.from([82, 73, 70, 70]))
+    expect(readRaw(session.id).sources[0].audio.chunks).toHaveLength(1)
+  })
 })

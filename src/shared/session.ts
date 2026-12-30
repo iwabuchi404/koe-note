@@ -29,6 +29,18 @@ export const SESSION_VERSION = 1
 /** セッションディレクトリの親 */
 export const SESSIONS_DIR = 'sessions'
 
+/**
+ * 再試行しても成功しない恒久エラーを示す接頭辞（A2/A5）。
+ * 内容不一致のようなエラーを無意味に再試行し続けないよう、
+ * main での発生時にメッセージへ付け、renderer の再試行制御が識別する。
+ * IPC 越しでもメッセージに残る文字列で判定する
+ */
+export const PERMANENT_SAVE_ERROR_PREFIX = 'PERMANENT_SAVE_ERROR'
+
+/** メッセージが恒久エラーを示すか（IPC 経由で前後に文字が付くことがあるため includes で判定） */
+export const isPermanentSaveError = (message: string): boolean =>
+  message.includes(PERMANENT_SAVE_ERROR_PREFIX)
+
 export type SessionState = 'recording' | 'finalizing' | 'completed' | 'interrupted'
 
 export type SessionSourceKind = 'microphone' | 'desktop' | 'mixed' | 'imported'

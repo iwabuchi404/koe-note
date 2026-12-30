@@ -286,6 +286,39 @@ describe('1a-2 録音途中の保存障害', () => {
     )
   }, 45000)
 
+  it('恒久エラー（内容不一致）は再試行せず対応必須となりデータは保持される（修正12）', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+
+    sessionStore.appendChunk.mockRejectedValue(
+      new Error('PERMANENT_SAVE_ERROR: チャンク#1 は既に異なる内容で保存されています')
+    )
+    await emitChunk(1)
+
+    await waitFor(() => {
+      expect(probe.ctx!.saveHealth).toBe('actionRequired')
+    })
+    // 再試行しない: 最初の1回だけしか保存を試みていない
+    const callsBefore = sessionStore.appendChunk.mock.calls.length
+    await new Promise((r) => setTimeout(r, 3000))
+    expect(sessionStore.appendChunk.mock.calls.length).toBe(callsBefore)
+    // 録音自体は継続しておりデータは保持されている
+    expect(probe.ctx!.isRecording).toBe(true)
+    expect(
+      probe.ctx!.recordingData.errors.some((e) => e.message.includes('永久的な問題'))
+    ).toBe(true)
+
+    // 後片付け: 永久ブロックは次テストに持ち越せないので録音を止める
+    // （保存はブロックされたままなので録音だけ停止する）
+    sessionStore.appendChunk.mockResolvedValue({ file: 'x' })
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+      await new Promise((r) => setTimeout(r, 100))
+    })
+  }, 15000)
+
   it('再試行中に停止しても、回復すればバックグラウンドで確定する', async () => {
     await renderProvider()
     await act(async () => {
@@ -323,7 +356,9 @@ describe('1a-2 録音途中の保存障害', () => {
       },
       { timeout: 45000 }
     )
-    expect(stopDone).toBe(true)
+    await waitFor(() => {
+      expect(stopDone).toBe(true)
+    })
     // 確定後は健全性が ok に戻る
     expect(probe.ctx!.saveHealth).toBe('ok')
   }, 60000)
