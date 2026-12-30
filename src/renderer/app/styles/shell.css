@@ -1202,6 +1202,24 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 /* UP-6: ステータスバー細部 */
 .statusbar__engine:disabled { opacity: .65; cursor: default; }
 .statusbar__engine:disabled:hover { background: none; color: var(--text-secondary); }
+/* 修正4: 保存の回復操作ボタン */
+.statusbar__saveaction {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 6px;
+  margin-left: 6px;
+  border-radius: var(--radius-sm);
+}
+.statusbar__saveaction:hover { background: var(--surface-hover); }
+.statusbar__saveaction--danger { color: var(--color-error, #b3402f); }
+.statusbar__savehealth[data-health='recovered'] {
+  color: var(--text-secondary);
+}
+
 /* 1a-2/1a-3: 音声保存の健全性表示（トーストで消さない常時表示） */
 .statusbar__savehealth {
   font-size: 11.5px;

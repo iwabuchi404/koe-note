@@ -4,6 +4,7 @@ import { useTranscriptionStatus } from '@renderer/features/transcription/useTran
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { DEFAULT_TRANSCRIPTION_ENGINE, TRANSCRIPTION_ENGINES, transcriptionEngineLabel } from '@shared/speechCpp'
 import { useSettingsModal } from '@renderer/features/settings/SettingsModalContext'
+import { formatPendingSaveSize } from '@renderer/features/recording/services/saveRetryPolicy'
 
 const HEALTH_LABEL: Record<string, string> = {
   ok: '文字起こし準備OK',
@@ -23,7 +24,16 @@ const StatusBar: React.FC = () => {
   const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
   const activeModel = settings.transcription.speechCppModel
   const { health, queue, diarizeQueue, jobError } = useTranscriptionStatus(engine, activeModel)
-  const { isRecording, isStarting, saveHealth } = useRecordingContext()
+  const {
+    isRecording,
+    isStarting,
+    saveHealth,
+    pendingSaveCount,
+    pendingSaveBytes,
+    saveRecoveredAtMs,
+    retrySave,
+    discardUnsavedRecording
+  } = useRecordingContext()
   const { openSettings } = useSettingsModal()
   // UP-6: エラー詳細ポップオーバー（クリックで開閉・外クリックで閉じる）
   const [errorDetailOpen, setErrorDetailOpen] = useState(false)
@@ -77,7 +87,8 @@ const StatusBar: React.FC = () => {
         {transcriptionEngineLabel(engine)} · {activeModel}
       </button>
       {/* 音声保存の障害はトーストで消さず、保存状態が戻るまで表示し続ける（A8）。
-          別の会話を表示していてもここで把握できる */}
+          別の会話を表示していてもここで把握できる。
+          未保存の残量・回復操作もここに集約する */}
       {saveHealth !== 'ok' && (
         <span
           className="statusbar__savehealth"
@@ -85,9 +96,48 @@ const StatusBar: React.FC = () => {
           data-health={saveHealth}
           role="status"
         >
-          {saveHealth === 'retrying'
-            ? '音声の保存を再試行しています（データは保持されています）'
-            : '音声の保存に問題があります。保存先の空き容量とアクセス可否を確認してください'}
+          {saveHealth === 'retrying' &&
+            `音声の保存を再試行しています（未保存 ${pendingSaveCount}件・${formatPendingSaveSize(pendingSaveBytes)}）`}
+          {saveHealth === 'manualRetrying' && '保存を再試行しています…'}
+          {saveHealth === 'actionRequired' && (
+            <>
+              音声の保存に問題があります（未保存 {pendingSaveCount}件・
+              {formatPendingSaveSize(pendingSaveBytes)}）。保存先を確認してください
+              <button
+                type="button"
+                className="statusbar__saveaction"
+                data-testid="statusbar-save-retry"
+                onClick={() => retrySave()}
+              >
+                再試行
+              </button>
+              <button
+                type="button"
+                className="statusbar__saveaction statusbar__saveaction--danger"
+                data-testid="statusbar-save-discard"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `保存できていない音声 ${pendingSaveCount}件（${formatPendingSaveSize(pendingSaveBytes)}）を破棄しますか？
+` +
+                        'この操作は取り消せません。保存済みの部分はセッションとして残ります。'
+                    )
+                  ) {
+                    void discardUnsavedRecording()
+                  }
+                }}
+              >
+                破棄
+              </button>
+            </>
+          )}
+        </span>
+      )}
+      {/* 回復完了も利用者が区別できる状態。短時間だけ表示して消えるが、
+          失敗表示そのものではないのでトースト的な消失は許容する */}
+      {saveHealth === 'ok' && saveRecoveredAtMs !== null && Date.now() - saveRecoveredAtMs < 10000 && (
+        <span className="statusbar__savehealth" data-testid="statusbar-saverecovered" data-health="recovered" role="status">
+          音声の保存が回復しました
         </span>
       )}
       {queue && (

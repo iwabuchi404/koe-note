@@ -15,6 +15,12 @@ import { IpcSessionStore } from './services/IpcSessionStore'
 import { DEFAULT_ENCODING, DEFAULT_WAV_SAMPLE_RATE, chunkBytesForDuration, mergeWavParts } from '@shared/audioFormat'
 import type { SessionSourceKind } from '@shared/session'
 import { presentChunkNumbers, isPermanentSaveError } from '@shared/session'
+import {
+  retryDelayMs,
+  shouldContinueAutoRetry,
+  MAX_AUTO_RETRY_ATTEMPTS,
+  type SaveHealth
+} from './services/saveRetryPolicy'
 import { missingLiveChunkNumbers } from '@shared/transcript'
 import { enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
@@ -104,9 +110,18 @@ interface RecordingContextType {
   isRecording: boolean
   /** 開始処理中（デバイス取得・エンジン接続待ち）。録音開始まで数秒かかる */
   isStarting: boolean
-  /** 音声保存の健全性（A8）。ok: 保存待ちなし。retrying: 一時失敗で再試行中
-   * （録音継続・データ保持）。actionRequired: 保持上限で安全停止。利用者の対応が必要 */
-  saveHealth: 'ok' | 'retrying' | 'actionRequired'
+  /** 音声保存の健全性（A8。状態の意味は saveRetryPolicy を参照） */
+  saveHealth: 'ok' | 'retrying' | 'manualRetrying' | 'actionRequired'
+  /** 未保存チャンク・transcript の件数（利用者が残量を判断できるように） */
+  pendingSaveCount: number
+  /** 未保存チャンクの保持バイト数 */
+  pendingSaveBytes: number
+  /** 保存が回復した時刻（回復確認の表示用。非 ok では null） */
+  saveRecoveredAtMs: number | null
+  /** 手動再試行。自動再試行の上限到達後や恒久ブロック後の回復操作 */
+  retrySave: () => void
+  /** 未保存データの明示的な破棄。失われる範囲は未保存チャンクのみ */
+  discardUnsavedRecording: () => Promise<void>
   /** 直近の開始失敗メッセージ（非録音時にエラーバナーで表示する） */
   startError: string | null
   /** 開始失敗の種類。micPermission のときバナーに「マイクの設定を開く」を出す */
@@ -222,9 +237,17 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const chunkRetryCountRef = useRef(0)
   // 失敗の初回だけエラー記録するためのフラグ（再試行ごとにエラーを増やさない）
   const chunkFailureLoggedRef = useRef(false)
-  // 音声保存の健全性。retrying: 一時失敗で再試行中（録音継続）。
-  // actionRequired: 保持上限に達し安全停止した（利用者の対応が必要）
-  const [saveHealth, setSaveHealth] = useState<'ok' | 'retrying' | 'actionRequired'>('ok')
+  // 音声保存の健全性（A8。状態の意味は saveRetryPolicy の SaveHealth 参照）
+  const [saveHealth, setSaveHealth] = useState<SaveHealth>('ok')
+  // 利用者が残量を判断できるよう未保存の件数・容量を公開する
+  const [pendingSaveCount, setPendingSaveCount] = useState(0)
+  const [pendingSaveBytes, setPendingSaveBytes] = useState(0)
+  // 保存が回復したときの確認表示用（ok に戻った時刻。短時間だけ表示する）
+  const [saveRecoveredAtMs, setSaveRecoveredAtMs] = useState<number | null>(null)
+  // 自動再試行の上限に達して停止しているか（利用者の回復操作を待つ）
+  const autoRetryExhaustedRef = useRef(false)
+  // finalize 確定の自動再試行回数（音声チャンクと同じ上限を適用する）
+  const finalizeRetryCountRef = useRef(0)
   // 保持上限による自動停止の多重発火防止
   const autoStopTriggeredRef = useRef(false)
   // 停止処理の共有（二重停止でサービス停止・finalize が二重に走らないように: A3）
@@ -245,6 +268,27 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // は定義順の関係で直接参照できないため、レンダー時に代入して使う）
   const stopRecordingRef = useRef<(() => Promise<Blob | null>) | null>(null)
   const finalizeStoppedSessionRef = useRef<(() => Promise<void>) | null>(null)
+
+  // 保存状態が非 ok から ok に戻ったとき、回復したことを確認できるよう時刻を記録する
+  const prevSaveHealthRef = useRef(saveHealth)
+  useEffect(() => {
+    if (prevSaveHealthRef.current !== 'ok' && saveHealth === 'ok') {
+      setSaveRecoveredAtMs(Date.now())
+    }
+    if (saveHealth !== 'ok') {
+      setSaveRecoveredAtMs(null)
+    }
+    prevSaveHealthRef.current = saveHealth
+  }, [saveHealth])
+
+  // 未保存の件数・容量を ref から React state へ同期する
+  // （キューの push/shift/破棄のたびに呼ぶ）
+  const syncPendingSaveState = useCallback(() => {
+    setPendingSaveCount(
+      pendingSessionChunksRef.current.length + pendingSessionTranscriptionsRef.current.length
+    )
+    setPendingSaveBytes(pendingChunkBytesRef.current)
+  }, [])
 
   // エラー追加ヘルパー
   const addError = useCallback((type: 'recording' | 'transcription' | 'encoding', message: string) => {
@@ -269,9 +313,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (sessionPumpRunningRef.current) {
       return
     }
-    // 恒久エラーで停止している間はポンプを起動しない
+    // 恒久エラー・自動再試行の上限到達で停止している間はポンプを起動しない
     // （利用者の回復操作で解除されるまでデータは保持したまま待つ）
-    if (permanentSaveBlockRef.current) {
+    if (permanentSaveBlockRef.current || autoRetryExhaustedRef.current) {
       return
     }
     sessionPumpRunningRef.current = true
@@ -299,8 +343,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               pendingChunkBytesRef.current -= item.blob.size
               chunkRetryCountRef.current = 0
               chunkFailureLoggedRef.current = false
+              syncPendingSaveState()
               if (pendingSessionChunksRef.current.length === 0) {
-                setSaveHealth((h) => (h === 'retrying' ? 'ok' : h))
+                // retrying/manualRetrying は保存失敗後にだけ立つ状態なので、
+                // キューが空になった時点で滞留は回復している
+                setSaveHealth((h) => (h === 'retrying' || h === 'manualRetrying' ? 'ok' : h))
               }
             } catch (error) {
               const rawMessage = error instanceof Error ? error.message : String(error)
@@ -318,23 +365,31 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               }
               // 失敗したチャンクは破棄せず先頭に保持し、バックオフで再試行する
               // （A1/A2: 保存できていないデータを保存済みとして扱わない）。
-              // 2s → 5s → 10s（cap）。再試行中も後続チャンクはキューに溜まり、
-              // 順序を保ったまま先頭の回復を待つ。保持はメモリ上限で制限し、
-              // 上限到達時は取り込みを安全停止する（handleChunkReady 側）
+              // 再試行中も後続チャンクはキューに溜まり、順序を保ったまま
+              // 先頭の回復を待つ。保持はメモリ上限で制限し、上限到達時は
+              // 取り込みを安全停止する（handleChunkReady 側）
               chunkRetryCountRef.current += 1
               if (!chunkFailureLoggedRef.current) {
                 chunkFailureLoggedRef.current = true
                 const errorMessage = `[${item.sourceId}] チャンク#${item.chunkNumber}セッション保存失敗（再試行中）: ${rawMessage}`
                 addError('recording', errorMessage)
               }
+              // 自動再試行には上限を設ける（修正4）。上限を超える障害は
+              // 空き容量不足やアクセス権のような利用者の対応が必要な恒久障害
+              // の可能性が高く、自動で続けても回復しない。データは保持した
+              // まま利用者の回復操作（手動再試行・破棄）を待つ
+              if (!shouldContinueAutoRetry(chunkRetryCountRef.current)) {
+                autoRetryExhaustedRef.current = true
+                addError(
+                  'recording',
+                  `音声の保存を${MAX_AUTO_RETRY_ATTEMPTS}回再試行しましたが回復しませんでした。` +
+                    '未保存の音声は保持しています。保存先を確認して手動で再試行してください'
+                )
+                setSaveHealth('actionRequired')
+                break
+              }
               setSaveHealth((h) => (h === 'actionRequired' ? h : 'retrying'))
-              const delayMs =
-                chunkRetryCountRef.current <= 1
-                  ? 2000
-                  : chunkRetryCountRef.current === 2
-                    ? 5000
-                    : 10000
-              await new Promise((resolve) => setTimeout(resolve, delayMs))
+              await new Promise((resolve) => setTimeout(resolve, retryDelayMs(chunkRetryCountRef.current)))
             }
           } else {
             const item = pendingSessionTranscriptionsRef.current[0]
@@ -349,6 +404,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               addError('transcription', errorMessage)
             }
             pendingSessionTranscriptionsRef.current.shift()
+            syncPendingSaveState()
           }
         }
       } finally {
@@ -357,6 +413,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (
           recordingSessionRef.current &&
           !permanentSaveBlockRef.current &&
+          !autoRetryExhaustedRef.current &&
           (pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0)
         ) {
           pumpSessionQueues()
@@ -372,7 +429,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
     })()
-  }, [addError])
+  }, [addError, syncPendingSaveState])
 
   // チャンク準備完了コールバック（sourceId = トラック識別子）
   const handleChunkReady = useCallback((sourceId: string) => async (event: ChunkReadyEvent) => {
@@ -419,6 +476,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         durationSeconds: event.durationSeconds
       })
       pendingChunkBytesRef.current += event.size
+      syncPendingSaveState()
       // 保持上限: 64MB または 300 チャンク（先に達した方）。
       // 保存障害が継続してもメモリが無制限に増えないようにし、
       // 上限到達時は古いチャンクを黙って破棄するのではなく、
@@ -642,6 +700,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       chunkFailureLoggedRef.current = false
       autoStopTriggeredRef.current = false
       permanentSaveBlockRef.current = false
+      autoRetryExhaustedRef.current = false
+      finalizeRetryCountRef.current = 0
+      finalizeErrorLoggedRef.current = false
+      syncPendingSaveState()
       setSaveHealth('ok')
 
       // 残存サービスの後始末。停止漏れ（二重開始や停止失敗）で残った
@@ -878,6 +940,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         finalizeRetryTimerRef.current = null
       }
       finalizeErrorLoggedRef.current = false
+      finalizeRetryCountRef.current = 0
 
       // transcript 保存だけ失敗した音源があれば利用者に通知する
       // （音声は確定済み。fill 補完や文字起こしの再実行で回復できる）
@@ -905,6 +968,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       pendingChunkBytesRef.current = 0
       chunkRetryCountRef.current = 0
       chunkFailureLoggedRef.current = false
+      syncPendingSaveState()
       setSaveHealth('ok')
       setRecordingFile(null)
     } catch (error) {
@@ -914,16 +978,27 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const errorMessage =
         `セッションの確定に失敗しました（音声データは保存されています）: ${error instanceof Error ? error.message : String(error)}。` +
         '保存を再試行しています。アプリを終了せず、保存先の状態を確認してください'
+      finalizeRetryCountRef.current += 1
       if (!finalizeErrorLoggedRef.current) {
         finalizeErrorLoggedRef.current = true
         addError('recording', errorMessage)
       }
       setSaveHealth('actionRequired')
-      if (!finalizeRetryTimerRef.current) {
-        finalizeRetryTimerRef.current = setTimeout(() => {
-          finalizeRetryTimerRef.current = null
-          void finalizeStoppedSessionRef.current?.()
-        }, 10000)
+      // 音声チャンクと同じ考え方で自動再試行に上限を設ける（修正4）。
+      // 上限後は利用者の回復操作（手動再試行）を待つ
+      if (finalizeRetryCountRef.current < MAX_AUTO_RETRY_ATTEMPTS) {
+        if (!finalizeRetryTimerRef.current) {
+          finalizeRetryTimerRef.current = setTimeout(() => {
+            finalizeRetryTimerRef.current = null
+            void finalizeStoppedSessionRef.current?.()
+          }, 10000)
+        }
+      } else if (finalizeRetryCountRef.current === MAX_AUTO_RETRY_ATTEMPTS) {
+        addError(
+          'recording',
+          'セッションの確定を繰り返し再試行しましたが回復しませんでした。' +
+            '音声データは保存されています。保存先を確認して手動で再試行してください'
+        )
       }
     } finally {
       finalizeRunningRef.current = false
@@ -1042,6 +1117,80 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   stopRecordingRef.current = stopRecording
   finalizeStoppedSessionRef.current = finalizeStoppedSession
 
+  // 手動再試行（修正4）: 自動再試行の上限到達・恒久ブロックのあとに
+  // 利用者が保存先を確認してから実行する。予算とブロックをリセットして
+  // ポンプ（または確定処理）を再開する。連打してもポンプの多重起動は
+  // フラグで防がれ、予算のリセットは冪等なので処理は重複しない
+  const retrySave = useCallback(() => {
+    const hasPending =
+      pendingSessionChunksRef.current.length > 0 || pendingSessionTranscriptionsRef.current.length > 0
+    const hasUnfinalized = recordingSessionRef.current !== null && stopEndedAtRef.current !== null
+    if (!hasPending && !hasUnfinalized) {
+      return
+    }
+    chunkRetryCountRef.current = 0
+    chunkFailureLoggedRef.current = false
+    permanentSaveBlockRef.current = false
+    autoRetryExhaustedRef.current = false
+    finalizeRetryCountRef.current = 0
+    finalizeErrorLoggedRef.current = false
+    if (finalizeRetryTimerRef.current) {
+      clearTimeout(finalizeRetryTimerRef.current)
+      finalizeRetryTimerRef.current = null
+    }
+    setSaveHealth('manualRetrying')
+    if (hasPending) {
+      pumpSessionQueues()
+    } else {
+      void finalizeStoppedSessionRef.current?.()
+    }
+  }, [pumpSessionQueues])
+
+  // 未保存データの明示的な破棄（修正3/4）: 失われるのは未保存のチャンク
+  // のみで、保存済みのチャンクとセッションはディスクに残る。
+  // 確定（finalize）は行わない —— 不完全な録音を completed として
+  // 扱わないためで、セッションは interrupted として残る（A2）。
+  // 利用者が破棄を選んだ以上キャプチャを続けても保存されないため、
+  // 取り込みが残っていれば止める
+  const discardUnsavedRecording = useCallback(async () => {
+    for (const [, service] of audioWorkletServicesRef.current) {
+      try {
+        await service.stop()
+      } catch (error) {
+        logger.warn('破棄時の録音サービス停止に失敗:', error)
+      }
+    }
+    audioWorkletServicesRef.current = new Map()
+    statsBySourceRef.current = new Map()
+    chunkOffsetsBySourceRef.current = new Map()
+    chunkSkewBySourceRef.current = new Map()
+    recordingStartTimeRef.current = 0
+    recordingSessionRef.current = null
+    stopEndedAtRef.current = null
+    pendingSessionChunksRef.current = []
+    pendingSessionTranscriptionsRef.current = []
+    pendingChunkBytesRef.current = 0
+    chunkRetryCountRef.current = 0
+    chunkFailureLoggedRef.current = false
+    permanentSaveBlockRef.current = false
+    autoRetryExhaustedRef.current = false
+    autoStopTriggeredRef.current = false
+    finalizeRetryCountRef.current = 0
+    finalizeErrorLoggedRef.current = false
+    if (finalizeRetryTimerRef.current) {
+      clearTimeout(finalizeRetryTimerRef.current)
+      finalizeRetryTimerRef.current = null
+    }
+    syncPendingSaveState()
+    setRecordingData((prev) => ({ ...prev, isRecording: false, audioLevel: 0 }))
+    setRecordingFile(null)
+    setSaveHealth('ok')
+    addError(
+      'recording',
+      '未保存の音声を破棄しました。保存済みの部分はセッションとして残っています'
+    )
+  }, [addError, syncPendingSaveState])
+
   // 設定更新
   const updateConfig = useCallback((newConfig: Partial<AdvancedRecordingConfig>) => {
     if (recordingData.isRecording) {
@@ -1158,6 +1307,11 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     isRecording: recordingData.isRecording,
     isStarting,
     saveHealth,
+    pendingSaveCount,
+    pendingSaveBytes,
+    saveRecoveredAtMs,
+    retrySave,
+    discardUnsavedRecording,
     startError,
     startErrorKind,
     clearStartError,
