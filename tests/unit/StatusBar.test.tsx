@@ -339,4 +339,76 @@ describe('StatusBar（S8: 状態表示）', () => {
     })
     expect(screen.queryByTestId('statusbar-error-detail')).toBeNull()
   })
+  it('音声保存が再試行中はステータスバーに表示され、回復すると消える（1a-2/1a-3）', async () => {
+    let failing = true
+    const origAppend = api.sessionAppendChunk
+    api.sessionAppendChunk = async (req: Parameters<typeof origAppend>[0]) => {
+      if (failing) throw new Error('disk full')
+      return origAppend(req)
+    }
+    renderStatusBar()
+    await waitFor(() => expect(probe.ctx).not.toBeNull())
+    expect(screen.queryByTestId('statusbar-savehealth')).toBeNull()
+
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await act(async () => {
+      await mockAudioWorklet.instances[0].onChunkReady({
+        chunk: new Blob([new Uint8Array(100)]),
+        chunkNumber: 1,
+        timestamp: Date.now(),
+        size: 100
+      })
+    })
+
+    // 再試行中は消えない表示が出る（トーストではない）
+    await waitFor(() => {
+      expect(screen.getByTestId('statusbar-savehealth').dataset.health).toBe('retrying')
+    })
+
+    // 回復すると表示が消える
+    failing = false
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('statusbar-savehealth')).toBeNull()
+      },
+      { timeout: 5000 }
+    )
+    // 後片付け: 停止して確定させる
+    await act(async () => {
+      await probe.ctx!.stopRecording()
+    })
+  }, 15000)
+
+  it('セッション確定に失敗すると対応が必要な表示になる（1a-3）', async () => {
+    const origUpdate = api.sessionUpdate
+    api.sessionUpdate = async (sessionId: string, patch: Parameters<typeof origUpdate>[1]) => {
+      if ((patch as { state?: string }).state === 'completed') throw new Error('disk full')
+      return origUpdate(sessionId, patch)
+    }
+    renderStatusBar()
+    await waitFor(() => expect(probe.ctx).not.toBeNull())
+
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await act(async () => {
+      await mockAudioWorklet.instances[0].onChunkReady({
+        chunk: new Blob([new Uint8Array(100)]),
+        chunkNumber: 1,
+        timestamp: Date.now(),
+        size: 100
+      })
+    })
+    // 音声は保存できるので drain は完了し、finalize の確定だけ失敗する
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+      await new Promise((r) => setTimeout(r, 200))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('statusbar-savehealth').dataset.health).toBe('actionRequired')
+    })
+  }, 15000)
+
 })
