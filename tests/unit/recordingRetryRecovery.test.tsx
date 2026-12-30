@@ -354,3 +354,116 @@ describe('修正4: 保存再試行の上限と手動回復', () => {
     expect(probe.ctx!.saveHealth).toBe('ok')
   })
 })
+
+
+describe('停止待ち中の破棄と再開始（不具合1の修正）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    serviceState.instances = []
+    vi.clearAllMocks()
+    window.electronAPI.getMicrophoneAccess = vi.fn().mockResolvedValue('granted')
+    sessionStore.createSession.mockResolvedValue({ id: '20261115_134200_x4f2' })
+    sessionStore.appendChunk.mockResolvedValue({ file: 'audio/microphone/chunk_000.wav' })
+    sessionStore.updateSession.mockResolvedValue(undefined)
+    sessionStore.saveTranscript.mockResolvedValue(undefined)
+    probe.ctx = null
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('保存待ち中に破棄しても、次の録音を正常に停止できる', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    // 保存が失敗し続ける状態を作る
+    sessionStore.appendChunk.mockRejectedValue(new Error('disk full'))
+    await emitChunk(1)
+    await advance(300)
+    expect(probe.ctx!.pendingSaveCount).toBeGreaterThan(0)
+
+    const firstService = lastService()
+
+    // 停止: 保存待ち（drain）に入る
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(500)
+    // drain が間に合わず保存待ちのまま
+    expect(probe.ctx!.pendingSaveCount).toBeGreaterThan(0)
+
+    // 保存待ちの間に破棄する（内部で停止処理の完了を待つ）
+    await act(async () => {
+      const p = probe.ctx!.discardUnsavedRecording()
+      await vi.advanceTimersByTimeAsync(500)
+      await p
+    })
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(probe.ctx!.pendingSaveCount).toBe(0)
+    // 前回のサービス停止は1回だけ（停止処理と破棄で二重停止しない）
+    expect(firstService.stop).toHaveBeenCalledTimes(1)
+
+    // 新しい録音を開始できる
+    sessionStore.appendChunk.mockResolvedValue({ file: 'x' })
+    await act(async () => {
+      const p = probe.ctx!.startRecording(makeConfig())
+      await vi.advanceTimersByTimeAsync(100)
+      await p
+    })
+    expect(probe.ctx!.isRecording).toBe(true)
+    const secondService = lastService()
+    expect(secondService).not.toBe(firstService)
+
+    // 新しい録音を停止する: サービスが残っていて正常に止まる
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(1000)
+    // 古い停止処理が新しい録音の参照を消していなければ停止できる
+    expect(secondService.stop).toHaveBeenCalledTimes(1)
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(
+      probe.ctx!.recordingData.errors.some((e) => e.message.includes('録音サービスが初期化されていません'))
+    ).toBe(false)
+    // 確定まで進んでいる
+    expect(sessionStore.updateSession).toHaveBeenCalledWith(
+      '20261115_134200_x4f2',
+      expect.objectContaining({ state: 'completed' })
+    )
+  })
+
+  it('停止処理の完了前に新規録音を始めようとしても競合しない', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+
+    // 停止が進行している間に新規録音を開始する
+    // （開始側が停止の完了を待つため、古いクリーンアップと競合しない）
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(100)
+    await act(async () => {
+      const p = probe.ctx!.startRecording(makeConfig())
+      await vi.advanceTimersByTimeAsync(1000)
+      await p
+    })
+
+    expect(probe.ctx!.isRecording).toBe(true)
+    const secondService = lastService()
+    // 停止できる
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(1000)
+    expect(secondService.stop).toHaveBeenCalledTimes(1)
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(
+      probe.ctx!.recordingData.errors.some((e) => e.message.includes('録音サービスが初期化されていません'))
+    ).toBe(false)
+  })
+})

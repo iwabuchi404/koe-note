@@ -269,6 +269,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const autoStopTriggeredRef = useRef(false)
   // 停止処理の共有（二重停止でサービス停止・finalize が二重に走らないように: A3）
   const stopPromiseRef = useRef<Promise<Blob | null> | null>(null)
+  // 破棄処理の共有（連打で二重に走らないように）
+  const discardPromiseRef = useRef<Promise<void> | null>(null)
+  // 録音ライフサイクルの世代（A6）。破棄・新規開始で進め、
+  // 古い世代の非同期処理（停止・破棄）が新しい世代の共有参照を
+  // 操作しないようにする
+  const recordingGenerationRef = useRef(0)
   // 停止要求で確定した終了時刻・録音時間（drain 後の finalize で使う）
   const stopEndedAtRef = useRef<string | null>(null)
   const stopDurationRef = useRef(0)
@@ -668,6 +674,33 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setStartErrorKind(null)
       return null
     }
+    // 前回の停止・破棄が残っていれば完了を待つ（A3/A6）。
+    // 待たずに開始すると、古い停止処理のクリーンアップが新しい録音の
+    // サービス参照を消してしまう。未保存データがある場合は上のガードで
+    // 既に拒否されているため、ここで待つのは正常終了の短い処理だけ
+    if (stopPromiseRef.current) {
+      await stopPromiseRef.current
+    }
+    if (discardPromiseRef.current) {
+      await discardPromiseRef.current
+    }
+    // 待っている間に保存状態が変わっている可能性があるため再検査する
+    if (
+      recordingSessionRef.current ||
+      pendingSessionChunksRef.current.length > 0 ||
+      pendingSessionTranscriptionsRef.current.length > 0
+    ) {
+      const message =
+        '前回の録音で保存できていない音声があります。保存の再試行が完了するまで' +
+        '新しい録音を開始できません。保存先の空き容量とアクセス可否を確認してください'
+      addError('recording', message)
+      setStartError(message)
+      setStartErrorKind(null)
+      return null
+    }
+    // 世代を進める。これより前の世代の停止・破棄処理は
+    // 共有参照に触れないようになる
+    recordingGenerationRef.current += 1
     startingRef.current = true
     setIsStarting(true)
     setStartError(null)
@@ -984,6 +1017,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return
     }
     finalizeRunningRef.current = true
+    // この確定が属する世代。確定の途中で破棄・新規開始が世代を進めたら
+    // 共有参照には触れない（A6。確定自体は冪等なので途中結果は無害）
+    const generation = recordingGenerationRef.current
     // finalize できるのは作成済みセッションだけなので id は存在する
     const finishedSessionId = session.id
     const endedAt = stopEndedAtRef.current
@@ -993,6 +1029,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     try {
       const result = await session.finalize(endedAt, stopDurationRef.current)
+      if (generation !== recordingGenerationRef.current) {
+        return
+      }
       if (finalizeRetryTimerRef.current) {
         clearTimeout(finalizeRetryTimerRef.current)
         finalizeRetryTimerRef.current = null
@@ -1086,6 +1125,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (stopPromiseRef.current) {
       return stopPromiseRef.current
     }
+    // この停止が属する世代。停止の途中で破棄や新規開始が世代を進めたら、
+    // 共有参照（サービスマップ・キュー・確定情報）は新しい世代のものなので
+    // この古い処理は触ってはいけない（A6）
+    const generation = recordingGenerationRef.current
     stopPromiseRef.current = (async (): Promise<Blob | null> => {
     try {
       if (audioWorkletServicesRef.current.size === 0) {
@@ -1106,7 +1149,13 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }))
       const finalBlob = blobs.find(Boolean) ?? new Blob()
-      
+
+      // 世代が変わっていたら（破棄・新規録音）、共有状態は新しい世代の
+      // 処理に委ねられている。この古い処理は参照を操作せず終える
+      if (generation !== recordingGenerationRef.current) {
+        return finalBlob
+      }
+
       // 未処理チャンクをキャンセル処理
       setRecordingData(prev => ({
         ...prev,
@@ -1226,43 +1275,77 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // 扱わないためで、セッションは interrupted として残る（A2）。
   // 利用者が破棄を選んだ以上キャプチャを続けても保存されないため、
   // 取り込みが残っていれば止める
-  const discardUnsavedRecording = useCallback(async () => {
-    for (const [, service] of audioWorkletServicesRef.current) {
+  const discardUnsavedRecording = useCallback(async (): Promise<void> => {
+    // 連打しても破棄処理は1つだけ（停止処理との直列化を破らない: A3）
+    if (discardPromiseRef.current) {
+      return discardPromiseRef.current
+    }
+    discardPromiseRef.current = (async (): Promise<void> => {
+      // 世代を進める。進行中の停止処理は世代の変化を検出して
+      // 共有参照に触らず終えるようになる（A6）
+      recordingGenerationRef.current += 1
+      const generation = recordingGenerationRef.current
       try {
-        await service.stop()
-      } catch (error) {
-        logger.warn('破棄時の録音サービス停止に失敗:', error)
+        // 保存待ちの解除: キューとセッション参照を先に空にする。
+        // 停止処理が drain を待っている場合、次のポーリングで直ちに抜ける
+        if (finalizeRetryTimerRef.current) {
+          clearTimeout(finalizeRetryTimerRef.current)
+          finalizeRetryTimerRef.current = null
+        }
+        recordingSessionRef.current = null
+        stopEndedAtRef.current = null
+        pendingSessionChunksRef.current = []
+        pendingSessionTranscriptionsRef.current = []
+        pendingChunkBytesRef.current = 0
+        chunkRetryCountRef.current = 0
+        chunkFailureLoggedRef.current = false
+        permanentSaveBlockRef.current = false
+        autoRetryExhaustedRef.current = false
+        autoStopTriggeredRef.current = false
+        finalizeRetryCountRef.current = 0
+        finalizeErrorLoggedRef.current = false
+        syncPendingSaveState()
+
+        // サービスマップは先に切り離す。停止中でなければ自分で止め、
+        // 停止処理が進行中ならサービス停止はそちらに任せて二重停止しない
+        const services = audioWorkletServicesRef.current
+        audioWorkletServicesRef.current = new Map()
+        const inFlightStop = stopPromiseRef.current
+        if (!inFlightStop) {
+          for (const [, service] of services) {
+            try {
+              await service.stop()
+            } catch (error) {
+              logger.warn('破棄時の録音サービス停止に失敗:', error)
+            }
+          }
+        } else {
+          // 停止処理と直列化する。参照は既に空なので drain 待ちは
+          // 直ちに抜け、世代が変わっているため共有参照には触れず終わる
+          await inFlightStop
+        }
+
+        // 待っている間に新しい録音が始まっていたら、共有参照は
+        // 新しい世代のものなので触らず終える
+        if (generation !== recordingGenerationRef.current) {
+          return
+        }
+        statsBySourceRef.current = new Map()
+        chunkOffsetsBySourceRef.current = new Map()
+        chunkSkewBySourceRef.current = new Map()
+        recordingStartTimeRef.current = 0
+        setRecordingData((prev) => ({ ...prev, isRecording: false, audioLevel: 0 }))
+        setRecordingFile(null)
+        setSaveHealth('ok')
+        addError(
+          'recording',
+          '未保存の音声を破棄しました。保存済みの部分はセッションとして残っています'
+        )
+      } finally {
+        discardPromiseRef.current = null
       }
-    }
-    audioWorkletServicesRef.current = new Map()
-    statsBySourceRef.current = new Map()
-    chunkOffsetsBySourceRef.current = new Map()
-    chunkSkewBySourceRef.current = new Map()
-    recordingStartTimeRef.current = 0
-    recordingSessionRef.current = null
-    stopEndedAtRef.current = null
-    pendingSessionChunksRef.current = []
-    pendingSessionTranscriptionsRef.current = []
-    pendingChunkBytesRef.current = 0
-    chunkRetryCountRef.current = 0
-    chunkFailureLoggedRef.current = false
-    permanentSaveBlockRef.current = false
-    autoRetryExhaustedRef.current = false
-    autoStopTriggeredRef.current = false
-    finalizeRetryCountRef.current = 0
-    finalizeErrorLoggedRef.current = false
-    if (finalizeRetryTimerRef.current) {
-      clearTimeout(finalizeRetryTimerRef.current)
-      finalizeRetryTimerRef.current = null
-    }
-    syncPendingSaveState()
-    setRecordingData((prev) => ({ ...prev, isRecording: false, audioLevel: 0 }))
-    setRecordingFile(null)
-    setSaveHealth('ok')
-    addError(
-      'recording',
-      '未保存の音声を破棄しました。保存済みの部分はセッションとして残っています'
-    )
+    })()
+    return discardPromiseRef.current
   }, [addError, syncPendingSaveState])
 
   // 設定更新
