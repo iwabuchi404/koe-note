@@ -122,7 +122,19 @@ export function createSessionOnDisk(rootDir: string, meta: CreateSessionParams):
   }
   fs.mkdirSync(dir, { recursive: true })
 
-  writeJsonAtomic(sessionFilePath(rootDir, session.id), formatSession(session))
+  try {
+    writeJsonAtomic(sessionFilePath(rootDir, session.id), formatSession(session))
+  } catch (error) {
+    // session.json のない空のセッションを残さない。
+    // ディレクトリはこの呼び出しで作成したものなので、中身は
+    // 自分の書きかけ（tmp ファイル）だけであり既存データは含まない
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // 後始末の失敗は元のエラーを隠さない
+    }
+    throw error
+  }
   return session
 }
 

@@ -629,11 +629,26 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // セッション作成前に保持していたチャンク・文字起こし結果を流す
         pumpSessionQueues()
       } catch (error) {
-        const errorMessage = `セッション作成失敗: ${error instanceof Error ? error.message : String(error)}`
-        addError('recording', errorMessage)
-        // セッションが作れない以上キューは二度と流れないため破棄する
-        pendingSessionChunksRef.current = []
-        pendingSessionTranscriptionsRef.current = []
+        // セッション作成に失敗した場合は保存先に書き込めないため、
+        // 録音を安全に中止する（A2: 保存できない録音を継続しない）。
+        // 開始済みの全音源を停止解放し、開始失敗として扱う。
+        // 保持キューは外側の catch で破棄される
+        // （セッションが無い以上チャンクの保存先は今後も存在しない）
+        const detail = error instanceof Error ? error.message : String(error)
+        logger.error('セッション作成失敗のため録音を中止します:', detail)
+        for (const [, service] of audioWorkletServicesRef.current) {
+          try {
+            await service.stop()
+          } catch (stopError) {
+            logger.warn('セッション作成失敗時のサービス停止に失敗:', stopError)
+          }
+        }
+        audioWorkletServicesRef.current = new Map()
+        statsBySourceRef.current = new Map()
+        chunkOffsetsBySourceRef.current = new Map()
+        chunkSkewBySourceRef.current = new Map()
+        recordingStartTimeRef.current = 0
+        throw new Error(`保存先にセッションを作成できません: ${detail}`)
       }
 
       const now = new Date(earliestCaptureStart)

@@ -190,7 +190,9 @@ describe('録音開始レース: セッション作成前チャンクの保持�
     expect(hit).toBe(true)
   })
 
-  it('セッション作成に失敗した場合は保持チャンクを破棄し、無制限に溜めない', async () => {
+  // 期待値変更（A2）: 従来は「セッション作成失敗でも録音継続」だったが、
+  // 保存できない録音を続けてもデータは失われるため、開始失敗として安全に中止する
+  it('セッション作成に失敗した場合は音源を停止し、開始失敗として扱う', async () => {
     sessionStore.createSession.mockRejectedValue(new Error('disk full'))
     await renderProvider()
 
@@ -198,6 +200,11 @@ describe('録音開始レース: セッション作成前チャンクの保持�
     await act(async () => {
       startPromise = probe.ctx!.startRecording(makeConfig('microphone'))
     })
+    // 拒否を早めに捕捉して unhandled rejection を防ぐ
+    const outcome = startPromise!.then(
+      () => ({ ok: true as const }),
+      (error: Error) => ({ ok: false as const, error })
+    )
     await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
 
     await emitChunk(0, 1)
@@ -206,21 +213,63 @@ describe('録音開始レース: セッション作成前チャンクの保持�
       resolvePendingStarts()
     })
     await act(async () => {
-      await startPromise
+      await outcome
     })
 
-    // セッションが作れないため保持分は保存されず破棄される
-    await flushMicrotasks()
-    expect(sessionStore.appendChunk).not.toHaveBeenCalled()
-    // 作成失敗のエラーは記録される（録音自体は継続する従来動作）
-    expect(
-      probe.ctx!.recordingData.errors.some((e) => e.message.includes('セッション作成失敗'))
-    ).toBe(true)
+    // 開始失敗として拒否され、保存先の問題であることが分かる
+    const result = await outcome
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.message).toContain('保存先')
+    }
 
-    // 開始完了後にセッションが無い状態では、後続チャンクも溜めずに破棄する
-    await emitChunk(0, 2)
+    // 録音状態にはならず、音源は停止解放される
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(probe.ctx!.recordingFile).toBeNull()
+    expect(mockAudioWorklet.instances[0].stop).toHaveBeenCalled()
+
+    // 保持チャンクは保存されず破棄される（保存先が存在しないため）
     await flushMicrotasks()
     expect(sessionStore.appendChunk).not.toHaveBeenCalled()
+
+    // バナーに保存先の問題が表示される
+    expect(probe.ctx!.startError).toContain('保存先')
+  })
+
+  it('セッション作成失敗後に正常に録音を開始し直せる', async () => {
+    sessionStore.createSession.mockRejectedValueOnce(new Error('disk full'))
+    await renderProvider()
+
+    let outcome: Promise<{ ok: true } | { ok: false; error: Error }> | null = null
+    await act(async () => {
+      outcome = probe.ctx!.startRecording(makeConfig('microphone')).then(
+        () => ({ ok: true as const }),
+        (error: Error) => ({ ok: false as const, error })
+      )
+    })
+    // サービスの起動が pending で始まってから解決する
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+    await act(async () => {
+      resolvePendingStarts()
+    })
+    await act(async () => {
+      await outcome
+    })
+    expect(probe.ctx!.isRecording).toBe(false)
+
+    // 2回目は成功する。古いキューや音源が残っていなければ新規に開始できる
+    mockAudioWorklet.mode = 'resolve'
+    let secondId: string | null = null
+    await act(async () => {
+      secondId = await probe.ctx!.startRecording(makeConfig('microphone'))
+    })
+    expect(secondId).toBe('20261115_134200_x4f2')
+    expect(probe.ctx!.isRecording).toBe(true)
+
+    // 新しい録音のチャンクが保存される（古いチャンクが混入しない）
+    const beforeCalls = sessionStore.appendChunk.mock.calls.length
+    await emitChunk(mockAudioWorklet.instances.length - 1, 1)
+    await waitFor(() => expect(sessionStore.appendChunk.mock.calls.length).toBe(beforeCalls + 1))
   })
 })
 
@@ -237,6 +286,43 @@ describe('録音開始レース: 「両方」のキャプチャ開始ずれ補�
     sessionStore.updateSession.mockResolvedValue(undefined)
     sessionStore.saveTranscript.mockResolvedValue(undefined)
     probe.ctx = null
+  })
+
+  it('「両方」でセッション作成に失敗した場合は両方の音源を停止し開始失敗とする', async () => {
+    sessionStore.createSession.mockRejectedValue(new Error('access denied'))
+    await renderProvider()
+
+    let startPromise: Promise<string | null> | null = null
+    await act(async () => {
+      startPromise = probe.ctx!.startRecording(makeConfig('separate'))
+    })
+    const outcome = startPromise!.then(
+      () => ({ ok: true as const }),
+      (error: Error) => ({ ok: false as const, error })
+    )
+
+    // desktop → microphone の順に起動し、両方の起動を完了させる
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+    await act(async () => {
+      resolvePendingStarts()
+    })
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(2))
+    await act(async () => {
+      resolvePendingStarts()
+    })
+    await act(async () => {
+      await outcome
+    })
+
+    const result = await outcome
+    expect(result.ok).toBe(false)
+
+    // 両方の音源が停止解放され、録音状態にならない
+    expect(mockAudioWorklet.instances[0].stop).toHaveBeenCalled()
+    expect(mockAudioWorklet.instances[1].stop).toHaveBeenCalled()
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(probe.ctx!.recordingFile).toBeNull()
+    expect(probe.ctx!.startError).toContain('保存先')
   })
 
   it('PC音声より遅れて始まるマイクのチャンクにずれ量の初期オフセットが付く', async () => {

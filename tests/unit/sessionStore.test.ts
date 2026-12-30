@@ -134,6 +134,24 @@ describe('createSessionOnDisk / loadSession', () => {
     expect(() => loadSession(sessionsDir, '20261115_134200_aaaa')).toThrow()
   })
 
+  it('session.json の書き込みに失敗した場合は空のセッションディレクトリを残さない', () => {
+    // mkdir 成功後に write だけ失敗する状況を再現する
+    const spy = vi
+      .spyOn(fs, 'writeFileSync')
+      .mockImplementationOnce(() => {
+        throw new Error('disk full')
+      })
+    try {
+      expect(() => createSessionOnDisk(sessionsDir, BASE_META)).toThrow('disk full')
+    } finally {
+      spy.mockRestore()
+    }
+    // session.json のない孤立ディレクトリが残っていない
+    if (fs.existsSync(sessionsDir)) {
+      expect(fs.readdirSync(sessionsDir)).toEqual([])
+    }
+  })
+
   it('パストラバーサル形式の sessionId は拒否する', () => {
     for (const bad of ['../evil', 'a/b', '..\\evil', '20261115_134200_aaaa/../x']) {
       expect(() => loadSession(sessionsDir, bad)).toThrow()

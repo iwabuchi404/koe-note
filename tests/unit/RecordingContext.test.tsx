@@ -556,16 +556,20 @@ describe('RecordingContext', () => {
     )
   })
 
-  it('開始: セッション作成に失敗しても録音は継続する', async () => {
+  // 期待値変更（A2）: 従来は「作成失敗でも録音継続」だったが、保存できない
+  // 録音はデータを失うだけなので、開始失敗として安全に中止する。
+  // 詳細な検証（音源停止・再開始・「両方」）は RecordingContext.startupRace.test.tsx
+  it('開始: セッション作成に失敗した場合は開始失敗となり録音状態にならない', async () => {
     sessionStore.createSession.mockRejectedValueOnce(new Error('session create failed'))
     await renderProvider()
 
     await act(async () => {
-      await probe.ctx!.startRecording(makeConfig())
+      await expect(probe.ctx!.startRecording(makeConfig())).rejects.toThrow('保存先')
     })
 
-    expect(probe.ctx!.isRecording).toBe(true)
-    expect(probe.ctx!.recordingData.errors.some((e) => e.type === 'recording')).toBe(true)
+    expect(probe.ctx!.isRecording).toBe(false)
+    expect(probe.ctx!.recordingFile).toBeNull()
+    expect(probe.ctx!.startError).toContain('保存先')
   })
 
   it('チャンク到着でセッションにも保存する', async () => {
