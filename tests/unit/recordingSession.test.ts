@@ -244,6 +244,56 @@ describe('RecordingSession', () => {
     ])
   })
 
+  it('finalize: 一方の音源の transcript 保存が失敗しても他方と音声確定は完了する（1a-3）', async () => {
+    const { store, session } = makeSession()
+    await session.start(DUAL_CONFIG)
+    await session.appendChunk('microphone', 1, new Uint8Array(16000).buffer, '2026-11-15T13:42:01.000Z')
+    await session.appendChunk('desktop', 1, new Uint8Array(16000).buffer, '2026-11-15T13:42:01.000Z')
+
+    // desktop の transcript 保存だけ失敗させる
+    const origSave = store.saveTranscript.bind(store)
+    store.saveTranscript = async (sessionId: string, transcript: TranscriptResult) => {
+      if (transcript.id.includes('desktop')) {
+        throw new Error('disk full')
+      }
+      return origSave(sessionId, transcript)
+    }
+
+    const result = await session.finalize('2026-11-15T13:45:00.000Z', 180)
+    // 音声の確定（updateSession）は例外なく完了する
+    expect(store.updates.some((u) => u.patch.state === 'completed')).toBe(true)
+    // 失敗した音源だけ報告される
+    expect(result.transcriptFailedSourceIds).toEqual(['desktop'])
+    // microphone の transcript は completed で保存されている
+    const micSaved = store.transcripts.filter((t) => t.transcript.id.includes('microphone'))
+    expect(micSaved.some((t) => t.transcript.status === 'completed')).toBe(true)
+  })
+
+  it('finalize: session.json 確定の失敗は例外になり、再実行で回復できる（冪等）', async () => {
+    const { store, session } = makeSession()
+    await session.start(SINGLE_CONFIG)
+    await session.appendChunk('microphone', 1, new Uint8Array(16000).buffer, '2026-11-15T13:42:01.000Z')
+
+    const origUpdate = store.updateSession.bind(store)
+    let failUpdate = true
+    store.updateSession = async (sessionId: string, patch: SessionUpdateRequest) => {
+      if (failUpdate) throw new Error('disk full')
+      return origUpdate(sessionId, patch)
+    }
+
+    // 1回目は確定失敗で例外になる
+    await expect(session.finalize('2026-11-15T13:45:00.000Z', 180)).rejects.toThrow('disk full')
+    expect(store.updates.some((u) => u.patch.state === 'completed')).toBe(false)
+
+    // 再実行で回復する（transcript は全体書き換え冪等なので重複しない）
+    failUpdate = false
+    const result = await session.finalize('2026-11-15T13:45:00.000Z', 180)
+    expect(result.transcriptFailedSourceIds).toEqual([])
+    expect(store.updates.some((u) => u.patch.state === 'completed')).toBe(true)
+    // transcript は completed が保たれる
+    expect(store.transcripts.some((t) => t.transcript.status === 'completed')).toBe(true)
+  })
+
   it('start 前の appendChunk はエラーになる', async () => {
     const { session } = makeSession()
     await expect(

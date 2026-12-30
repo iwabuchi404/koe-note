@@ -1202,6 +1202,21 @@ body.col-resizing .col-resize::after { background: var(--accent); }
 /* UP-6: ステータスバー細部 */
 .statusbar__engine:disabled { opacity: .65; cursor: default; }
 .statusbar__engine:disabled:hover { background: none; color: var(--text-secondary); }
+/* 1a-2/1a-3: 音声保存の健全性表示（トーストで消さない常時表示） */
+.statusbar__savehealth {
+  font-size: 11.5px;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statusbar__savehealth[data-health='retrying'] {
+  color: var(--text-secondary);
+}
+.statusbar__savehealth[data-health='actionRequired'] {
+  color: var(--color-error, #b3402f);
+  font-weight: 600;
+}
 .statusbar__errorwrap { position: relative; }
 .statusbar__error {
   border: none;

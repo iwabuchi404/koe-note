@@ -234,6 +234,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const stopDurationRef = useRef(0)
   // drain 後の finalize 多重実行防止
   const finalizeRunningRef = useRef(false)
+  // finalize 失敗時の再試行タイマー（確定失敗を放置しない）
+  const finalizeRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 確定失敗の通知は初回だけにする（10秒ごとの再試行で増殖させない）
+  const finalizeErrorLoggedRef = useRef(false)
   // 相互参照の解決用（handleChunkReady→stopRecording、pump→finalizeStoppedSession
   // は定義順の関係で直接参照できないため、レンダー時に代入して使う）
   const stopRecordingRef = useRef<(() => Promise<Blob | null>) | null>(null)
@@ -845,7 +849,22 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return
     }
     try {
-      await session.finalize(endedAt, stopDurationRef.current)
+      const result = await session.finalize(endedAt, stopDurationRef.current)
+      if (finalizeRetryTimerRef.current) {
+        clearTimeout(finalizeRetryTimerRef.current)
+        finalizeRetryTimerRef.current = null
+      }
+      finalizeErrorLoggedRef.current = false
+
+      // transcript 保存だけ失敗した音源があれば利用者に通知する
+      // （音声は確定済み。fill 補完や文字起こしの再実行で回復できる）
+      if (result.transcriptFailedSourceIds.length > 0) {
+        addError(
+          'transcription',
+          `文字起こし結果の保存に失敗しました（音声は保存されています）: ${result.transcriptFailedSourceIds.join(', ')}。` +
+            '会話を開き直すか、文字起こしを再実行してください'
+        )
+      }
 
       // 末尾欠落の自動補完（失敗はログのみ）
       if (currentConfigRef.current.transcriptionSettings.enabled) {
@@ -866,8 +885,23 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSaveHealth('ok')
       setRecordingFile(null)
     } catch (error) {
-      const errorMessage = `セッション確定失敗: ${error instanceof Error ? error.message : String(error)}`
-      addError('recording', errorMessage)
+      // session.json の確定に失敗した。音声チャンクは保存済みで、finalize は
+      // 冪等なので再実行しても既存データを壊さない。10秒ごとに再試行し、
+      // 利用者には対応が必要な状態として通知する（トーストで消さない: A8）
+      const errorMessage =
+        `セッションの確定に失敗しました（音声データは保存されています）: ${error instanceof Error ? error.message : String(error)}。` +
+        '保存を再試行しています。アプリを終了せず、保存先の状態を確認してください'
+      if (!finalizeErrorLoggedRef.current) {
+        finalizeErrorLoggedRef.current = true
+        addError('recording', errorMessage)
+      }
+      setSaveHealth('actionRequired')
+      if (!finalizeRetryTimerRef.current) {
+        finalizeRetryTimerRef.current = setTimeout(() => {
+          finalizeRetryTimerRef.current = null
+          void finalizeStoppedSessionRef.current?.()
+        }, 10000)
+      }
     } finally {
       finalizeRunningRef.current = false
     }

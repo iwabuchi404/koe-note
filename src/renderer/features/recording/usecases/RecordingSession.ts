@@ -289,16 +289,35 @@ export class RecordingSession {
    * 未送信の pending 結果は残っていても finalize を妨げない
    * （その場合はセグメントが欠けるだけで session 自体は閉じる）。
    */
-  async finalize(endedAt: string, durationSeconds: number): Promise<void> {
+  /**
+   * 音声の確定と transcript 保存の成否を独立して管理する（1a-3）:
+   * - transcript 保存は音源ごとに独立して try/catch し、一方の失敗が
+   *   他方の保存や音声の確定を妨げない。失敗した音源は戻り値で報告する
+   *   （transcript は全体書き換えの冪等操作で、fill 補完や再実行で回復できる）
+   * - 音声の確定（session.json の更新）が失敗した場合は例外を投げる。
+   *   全体書き換えの冪等操作だけで構成されているため再実行しても既存データを壊さない
+   */
+  async finalize(
+    endedAt: string,
+    durationSeconds: number
+  ): Promise<{ transcriptFailedSourceIds: string[] }> {
     const sessionId = this.sessionId
     if (!sessionId) {
-      return
+      return { transcriptFailedSourceIds: [] }
     }
 
+    const transcriptFailedSourceIds: string[] = []
     for (const state of this.sourceStates.values()) {
       if (state.transcript) {
-        state.transcript = withTranscriptStatus(state.transcript, 'completed')
-        await this.store.saveTranscript(sessionId, state.transcript)
+        try {
+          state.transcript = withTranscriptStatus(state.transcript, 'completed')
+          await this.store.saveTranscript(sessionId, state.transcript)
+        } catch {
+          // transcript の保存失敗は音声の確定を妨げない。
+          // 確定の更新が成功しても例外で中断しないよう失敗を記録するに留める
+          state.transcript = withTranscriptStatus(state.transcript, 'running')
+          transcriptFailedSourceIds.push(state.config.id)
+        }
       }
     }
     await this.store.updateSession(sessionId, {
@@ -306,6 +325,7 @@ export class RecordingSession {
       endedAt,
       durationSeconds
     })
+    return { transcriptFailedSourceIds }
   }
 
   /**

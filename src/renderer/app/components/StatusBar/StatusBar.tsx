@@ -23,7 +23,7 @@ const StatusBar: React.FC = () => {
   const engine = settings.transcription.engine ?? DEFAULT_TRANSCRIPTION_ENGINE
   const activeModel = settings.transcription.speechCppModel
   const { health, queue, diarizeQueue, jobError } = useTranscriptionStatus(engine, activeModel)
-  const { isRecording, isStarting } = useRecordingContext()
+  const { isRecording, isStarting, saveHealth } = useRecordingContext()
   const { openSettings } = useSettingsModal()
   // UP-6: エラー詳細ポップオーバー（クリックで開閉・外クリックで閉じる）
   const [errorDetailOpen, setErrorDetailOpen] = useState(false)
@@ -76,6 +76,20 @@ const StatusBar: React.FC = () => {
       >
         {transcriptionEngineLabel(engine)} · {activeModel}
       </button>
+      {/* 音声保存の障害はトーストで消さず、保存状態が戻るまで表示し続ける（A8）。
+          別の会話を表示していてもここで把握できる */}
+      {saveHealth !== 'ok' && (
+        <span
+          className="statusbar__savehealth"
+          data-testid="statusbar-savehealth"
+          data-health={saveHealth}
+          role="status"
+        >
+          {saveHealth === 'retrying'
+            ? '音声の保存を再試行しています（データは保持されています）'
+            : '音声の保存に問題があります。保存先の空き容量とアクセス可否を確認してください'}
+        </span>
+      )}
       {queue && (
         <span className="statusbar__queue" data-testid="transcription-queue">
           文字起こし中 {queue.current}/{queue.total}
