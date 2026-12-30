@@ -27,7 +27,7 @@ const TitleBar: React.FC = () => {
   const [appMenuAnchor, setAppMenuAnchor] = useState<HTMLElement | null>(null)
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([])
   const menuRef = useRef<HTMLDivElement>(null)
-  const { isRecording, isStarting } = useRecordingContext()
+  const { phase } = useRecordingContext()
   const { selection, sourceChoice, setSourceChoice, micDeviceId, setMicDeviceId } = useWorkspace()
   const startConversation = useStartConversation()
   const { openSettings } = useSettingsModal()
@@ -169,15 +169,16 @@ const TitleBar: React.FC = () => {
         </PortalMenu>
       )}
       <span className="sp" />
-      {!isRecording && Boolean(selection) && (
+      {phase !== 'recording' && Boolean(selection) && (
         <div className="newbtn-wrap" ref={menuRef}>
           <button
             className="newbtn"
             data-testid="new-conversation"
-            disabled={isStarting}
+            disabled={phase !== 'idle'}
+            title={phase === 'stopping' || phase === 'finalizing' ? '録音の停止・保存処理が完了するまで開始できません' : undefined}
             onClick={() => { void startConversation() }}
           >
-            {isStarting ? (
+            {phase === 'starting' ? (
               <>
                 <span className="spin" /> 開始中…
               </>
@@ -190,7 +191,7 @@ const TitleBar: React.FC = () => {
             data-testid="new-conversation-menu"
             aria-label="音源を選択"
             aria-expanded={isMenuOpen}
-            disabled={isStarting}
+            disabled={phase !== 'idle'}
             onClick={() => setIsMenuOpen((v) => !v)}
           >
             ▾

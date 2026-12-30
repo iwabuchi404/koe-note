@@ -501,7 +501,11 @@ describe('RecordingContext', () => {
     expect(probe.ctx!.recordingData.chunks[0].transcriptionText).toBe('確定済み')
   })
 
-  it('未開始での停止は null を返しエラーを記録する', async () => {
+  it('未開始での停止は null を返しエラーにしない', async () => {
+    // 期待値の変更理由（1b-1 レビュー修正）: idle での停止は操作可能条件上の
+    // 「不可」であり、制御された拒否であって故障ではない。録音中なのに
+    // サービスがない異常時のエラー（録音サービスが初期化されていません）は
+    // 引き続き記録されるが、idle の停止要求は静かに無視する
     await renderProvider()
 
     let result: Blob | null = null as unknown as Blob
@@ -510,7 +514,7 @@ describe('RecordingContext', () => {
     })
 
     expect(result).toBeNull()
-    expect(probe.ctx!.recordingData.errors.some((e) => e.type === 'recording')).toBe(true)
+    expect(probe.ctx!.recordingData.errors.some((e) => e.type === 'recording')).toBe(false)
   })
 
   // ---- v2 セッション（dual-write） ----

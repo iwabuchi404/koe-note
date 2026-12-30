@@ -25,7 +25,7 @@ import { missingLiveChunkNumbers } from '@shared/transcript'
 import { enqueueSessionFill } from '@renderer/features/transcription/services/PostTranscriptionClient'
 import { normalizeTranscriptionLanguage, type TranscriptionLanguage } from '@shared/languages'
 import { RecordingState } from './types'
-import { canTransition, type RecordingPhase } from './services/recordingLifecycle'
+import { canTransition, type RecordingPhase, canStartRecording, canRequestStop } from './services/recordingLifecycle'
 import { LoggerFactory, LogCategories } from '@renderer/shared/utils/LoggerFactory'
 
 const logger = LoggerFactory.getLogger(LogCategories.SERVICE_RECORDING)
@@ -237,7 +237,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return
     }
     if (!canTransition(prev, next)) {
-      logger.error(`不正な録音状態遷移: ${prev} -> ${next}`)
+      // 不正な遷移は適用しない。ログに残すだけで進めると
+      // 状態機械の保証が崩れ、後続の操作可否判定が狂う
+      logger.error(`不正な録音状態遷移: ${prev} -> ${next}（拒否）`)
+      return
     }
     phaseRef.current = next
     setPhaseState(next)
@@ -547,7 +550,13 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [addError, syncPendingSaveState])
 
   // チャンク準備完了コールバック（sourceId = トラック識別子）
-  const handleChunkReady = useCallback((sourceId: string) => async (event: ChunkReadyEvent) => {
+  const handleChunkReady = useCallback((sourceId: string, generation: number) => async (event: ChunkReadyEvent) => {
+    // 古い録音世代からの遅延イベントは新しい録音に混入させない（A6）。
+    // 世代はサービス生成時に捕捉し、破棄・新規開始で世代が進んでいたら無視する
+    if (generation !== recordingGenerationRef.current) {
+      logger.info(`グローバル録音 [${sourceId}] 古い世代のチャンク#${event.chunkNumber}を破棄`, {})
+      return
+    }
     logger.info(`グローバル録音 [${sourceId}] チャンク#${event.chunkNumber}生成`, { size: event.size })
 
     // SD-3: ソース別累積オフセットを実測タイムスタンプとして記録する。
@@ -622,7 +631,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [addError, pumpSessionQueues])
 
   // 録音統計更新コールバック（複数ソースの統計は合算。音量は最大値）
-  const handleStatsUpdate = useCallback((sourceId: string) => (stats: RecordingStats) => {
+  const handleStatsUpdate = useCallback((sourceId: string, generation: number) => (stats: RecordingStats) => {
+    if (generation !== recordingGenerationRef.current) {
+      return
+    }
     statsBySourceRef.current.set(sourceId, stats)
 
     const merged = [...statsBySourceRef.current.values()].reduce(
@@ -653,12 +665,18 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [])
 
   // エラーコールバック（sourceId をメッセージに付けて区別可能に）
-  const handleError = useCallback((sourceId: string) => (error: Error) => {
+  const handleError = useCallback((sourceId: string, generation: number) => (error: Error) => {
+    if (generation !== recordingGenerationRef.current) {
+      return
+    }
     addError('recording', `[${sourceId}] ${error.message}`)
   }, [addError])
 
   // 文字起こし結果コールバック（sourceId = トラック識別子）
-  const handleTranscriptionResult = useCallback((sourceId: string) => async (result: ChunkTranscriptionResult) => {
+  const handleTranscriptionResult = useCallback((sourceId: string, generation: number) => async (result: ChunkTranscriptionResult) => {
+    if (generation !== recordingGenerationRef.current) {
+      return
+    }
     logger.info(`グローバル録音 [${sourceId}] 文字起こし結果 #${result.chunkNumber}:`, result.text)
 
     setRecordingData(prev => ({
@@ -686,7 +704,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [addError, pumpSessionQueues])
 
   // 文字起こし進捗コールバック（sourceId = トラック識別子）
-  const handleTranscriptionProgress = useCallback((sourceId: string) => (progress: ChunkTranscriptionProgress) => {
+  const handleTranscriptionProgress = useCallback((sourceId: string, generation: number) => (progress: ChunkTranscriptionProgress) => {
+    if (generation !== recordingGenerationRef.current) {
+      return
+    }
     logger.info(`グローバル録音 [${sourceId}] 文字起こし進捗 #${progress.chunkNumber}:`, progress.status)
 
     const status = progress.status === 'completed' ? 'completed' :
@@ -708,7 +729,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // ref を見るため React の再描画前の連続操作も防げる。
     // finalizing（未保存データの保存・確定中）での拒否は、
     // 利用者が対応できるよう具体的な理由を示す
-    if (phaseRef.current !== 'idle') {
+    // 操作可能条件の正本は recordingLifecycle の純粋関数（1b-1）。
+    // UI の無効化と処理入口で同じ判定を使う
+    if (!canStartRecording(phaseRef.current, false)) {
       logger.warn('既に録音中または開始・停止処理中です')
       if (phaseRef.current === 'finalizing') {
         const message =
@@ -889,13 +912,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const startOrder = [...pipelines].sort(
         (a, b) => Number(b.kind === 'desktop') - Number(a.kind === 'desktop')
       )
+      // サービス生成時の世代を捕捉し、コールバックが古い世代からの
+      // 遅延イベントを新しい録音に混入させないようにする（A6）
+      const serviceGeneration = recordingGenerationRef.current
       for (const pipeline of startOrder) {
         const service = new AudioWorkletRecordingService(
-          handleChunkReady(pipeline.sourceId),
-          handleError(pipeline.sourceId),
-          handleStatsUpdate(pipeline.sourceId),
-          handleTranscriptionResult(pipeline.sourceId),
-          handleTranscriptionProgress(pipeline.sourceId)
+          handleChunkReady(pipeline.sourceId, serviceGeneration),
+          handleError(pipeline.sourceId, serviceGeneration),
+          handleStatsUpdate(pipeline.sourceId, serviceGeneration),
+          handleTranscriptionResult(pipeline.sourceId, serviceGeneration),
+          handleTranscriptionProgress(pipeline.sourceId, serviceGeneration)
         )
 
         if (config.transcriptionSettings.enabled) {
@@ -1205,6 +1231,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 連打などでサービス停止・finalize が二重に走らないように: A3）
     if (stopPromiseRef.current) {
       return stopPromiseRef.current
+    }
+    // idle では停止要求を受け付けない（操作可能条件の正本は純粋関数）。
+    // starting/recording は通常の停止、stopping/finalizing は
+    // 上のプロミス共有で進行中の処理に合流する
+    if (!canRequestStop(phaseRef.current)) {
+      return null
     }
     // この停止が属する世代。停止の途中で破棄や新規開始が世代を進めたら、
     // 共有参照（サービスマップ・キュー・確定情報）は新しい世代のものなので

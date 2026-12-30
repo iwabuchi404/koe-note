@@ -459,4 +459,63 @@ describe('StatusBar（S8: 状態表示）', () => {
     })
   }, 15000)
 
+
+  it('録音中はステータスバーに停止ボタンが表示され、過去の会話表示中でも停止できる（1b-1）', async () => {
+    renderStatusBar()
+    await waitFor(() => expect(probe.ctx).not.toBeNull())
+    // idle では停止ボタンはない
+    expect(screen.queryByTestId('statusbar-stop-recording')).toBeNull()
+
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    // 録音中は常設の停止操作が有効で表示される
+    const stopButton = await screen.findByTestId('statusbar-stop-recording')
+    expect((stopButton as HTMLButtonElement).disabled).toBe(false)
+
+    await act(async () => {
+      stopButton.click()
+    })
+    // 停止処理が走り、最終的に idle に戻る
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    await waitFor(() => expect(probe.ctx!.phase).toBe('idle'))
+    expect(screen.queryByTestId('statusbar-stop-recording')).toBeNull()
+  }, 15000)
+
+  it('停止・保存の処理中は停止ボタンが無効化される', async () => {
+    renderStatusBar()
+    await waitFor(() => expect(probe.ctx).not.toBeNull())
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await screen.findByTestId('statusbar-stop-recording')
+
+    // チャンクを保存失敗させて finalizing に滞留させる
+    const origAppend = api.sessionAppendChunk
+    api.sessionAppendChunk = async () => {
+      throw new Error('disk full')
+    }
+    await act(async () => {
+      await mockAudioWorklet.instances[0].onChunkReady({
+        chunk: new Blob([new Uint8Array(100)]),
+        chunkNumber: 1,
+        timestamp: Date.now(),
+        size: 100
+      })
+    })
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+      await new Promise((r) => setTimeout(r, 200))
+    })
+    // stopping/finalizing の間は無効化（二重停止しない）
+    await waitFor(() => {
+      const btn = screen.getByTestId('statusbar-stop-recording') as HTMLButtonElement
+      expect(btn.disabled).toBe(true)
+    })
+    // テスト後半の汚染を防ぐため保存を回復させる
+    api.sessionAppendChunk = origAppend
+  }, 15000)
+
 })

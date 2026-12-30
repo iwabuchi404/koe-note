@@ -244,4 +244,92 @@ describe('1b-3: 終了処理の統一', () => {
     expect(dialogs[0].buttons).toContain('保存を再試行する')
     expect(await flow).toBe(false)
   })
+
+  it('保存して終了を選んだあとは確認と要求を繰り返さない（指摘2）', async () => {
+    vi.useFakeTimers()
+    const { protection, dialogs, showMessageBox, actions, sendAction } = setup()
+    protection.setLifecycleState(idle({ phase: 'starting' }))
+    // 確認には毎回「保存して終了」と回答する状態で、状態が変わらないまま時間が進む
+    showMessageBox.mockResolvedValue(1)
+    const forceClose = vi.fn()
+    const flow = protection.confirmAndMaybeForceClose(forceClose, sendAction)
+    await vi.advanceTimersByTimeAsync(3500)
+    // 利用者が選択した終了方針は保持され、確認も要求も1回だけ
+    expect(dialogs).toHaveLength(1)
+    expect(actions).toEqual(['stopAndSave'])
+    expect(forceClose).not.toHaveBeenCalled()
+    // 後から状態が進めば正常に終了できる
+    protection.setLifecycleState(idle())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await flow).toBe(true)
+    expect(forceClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('音声保存済みで確定だけが失敗している場合も回復操作を提示する（指摘3）', async () => {
+    const { protection, dialogs, showMessageBox, sendAction } = setup()
+    // チャンクはすべて保存済み（pendingAudioCount=0）で session.json 確定だけ失敗
+    protection.setLifecycleState(idle({ phase: 'finalizing', pendingAudioCount: 0, saveHealth: 'actionRequired' }))
+    showMessageBox.mockResolvedValue(0)
+    const forceClose = vi.fn()
+    const result = await protection.confirmAndMaybeForceClose(forceClose, sendAction)
+    expect(result).toBe(false)
+    // 待ち続けるのではなく回復操作の選択肢が提示される
+    expect(dialogs).toHaveLength(1)
+    expect(dialogs[0].buttons).toEqual(['終了しない', '保存を再試行する', '未保存データを破棄して終了'])
+    // 音声は保存済みであることが正確に伝わる
+    expect(dialogs[0].detail).toContain('音声は保存済み')
+    expect(dialogs[0].detail).toContain('確定処理が完了していません')
+    expect(forceClose).not.toHaveBeenCalled()
+  })
+
+  it('確定失敗時に再試行を選ぶと再試行を要求し、確定完了後に終了できる', async () => {
+    const { protection, showMessageBox, actions, sendAction } = setup()
+    protection.setLifecycleState(idle({ phase: 'finalizing', pendingAudioCount: 0, saveHealth: 'actionRequired' }))
+    showMessageBox.mockResolvedValue(1)
+    const forceClose = vi.fn()
+    const flow = protection.confirmAndMaybeForceClose(forceClose, sendAction)
+    await vi.waitFor(() => expect(actions).toEqual(['retrySave']))
+    protection.setLifecycleState(idle())
+    expect(await flow).toBe(true)
+    expect(forceClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('長時間応答がない場合は強制終了の選択肢を提示し、永久待機にしない', async () => {
+    vi.useFakeTimers()
+    const { protection, dialogs, showMessageBox, actions, sendAction } = setup()
+    protection.setLifecycleState(idle({ phase: 'recording' }))
+    // 最初の録音中確認は「保存して終了」、その後の無応答確認は「強制終了」
+    showMessageBox.mockResolvedValueOnce(1).mockResolvedValue(1)
+    const forceClose = vi.fn()
+    const flow = protection.confirmAndMaybeForceClose(forceClose, sendAction)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(actions).toEqual(['stopAndSave'])
+    // 応答なしのまま無応答判定時間を超える
+    await vi.advanceTimersByTimeAsync(61_000)
+    // 強制終了の選択肢が提示される（永久待機ではない）
+    const unresponsiveDialog = dialogs.find((d) => d.message === '保存処理が完了していません')
+    expect(unresponsiveDialog).toBeTruthy()
+    expect(unresponsiveDialog!.buttons).toEqual(['保存の完了を待つ', '強制終了'])
+    // 強制終了を選ぶと終了が進む
+    expect(await flow).toBe(true)
+    expect(forceClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('無応答確認で待機を選ぶと終了せず、後から保存完了すれば終了できる', async () => {
+    vi.useFakeTimers()
+    const { protection, dialogs, showMessageBox, sendAction } = setup()
+    protection.setLifecycleState(idle({ phase: 'stopping' }))
+    // 無応答確認では「保存の完了を待つ」（index 0）
+    showMessageBox.mockResolvedValue(0)
+    const forceClose = vi.fn()
+    const flow = protection.confirmAndMaybeForceClose(forceClose, sendAction)
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(dialogs.some((d) => d.message === '保存処理が完了していません')).toBe(true)
+    expect(forceClose).not.toHaveBeenCalled()
+    // 待機を選んだあと状態同期が再開して保存完了すれば終了できる
+    protection.setLifecycleState(idle())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await flow).toBe(true)
+    expect(forceClose).toHaveBeenCalledTimes(1)
+  })
 })

@@ -255,4 +255,70 @@ describe('録音ライフサイクルの一元管理（1b-1）', () => {
     const service = lastService()
     expect(service.stop).toHaveBeenCalledTimes(1)
   })
+
+  it('古い録音世代からの遅延イベントは新しい録音に混入しない（A6）', async () => {
+    await renderProvider()
+    // 録音Aを開始・停止
+    sessionStore.createSession.mockResolvedValueOnce({ id: 'session-a' })
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(serviceState.instances.length).toBe(1)
+    const serviceA = serviceState.instances[0]
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await advance(1000)
+    expect(probe.ctx!.phase).toBe('idle')
+
+    // 録音Bを開始
+    sessionStore.createSession.mockResolvedValueOnce({ id: 'session-b' })
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    expect(serviceState.instances.length).toBe(2)
+    expect(probe.ctx!.phase).toBe('recording')
+    const appendCallsBefore = sessionStore.appendChunk.mock.calls.length
+
+    // 録音Aのサービスから遅延したチャンク42が届く（A6違反の再現）
+    await act(async () => {
+      await serviceA.onChunkReady({
+        chunk: new Blob([new Uint8Array(100)]),
+        chunkNumber: 42,
+        timestamp: Date.now(),
+        size: 100
+      })
+    })
+    // 文字起こし結果・進捗・音量統計・エラーも同様に遅延させる
+    await act(async () => {
+      await serviceA.onTranscriptionResult({
+        sourceId: 'microphone',
+        chunkNumber: 42,
+        text: '古い録音の文字起こし',
+        segments: []
+      } as unknown as ChunkTranscriptionResult)
+      serviceA.onStatsUpdate({
+        chunksGenerated: 99,
+        totalDataSize: 999999,
+        currentBitrate: 128,
+        processedSamples: 48000,
+        audioLevel: 0.9
+      } as unknown as RecordingStats)
+      serviceA.onError(new Error('古い録音のエラー'))
+    })
+    await advance(500)
+
+    // 新しい録音に混入しない: チャンク一覧に42番はなく、保存要求も発行されない
+    const chunks = probe.ctx!.recordingData.chunks
+    expect(chunks.some((c) => c.id === 42)).toBe(false)
+    expect(sessionStore.appendChunk.mock.calls.length).toBe(appendCallsBefore)
+    // 古い統計で表示が更新されない（録音Bはまだ統計を出していない）
+    const stats = probe.ctx!.recordingData.stats
+    expect(stats?.totalChunks ?? 0).toBe(0)
+
+    // 録音B自身のチャンクは正常に保存される
+    await emitChunk(1)
+    await advance(200)
+    expect(sessionStore.appendChunk.mock.calls.length).toBeGreaterThan(appendCallsBefore)
+  })
 })

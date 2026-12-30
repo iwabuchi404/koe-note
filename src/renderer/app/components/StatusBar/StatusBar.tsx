@@ -28,6 +28,7 @@ const StatusBar: React.FC = () => {
     isRecording,
     isStarting,
     phase,
+    stopRecording,
     saveHealth,
     transcriptSaveFailures,
     pendingSaveCount,
@@ -84,6 +85,22 @@ const StatusBar: React.FC = () => {
       >
         <span className="dot">●</span> {statusText}
       </button>
+      {phase !== 'idle' && (
+        <button
+          type="button"
+          className="statusbar__saveaction"
+          data-testid="statusbar-stop-recording"
+          disabled={phase === 'stopping' || phase === 'finalizing'}
+          title={
+            phase === 'stopping' || phase === 'finalizing'
+              ? '停止処理が進行中です'
+              : '現在の録音を停止します'
+          }
+          onClick={() => { void stopRecording() }}
+        >
+          録音を停止
+        </button>
+      )}
       <button
         type="button"
         className="statusbar__engine"
