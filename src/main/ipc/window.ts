@@ -37,6 +37,12 @@ export function registerWindowIpc(ctx: MainContext): void {
     return mainWindow ? mainWindow.isMaximized() : false;
   });
 
+  // 未保存音声の有無の同期（修正3の終了保護）。
+  // renderer は録音中または未保存チャンクを保持している間 true を送る
+  handle('app:setUnsavedAudioState', async (_event, present: boolean): Promise<void> => {
+    ctx.getQuitProtection().setUnsavedAudioPresent(present);
+  });
+
   // ログ出力（rendererプロセスから）
   handle('log:write', async (event, message: string): Promise<void> => {
     writeLog(message);

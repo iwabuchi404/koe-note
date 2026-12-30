@@ -391,6 +391,8 @@ export interface ElectronAPI {
   windowMinimize: () => Promise<void>
   windowMaximize: () => Promise<void>
   windowClose: () => Promise<void>
+  /** 未保存音声の有無を main の終了保護に同期する（修正3） */
+  setUnsavedAudioState: (present: boolean) => Promise<void>
   windowIsMaximized: () => Promise<boolean>
 
   // ---- OS のプライバシー設定 ----

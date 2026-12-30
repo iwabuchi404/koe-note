@@ -242,6 +242,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // 利用者が残量を判断できるよう未保存の件数・容量を公開する
   const [pendingSaveCount, setPendingSaveCount] = useState(0)
   const [pendingSaveBytes, setPendingSaveBytes] = useState(0)
+  // 音声チャンクのみの未保存件数（終了保護の判定用。transcript は含まない —
+  // 文字起こしの保存失敗だけでは終了を妨げない）
+  const [pendingAudioCount, setPendingAudioCount] = useState(0)
   // 保存が回復したときの確認表示用（ok に戻った時刻。短時間だけ表示する）
   const [saveRecoveredAtMs, setSaveRecoveredAtMs] = useState<number | null>(null)
   // 自動再試行の上限に達して停止しているか（利用者の回復操作を待つ）
@@ -281,6 +284,19 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     prevSaveHealthRef.current = saveHealth
   }, [saveHealth])
 
+  // 終了保護（修正3）: 録音中または未保存音声を保持している間は
+  // アプリ終了でデータが失われるため、main の終了保護に状態を同期する。
+  // 録音中はキューが一時的に空でも未取得の音声が確実に存在するため、
+  // isRecording も保護対象に含める。transcript の保存失敗だけでは
+  // 終了を妨げない（音声原本は保存済みのため）
+  useEffect(() => {
+    const present = recordingData.isRecording || pendingAudioCount > 0
+    Promise.resolve(window.electronAPI.setUnsavedAudioState?.(present)).catch(() => {
+      // 終了保護の同期失敗は録音本体を妨げない。
+      // 同期できない場合は保護が効かないだけなので静かに無視する
+    })
+  }, [recordingData.isRecording, pendingAudioCount])
+
   // 未保存の件数・容量を ref から React state へ同期する
   // （キューの push/shift/破棄のたびに呼ぶ）
   const syncPendingSaveState = useCallback(() => {
@@ -288,6 +304,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       pendingSessionChunksRef.current.length + pendingSessionTranscriptionsRef.current.length
     )
     setPendingSaveBytes(pendingChunkBytesRef.current)
+    setPendingAudioCount(pendingSessionChunksRef.current.length)
   }, [])
 
   // エラー追加ヘルパー

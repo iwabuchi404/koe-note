@@ -137,6 +137,8 @@ export interface IpcContract {
   'window:maximize': { req: []; res: void }
   'window:close': { req: []; res: void }
   'window:isMaximized': { req: []; res: boolean }
+  /** 未保存音声の有無を renderer から main へ同期する（修正3の終了保護用） */
+  'app:setUnsavedAudioState': { req: [present: boolean]; res: void }
 
   // ---- OS のプライバシー設定 ----
   'system:getMicrophoneAccess': { req: []; res: MicrophoneAccess }

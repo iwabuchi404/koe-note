@@ -169,6 +169,8 @@ export const api: ElectronAPI = {
 
   windowClose: () => invoke('window:close'),
 
+  setUnsavedAudioState: (present: boolean) => invoke('app:setUnsavedAudioState', present),
+
   windowIsMaximized: () => invoke('window:isMaximized'),
 
   // ---- OS のプライバシー設定 ----

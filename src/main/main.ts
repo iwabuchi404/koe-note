@@ -4,7 +4,7 @@
  * ここには「起動・ウィンドウ・ライフサイクル」のみを置く。
  * IPC ハンドラは ipc/* に、ビジネスロジックは services/* にある。
  */
-import { app, BrowserWindow, desktopCapturer } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog } from 'electron';
 import path from 'path';
 import { writeLog } from './services/appLog';
 import { setIpcContext } from './ipc/handle';
@@ -12,6 +12,7 @@ import { registerAllIpc } from './ipc/register';
 import { disposeLiveTranscription } from './ipc/liveTranscription';
 import { disposeSpeechCppServer } from './ipc/transcriptionJobs';
 import type { MainContext } from './ipc/context';
+import { QuitProtection } from './services/quitProtection';
 
 writeLog('アプリケーション開始');
 
@@ -38,9 +39,30 @@ if (!gotTheLock) {
   });
 }
 
+// 未保存音声の終了保護（修正3）: renderer が同期する未保存状態をもとに、
+// 通常の終了操作でデータを黙って破棄しないよう close を一度阻止する
+const quitProtection = new QuitProtection({
+  showMessageBox: async (options) => {
+    if (!mainWindow) return 0;
+    const result = await dialog.showMessageBox(mainWindow, {
+      type: options.type,
+      title: options.title,
+      message: options.message,
+      detail: options.detail,
+      buttons: options.buttons,
+      cancelId: options.cancelId,
+      defaultId: options.defaultId,
+      noLink: true
+    });
+    return result.response;
+  },
+  log: writeLog
+});
+
 // IPC ハンドラを一括登録
 const ipcContext: MainContext = {
-  getMainWindow: () => mainWindow
+  getMainWindow: () => mainWindow,
+  getQuitProtection: () => quitProtection
 };
 registerAllIpc(ipcContext);
 
@@ -172,6 +194,23 @@ function createWindow(): void {
   // ('crashed' は Electron 33 で非推奨・後に削除。render-process-gone を使う)
   mainWindow.webContents.on('render-process-gone', (event, details) => {
     console.error('Renderer process gone:', details);
+  });
+
+  // 未保存音声がある間の終了保護（修正3）:
+  // Xボタン・Alt+F4・アプリメニュー終了のいずれでも close イベントが
+  // 発火するため、ここで一度阻止して利用者に明示する。
+  // 阻止したあとダイアログの選択を待ち、破棄が明示確認された場合だけ
+  // forceClose 経由で再度 close する（二度目は阻止されない）
+  mainWindow.on('close', (event) => {
+    if (!quitProtection.shouldBlockClose()) {
+      return;
+    }
+    event.preventDefault();
+    const win = mainWindow;
+    writeLog('未保存音声があるため終了を一時保留しました');
+    void quitProtection.confirmAndMaybeForceClose(() => {
+      win?.close();
+    });
   });
 
   // ウィンドウが閉じられたときの処理
