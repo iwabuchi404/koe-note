@@ -138,7 +138,7 @@ export interface IpcContract {
   'window:close': { req: []; res: void }
   'window:isMaximized': { req: []; res: boolean }
   /** 未保存音声の有無を renderer から main へ同期する（修正3の終了保護用） */
-  'app:setUnsavedAudioState': { req: [present: boolean]; res: void }
+  'app:setUnsavedAudioState': { req: [state: RecordingLifecycleSyncState]; res: void }
 
   // ---- OS のプライバシー設定 ----
   'system:getMicrophoneAccess': { req: []; res: MicrophoneAccess }
@@ -193,6 +193,22 @@ export interface SessionUpdateRequest {
 }
 
 /** push イベントチャンネル → ペイロード */
+/**
+ * renderer から同期される録音ライフサイクルの状態（終了保護用: 1b-3）。
+ * main は永続化された SessionState ではなくこの実行中の状態で終了可否を判断する
+ */
+export interface RecordingLifecycleSyncState {
+  /** idle / starting / recording / stopping / finalizing */
+  phase: string
+  /** 未保存の音声チャンク数 */
+  pendingAudioCount: number
+  /** ok / retrying / manualRetrying / actionRequired */
+  saveHealth: string
+}
+
+/** renderer への終了時の動作要求（main → renderer） */
+export type QuitActionRequest = 'stopAndSave' | 'retrySave'
+
 export interface IpcEvents {
   'transcription:connection': { connected: boolean; connectionId: string }
   'transcription:result': ChunkTranscriptionResult
@@ -200,4 +216,5 @@ export interface IpcEvents {
   'transcription:error': { message: string; connectionId: string }
   'transcription:jobUpdate': TranscriptionJob
   'speechCpp:pullProgress': SpeechCppPullProgressEvent
+  'app:quitAction': QuitActionRequest
 }

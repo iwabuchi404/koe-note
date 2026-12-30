@@ -21,6 +21,8 @@ import type {
   SelectedFileResult,
   SessionAppendChunkRequest,
   SessionUpdateRequest,
+  RecordingLifecycleSyncState,
+  QuitActionRequest
 } from './ipcContract'
 import type { CreateSessionParams, Session } from './session'
 import type { ConversationSearchResult } from './conversationSearch'
@@ -391,8 +393,10 @@ export interface ElectronAPI {
   windowMinimize: () => Promise<void>
   windowMaximize: () => Promise<void>
   windowClose: () => Promise<void>
-  /** 未保存音声の有無を main の終了保護に同期する（修正3） */
-  setUnsavedAudioState: (present: boolean) => Promise<void>
+  /** 録音ライフサイクルの状態を main の終了保護に同期する（1b-3） */
+  setUnsavedAudioState: (state: RecordingLifecycleSyncState) => Promise<void>
+  /** 終了時の動作要求（停止と保存・保存の再試行）を購読する */
+  onQuitAction: (callback: (action: QuitActionRequest) => void) => () => void
   windowIsMaximized: () => Promise<boolean>
 
   // ---- OS のプライバシー設定 ----

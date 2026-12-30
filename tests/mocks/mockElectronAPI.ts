@@ -294,6 +294,10 @@ export const createMockElectronAPI = (): ElectronAPI => ({
   setUnsavedAudioState: async () => {
     mockLog('Mock setUnsavedAudioState')
   },
+  onQuitAction: () => {
+    mockLog('Mock onQuitAction')
+    return () => undefined
+  },
 
   windowClose: async () => {
     mockLog('Mock windowClose')

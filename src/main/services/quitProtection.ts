@@ -1,21 +1,40 @@
 /**
- * 未保存音声がある場合の終了保護（修正3）
+ * アプリ終了処理の統一（1b-3。修正3の終了保護を拡張）
  *
- * renderer が保持する未保存の原本音声はアプリ終了で失われる。
- * 通常の終了操作（Xボタン・Alt+F4・アプリメニュー終了）で黙って
- * 破棄しないよう、未保存の間は close を一度阻止し、利用者に明示して
- * 選択してもらう（A1/A2）。
+ * renderer が同期する録音ライフサイクル状態をもとに、通常の終了操作
+ * （Xボタン・Alt+F4・アプリメニュー終了・BrowserWindow.close）で
+ * 録音データを黙って破棄しないよう close を一度阻止し、
+ * 状態に応じた選択肢を提示する（A1/A2）。
  *
- * main.ts のウィンドウ close ハンドラから次のように使う:
- *   - close イベントで shouldBlockClose() が true なら preventDefault し、
- *     confirmAndMaybeForceClose を非同期で呼ぶ
- *   - 利用者が破棄を選んだ場合だけ forceClose コールバックが呼ばれ、
- *     forceQuitting が立つため二度目の close は阻止されない
+ * 状態ごとの挙動:
+ * - idle かつ未保存なし: 通常終了
+ * - starting / recording: 「録音を保存して終了しますか？」を提示。
+ *   保存して終了なら renderer に停止と保存を要求し、完了を確認して終了
+ * - stopping / finalizing / 保存再試行中: 進行中の処理を共有し、
+ *   保存完了後に終了する（二重停止・二重 finalize を起こさない）
+ * - 保存に利用者の対応が必要: 終了の取消し・保存の再試行・
+ *   失われる範囲を明示した破棄終了の選択肢を提示
  *
- * ダイアログ表示は依存注入にし、Electron なしで判定ロジックを検証できる
- * ようにする。Phase 1B で終了処理を再設計する際もこのモジュールを
- * そのまま再利用できるよう、状態はここに集約する。
+ * renderer の応答が途絶えても正常保存完了とはみなさない。
+ * 状態同期が進まない限り終了は進まず、利用者はキャンセルか破棄を
+ * 選べる状態が維持される。
+ *
+ * ダイアログ表示と renderer への動作要求は依存注入にし、
+ * Electron なしで判定ロジックを検証できるようにする。
  */
+
+/** renderer から同期される録音ライフサイクルの状態 */
+export interface RecordingLifecycleSync {
+  /** idle / starting / recording / stopping / finalizing */
+  phase: string
+  /** 未保存の音声チャンク数（保持キューに残っている分） */
+  pendingAudioCount: number
+  /** ok / retrying / manualRetrying / actionRequired */
+  saveHealth: string
+}
+
+/** renderer への終了時の動作要求 */
+export type QuitAction = 'stopAndSave' | 'retrySave'
 
 export interface QuitDialogOptions {
   type: 'warning' | 'question'
@@ -34,24 +53,39 @@ export interface QuitProtectionDeps {
 }
 
 export class QuitProtection {
-  /** renderer から同期される「未保存音声が存在するか」 */
-  private unsavedAudioPresent = false
+  /** renderer から同期される最新のライフサイクル状態 */
+  private lifecycle: RecordingLifecycleSync = {
+    phase: 'idle',
+    pendingAudioCount: 0,
+    saveHealth: 'ok'
+  }
   /** 利用者が破棄を明示的に確認したあと true になり、終了を通す */
   private forceQuitting = false
-  /** 確認ダイアログの表示中フラグ（二重終了要求で多重表示しない） */
+  /** 終了フローの実行中フラグ（二重終了要求で多重実行しない） */
   private promptActive = false
+  /** 状態同期を待つための再開フック */
+  private stateWaiter: (() => void) | null = null
 
   constructor(private readonly deps: QuitProtectionDeps) {}
 
-  /** renderer の未保存状態を同期する（録音中または未保存チャンクありで true） */
-  setUnsavedAudioPresent(present: boolean): void {
-    this.unsavedAudioPresent = present
-    this.deps.log?.(`未保存音声の終了保護状態: ${present ? 'あり' : 'なし'}`)
+  /** renderer のライフサイクル状態を同期する */
+  setLifecycleState(next: RecordingLifecycleSync): void {
+    this.lifecycle = next
+    // 終了フローが状態変化を待っている場合は再開させる
+    this.stateWaiter?.()
+    this.deps.log?.(
+      `終了保護の状態同期: phase=${next.phase} 未保存=${next.pendingAudioCount} saveHealth=${next.saveHealth}`
+    )
   }
 
   /** テスト・状態表示用 */
-  hasUnsavedAudio(): boolean {
-    return this.unsavedAudioPresent
+  getLifecycleState(): RecordingLifecycleSync {
+    return this.lifecycle
+  }
+
+  /** 保存済みで通常終了できる状態か */
+  private isSafeToClose(): boolean {
+    return this.lifecycle.phase === 'idle' && this.lifecycle.pendingAudioCount === 0
   }
 
   /**
@@ -59,69 +93,124 @@ export class QuitProtection {
    * close ハンドラから同期的に呼ぶこと（非同期にすると阻止できない）
    */
   shouldBlockClose(): boolean {
-    return this.unsavedAudioPresent && !this.forceQuitting
+    return !this.isSafeToClose() && !this.forceQuitting
+  }
+
+  /** 状態変化を待つ。タイマーで定期的にも再評価する（応答途絶を完了と誤認しない） */
+  private waitForStateChange(timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.stateWaiter = null
+        resolve()
+      }, timeoutMs)
+      this.stateWaiter = () => {
+        clearTimeout(timer)
+        this.stateWaiter = null
+        resolve()
+      }
+    })
   }
 
   /**
-   * 終了確認ダイアログを表示し、利用者の選択に応じて強制終了する。
-   * close イベントを preventDefault したあとに非同期で呼ぶ。
+   * 終了フローを実行する。close イベントを preventDefault したあとに非同期で呼ぶ。
    *
-   * - キャンセル（保存を待つ）: 何もしない。保存処理は継続する
-   * - 破棄して終了: 失われる範囲を明示して再確認し、承認なら forceClose を呼ぶ
-   * - ダイアログを出す前に保存が完了していた場合は確認なしでそのまま閉じる
-   *
+   * @param sendAction renderer への動作要求（停止と保存・保存の再試行）
+   * @param forceClose 終了を進めるコールバック（二度目の close は阻止されない）
    * @returns true なら forceClose が呼ばれた（終了が進行する）
    */
-  async confirmAndMaybeForceClose(forceClose: () => void): Promise<boolean> {
-    // 二重終了要求: ダイアログ表示中は何もしない
+  async confirmAndMaybeForceClose(
+    forceClose: () => void,
+    sendAction: (action: QuitAction) => void = () => undefined
+  ): Promise<boolean> {
+    // 二重終了要求: フロー実行中は何もしない
     // （preventDefault は呼び出し側で済んでいるので終了は進まない）
     if (this.promptActive) {
       return false
     }
-    // ダイアログを出すまでの間に保存が完了していれば、確認なしで閉じてよい
-    if (!this.shouldBlockClose()) {
+    if (this.isSafeToClose()) {
       forceClose()
       return true
     }
     this.promptActive = true
     try {
-      const choice = await this.deps.showMessageBox({
-        type: 'warning',
-        title: 'KoeNote の終了',
-        message: '保存されていない録音データがあります',
-        detail:
-          '保存が完了する前に終了すると録音の一部が失われます。' +
-          '「終了しない」を選ぶと保存処理を継続できます。',
-        buttons: ['終了しない（保存を待つ）', '未保存データを破棄して終了'],
-        cancelId: 0,
-        defaultId: 0
-      })
-      if (choice !== 1) {
-        return false
+      for (;;) {
+        // 状態はループごとに再評価する（待っている間に保存が進むため）
+        if (this.isSafeToClose()) {
+          forceClose()
+          return true
+        }
+        const { phase, pendingAudioCount, saveHealth } = this.lifecycle
+
+        if (phase === 'starting' || phase === 'recording') {
+          // 録音中・開始中: 保存して終了か続行かを選ばせる。
+          // 安全な選択肢（録音を続ける）を既定にする
+          const choice = await this.deps.showMessageBox({
+            type: 'question',
+            title: 'KoeNote の終了',
+            message: '録音中です。録音を保存して終了しますか？',
+            detail: '「保存して終了」を選ぶと、録音を停止して音声の保存が完了してから終了します。',
+            buttons: ['録音を続ける', '保存して終了'],
+            cancelId: 0,
+            defaultId: 0
+          })
+          if (choice !== 1) {
+            // 録音継続: 録音状態と音源を維持する（終了キャンセル）
+            return false
+          }
+          // 通常の停止処理と同じ経路で停止・保存するよう renderer に要求。
+          // 開始中なら 1b-1 の仕組みで開始完了を待ってから停止に進む
+          sendAction('stopAndSave')
+          await this.waitForStateChange(1000)
+          continue
+        }
+
+        // 保存に利用者の対応が必要（自動再試行の上限到達・恒久エラー）。
+        // transcript の保存失敗だけではここに来ない（音声原本は保存済み）
+        if (pendingAudioCount > 0 && saveHealth === 'actionRequired') {
+          const choice = await this.deps.showMessageBox({
+            type: 'warning',
+            title: 'KoeNote の終了',
+            message: '保存されていない録音データがあります',
+            detail:
+              '保存が完了する前に終了すると録音の一部が失われます。' +
+              '保存先の空き容量とアクセス可否を確認してください。',
+            buttons: ['終了しない', '保存を再試行する', '未保存データを破棄して終了'],
+            cancelId: 0,
+            defaultId: 0
+          })
+          if (choice === 0) {
+            return false
+          }
+          if (choice === 1) {
+            // 保存を再試行: renderer に再試行を要求して待ちに戻る
+            sendAction('retrySave')
+            await this.waitForStateChange(1000)
+            continue
+          }
+          // 破棄は通常の終了操作と分け、失われる範囲を明示して再確認する
+          const confirm = await this.deps.showMessageBox({
+            type: 'warning',
+            title: '未保存データの破棄',
+            message: '未保存の録音データを破棄して終了しますか？',
+            detail:
+              '失われるのは保存できていない録音チャンクのみです。' +
+              '保存済みの部分はセッションとして残ります。この操作は取り消せません。',
+            buttons: ['キャンセル', '破棄して終了'],
+            cancelId: 0,
+            defaultId: 0
+          })
+          if (confirm !== 1) {
+            return false
+          }
+          this.forceQuitting = true
+          forceClose()
+          return true
+        }
+
+        // stopping / finalizing / 保存再試行中: 進行中の停止・確定処理を共有し、
+        // 保存の完了を待つ。二重停止・二重 finalize は起こさない
+        await this.waitForStateChange(1000)
       }
-      // 破棄は通常の終了操作と分け、失われる範囲を明示して再確認する
-      // （確認のたびに保存が完了している可能性を再評価する）
-      if (!this.shouldBlockClose()) {
-        forceClose()
-        return true
-      }
-      const confirm = await this.deps.showMessageBox({
-        type: 'warning',
-        title: '未保存データの破棄',
-        message: '未保存の録音データを破棄して終了しますか？',
-        detail:
-          '失われるのは保存できていない録音チャンクのみです。' +
-          '保存済みの部分はセッションとして残ります。この操作は取り消せません。',
-        buttons: ['キャンセル', '破棄して終了'],
-        cancelId: 0,
-        defaultId: 0
-      })
-      if (confirm !== 1) {
-        return false
-      }
-      this.forceQuitting = true
-      forceClose()
-      return true
     } finally {
       this.promptActive = false
     }

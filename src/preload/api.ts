@@ -10,7 +10,7 @@
  */
 import { ipcRenderer } from 'electron'
 import type { ElectronAPI } from '@shared/types'
-import type { FileFilter, IpcContract, IpcEvents } from '@shared/ipcContract'
+import type { FileFilter, IpcContract, IpcEvents, RecordingLifecycleSyncState } from '@shared/ipcContract'
 
 const invoke = <C extends keyof IpcContract>(
   channel: C,
@@ -106,6 +106,7 @@ export const api: ElectronAPI = {
   speechCppRemoveModel: (model: string) => invoke('speechCpp:removeModel', model),
 
   onSpeechCppPullProgress: (callback) => subscribe('speechCpp:pullProgress', callback),
+  onQuitAction: (callback) => subscribe('app:quitAction', callback),
 
   // ---- セッション（v2 録音保存形式） ----
   sessionCreate: (meta) => invoke('sessions:create', meta),
@@ -169,7 +170,7 @@ export const api: ElectronAPI = {
 
   windowClose: () => invoke('window:close'),
 
-  setUnsavedAudioState: (present: boolean) => invoke('app:setUnsavedAudioState', present),
+  setUnsavedAudioState: (state: RecordingLifecycleSyncState) => invoke('app:setUnsavedAudioState', state),
 
   windowIsMaximized: () => invoke('window:isMaximized'),
 

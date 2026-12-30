@@ -141,6 +141,7 @@ export function createElectronAPI(overrides: Overrides = {}): ElectronAPIMock {
     windowMaximize: vi.fn().mockResolvedValue(undefined),
     windowClose: vi.fn().mockResolvedValue(undefined),
     setUnsavedAudioState: vi.fn().mockResolvedValue(undefined),
+    onQuitAction: vi.fn().mockReturnValue(() => undefined),
     windowIsMaximized: vi.fn().mockResolvedValue(false),
 
     // ---- OS のプライバシー設定 ----

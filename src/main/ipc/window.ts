@@ -1,6 +1,7 @@
 /**
  * window:* / log:* — ウィンドウ操作と renderer からのログ転送
  */
+import type { RecordingLifecycleSyncState } from '@shared/ipcContract'
 import { handle } from './handle'
 import { writeLog } from '../services/appLog'
 import type { MainContext } from './context'
@@ -37,10 +38,10 @@ export function registerWindowIpc(ctx: MainContext): void {
     return mainWindow ? mainWindow.isMaximized() : false;
   });
 
-  // 未保存音声の有無の同期（修正3の終了保護）。
-  // renderer は録音中または未保存チャンクを保持している間 true を送る
-  handle('app:setUnsavedAudioState', async (_event, present: boolean): Promise<void> => {
-    ctx.getQuitProtection().setUnsavedAudioPresent(present);
+  // 録音ライフサイクル状態の同期（1b-3の終了保護）。
+  // renderer は録音 phase・未保存チャンク数・保存健全性を送る
+  handle('app:setUnsavedAudioState', async (_event, state: RecordingLifecycleSyncState): Promise<void> => {
+    ctx.getQuitProtection().setLifecycleState(state);
   });
 
   // ログ出力（rendererプロセスから）

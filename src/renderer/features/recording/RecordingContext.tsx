@@ -320,6 +320,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // 相互参照の解決用（handleChunkReady→stopRecording、pump→finalizeStoppedSession
   // は定義順の関係で直接参照できないため、レンダー時に代入して使う）
   const stopRecordingRef = useRef<(() => Promise<Blob | null>) | null>(null)
+  const retrySaveRef = useRef<(() => void) | null>(null)
   const finalizeStoppedSessionRef = useRef<(() => Promise<void>) | null>(null)
 
   // 保存状態が非 ok から ok に戻ったとき、回復したことを確認できるよう時刻を記録する
@@ -334,18 +335,38 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     prevSaveHealthRef.current = saveHealth
   }, [saveHealth])
 
-  // 終了保護（修正3）: 録音中または未保存音声を保持している間は
-  // アプリ終了でデータが失われるため、main の終了保護に状態を同期する。
-  // 録音中はキューが一時的に空でも未取得の音声が確実に存在するため、
-  // isRecording も保護対象に含める。transcript の保存失敗だけでは
-  // 終了を妨げない（音声原本は保存済みのため）
+  // 終了保護（1b-3）: 録音ライフサイクルの状態を main の終了保護に同期する。
+  // main は永続化された SessionState ではなくこの実行中の状態で終了可否を
+  // 判断する。transcript の保存失敗だけでは終了を妨げない
+  // （音声原本は保存済みのため saveHealth には含めない）
   useEffect(() => {
-    const present = recordingData.isRecording || pendingAudioCount > 0
-    Promise.resolve(window.electronAPI.setUnsavedAudioState?.(present)).catch(() => {
+    Promise.resolve(window.electronAPI.setUnsavedAudioState?.({
+      phase,
+      pendingAudioCount,
+      saveHealth
+    })).catch(() => {
       // 終了保護の同期失敗は録音本体を妨げない。
       // 同期できない場合は保護が効かないだけなので静かに無視する
     })
-  }, [recordingData.isRecording, pendingAudioCount])
+  }, [phase, pendingAudioCount, saveHealth])
+
+  // 終了時の動作要求（1b-3）: main の終了フローからの要求を
+  // 通常の停止・保存経路で処理する。二重停止や二重再試行は
+  // 既存の Promise 共有で吸収される。結果は上の状態同期で
+  // main に返り、保存完了を確認してから終了が進む
+  useEffect(() => {
+    const unsubscribe = window.electronAPI.onQuitAction?.((action) => {
+      if (action === 'stopAndSave') {
+        void stopRecordingRef.current?.()
+      } else if (action === 'retrySave') {
+        retrySaveRef.current?.()
+      }
+    })
+    return unsubscribe
+    // retrySave はレンダーごとに変わるが実体は同じ要求なので
+    // 購読は一度だけでよい（ref 経由で最新の停止処理を呼ぶ）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // transcript 保存失敗からの回復検知（修正5）:
   // 対象セッションの再文字起こし・fill 補完ジョブが完了したら、
@@ -1355,6 +1376,8 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       void finalizeStoppedSessionRef.current?.()
     }
   }, [pumpSessionQueues])
+
+  retrySaveRef.current = retrySave
 
   // 未保存データの明示的な破棄（修正3/4）: 失われるのは未保存のチャンク
   // のみで、保存済みのチャンクとセッションはディスクに残る。

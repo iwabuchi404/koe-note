@@ -132,11 +132,24 @@ const emitChunk = async (chunkNumber: number, size = 100) => {
   })
 }
 
+interface SyncState {
+  phase: string
+  pendingAudioCount: number
+  saveHealth: string
+}
+
 /** 直近の同期値を返す */
-const lastSyncValue = (): boolean | undefined => {
+const lastSyncValue = (): SyncState | undefined => {
   const mock = window.electronAPI.setUnsavedAudioState as ReturnType<typeof vi.fn>
   const calls = mock.mock.calls
-  return calls.length > 0 ? calls[calls.length - 1][0] : undefined
+  return calls.length > 0 ? (calls[calls.length - 1][0] as SyncState) : undefined
+}
+
+/** main からの終了時動作要求を発火する */
+const emitQuitAction = (action: 'stopAndSave' | 'retrySave') => {
+  const mock = window.electronAPI.onQuitAction as ReturnType<typeof vi.fn>
+  const callback = mock.mock.calls[0]?.[0] as ((a: string) => void) | undefined
+  callback?.(action)
 }
 
 const flush = async (ms = 300) => {
@@ -163,14 +176,14 @@ describe('修正3: 終了保護への未保存状態の同期', () => {
 
   it('録音中は未保存ありと同期され、停止・確定すれば解除される', async () => {
     await renderProvider()
-    // 初期状態は未保存なし
-    expect(lastSyncValue()).toBe(false)
+    // 初期状態は idle で未保存なし
+    expect(lastSyncValue()).toMatchObject({ phase: 'idle', pendingAudioCount: 0 })
 
     await act(async () => {
       await probe.ctx!.startRecording(makeConfig())
     })
-    // 録音中はキューが空でも保護される（未取得の音声が存在するため）
-    expect(lastSyncValue()).toBe(true)
+    // 録音中は phase が recording として同期される
+    expect(lastSyncValue()).toMatchObject({ phase: 'recording' })
 
     await emitChunk(1)
     await act(async () => {
@@ -178,12 +191,12 @@ describe('修正3: 終了保護への未保存状態の同期', () => {
     })
     await flush(1000)
 
-    // drain・確定が済めば未保存なしに戻り正常終了できる
+    // drain・確定が済めば idle・未保存なしに戻り正常終了できる
     expect(sessionStore.updateSession).toHaveBeenCalledWith(
       '20261115_134200_x4f2',
       expect.objectContaining({ state: 'completed' })
     )
-    expect(lastSyncValue()).toBe(false)
+    expect(lastSyncValue()).toMatchObject({ phase: 'idle', pendingAudioCount: 0 })
   }, 15000)
 
   it('保存失敗で保持している間は true のまま、回復すれば false になる', async () => {
@@ -200,19 +213,19 @@ describe('修正3: 終了保護への未保存状態の同期', () => {
     await emitChunk(1)
     await flush(300)
     // 再試行中も未保存音声は保持されている
-    expect(lastSyncValue()).toBe(true)
+    expect(lastSyncValue()?.pendingAudioCount).toBeGreaterThan(0)
 
-    // 停止: バックグラウンド再試行中も true のまま
+    // 停止: バックグラウンド再試行中も未保存のまま
     await act(async () => {
       void probe.ctx!.stopRecording()
     })
     await flush(500)
-    expect(lastSyncValue()).toBe(true)
+    expect(lastSyncValue()?.pendingAudioCount).toBeGreaterThan(0)
 
-    // 回復させると drain して確定し、false に戻る
+    // 回復させると drain して確定し、idle・未保存なしに戻る
     failing = false
     await flush(4500)
-    expect(lastSyncValue()).toBe(false)
+    expect(lastSyncValue()).toMatchObject({ phase: 'idle', pendingAudioCount: 0 })
   }, 15000)
 
   it('transcript の保存失敗だけでは終了保護が働かない', async () => {
@@ -240,7 +253,57 @@ describe('修正3: 終了保護への未保存状態の同期', () => {
 
     // transcript の失敗は記録されるが…
     // （音声原本は保存済みなので終了しても音声は失われない）
-    // 終了保護は false に戻っている
-    expect(lastSyncValue()).toBe(false)
+    // 終了保護の対象状態にはならない
+    expect(lastSyncValue()).toMatchObject({ phase: 'idle', pendingAudioCount: 0 })
+  }, 15000)
+
+  it('main からの停止と保存の要求で通常の停止処理が実行される', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+    await emitChunk(1)
+
+    // 終了フローからの要求は通常の停止経路を通る（二重停止にならない）
+    await act(async () => {
+      emitQuitAction('stopAndSave')
+    })
+    await flush(1000)
+
+    expect(lastService().stop).toHaveBeenCalled()
+    expect(sessionStore.updateSession).toHaveBeenCalledWith(
+      '20261115_134200_x4f2',
+      expect.objectContaining({ state: 'completed' })
+    )
+    expect(lastSyncValue()).toMatchObject({ phase: 'idle', pendingAudioCount: 0 })
+  }, 15000)
+
+  it('main からの保存再試行の要求で保持データの保存が再開される', async () => {
+    await renderProvider()
+    await act(async () => {
+      await probe.ctx!.startRecording(makeConfig())
+    })
+
+    // 保存を恒久失敗させて対応待ちにする
+    sessionStore.appendChunk.mockImplementation(() => Promise.reject(new Error('disk full')))
+    await emitChunk(1)
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+    await flush(1000)
+    // 未保存が保持されている
+    expect(lastSyncValue()?.pendingAudioCount).toBeGreaterThan(0)
+
+    // 保存先の問題が解消したとして、終了フローから再試行を要求する
+    sessionStore.appendChunk.mockImplementation(() => Promise.resolve({ file: 'x' }))
+    const callsBefore = sessionStore.appendChunk.mock.calls.length
+    await act(async () => {
+      emitQuitAction('retrySave')
+    })
+    await flush(2000)
+
+    // 保持データの保存が再開され、完了すれば終了できる状態に戻る
+    expect(sessionStore.appendChunk.mock.calls.length).toBeGreaterThan(callsBefore)
+    expect(lastSyncValue()).toMatchObject({ phase: 'idle', pendingAudioCount: 0 })
   }, 15000)
 })

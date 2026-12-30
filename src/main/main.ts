@@ -207,10 +207,17 @@ function createWindow(): void {
     }
     event.preventDefault();
     const win = mainWindow;
-    writeLog('未保存音声があるため終了を一時保留しました');
-    void quitProtection.confirmAndMaybeForceClose(() => {
-      win?.close();
-    });
+    writeLog('録音データの保護が必要なため終了を一時保留しました');
+    void quitProtection.confirmAndMaybeForceClose(
+      () => {
+        win?.close();
+      },
+      (action) => {
+        // renderer に停止と保存・保存の再試行を要求する。
+        // renderer は応答を状態同期で返し、それを確認してから終了する
+        win?.webContents.send('app:quitAction', action);
+      }
+    );
   });
 
   // ウィンドウが閉じられたときの処理
@@ -261,14 +268,35 @@ app.on('window-all-closed', () => {
   }
 });
 
-// アプリケーション終了前の処理（graceful shutdownを待機するためasync）
-let isQuitting = false;
-app.on('before-quit', async (event) => {
-  if (isQuitting) return;
-  isQuitting = true;
-  writeLog('アプリケーション終了処理開始');
+// アプリケーション終了前の処理（1b-3: 終了経路の統一）
+//
+// 実行順序の保証:
+//   1. 録音データの保護が必要な間はウィンドウの close フロー（確認と保存）を
+//      先に完了させる。speech.cpp サーバーや IPC を先に停止すると
+//      保存処理自体が壊れるため、サーバー停止はその後でなければならない
+//   2. ウィンドウが閉じる（または保護が不要）になってからサーバーを停止する
+//   3. サーバー停止が完了してから app.exit で終了する
+//
+// 終了がキャンセルされた場合は preventDefault しただけで何も disposal
+// していないため、サーバーやアプリの状態は壊れない。
+// 二度目の before-quit（ウィンドウクローズ後の app.quit）でも
+// serverDisposed フラグで二重の disposal を防ぐ
+let serverDisposed = false;
+app.on('before-quit', (event) => {
+  // 録音保護が必要な間は close フローを先に通す。
+  // 利用者が録音継続を選んだ場合、close はキャンセルされ quit もここで止まる
+  if (mainWindow && quitProtection.shouldBlockClose()) {
+    event.preventDefault();
+    writeLog('録音データの保護が必要なため、先にウィンドウの終了確認を行います');
+    mainWindow.close();
+    return;
+  }
+  if (serverDisposed) return;
+  serverDisposed = true;
   event.preventDefault();
+  writeLog('アプリケーション終了処理開始');
   disposeLiveTranscription();
-  await disposeSpeechCppServer().catch(e => writeLog(`before-quit disposeSpeechCppServer error: ${e}`));
-  app.exit();
+  void disposeSpeechCppServer()
+    .catch(e => writeLog(`before-quit disposeSpeechCppServer error: ${e}`))
+    .finally(() => app.exit());
 });
