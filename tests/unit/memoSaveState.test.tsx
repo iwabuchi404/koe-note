@@ -535,4 +535,59 @@ describe('memoSaveState', () => {
     await act(async () => {})
     expect(screen.getByTestId(`memo-savestate-${idA}`).textContent).toContain('保存できませんでした')
   })
+
+  it('自動再保存が成功した場合、失敗表示は残らない', async () => {
+    // レビュー検証シナリオ:
+    // 会話Aで入力 → 保存完了前にBへ移動 → Aに戻る → 最初の保存が失敗
+    // → 自動再保存が成功、で失敗表示が残ってはならない
+    const OTHER_ID = '20261116_100000_b9c1'
+    const otherSession: Session = {
+      ...markedSession,
+      id: OTHER_ID,
+      meta: { title: '切り替え先の会話' }
+    }
+    const { pending, current } = controlledMirror({
+      [SESSION_ID]: { ...markedSession, meta: {} },
+      [OTHER_ID]: otherSession
+    })
+    api.sessionLoadTranscript = vi.fn().mockResolvedValue(markedTranscript)
+    await renderPane()
+    await selectSession()
+
+    await act(async () => {
+      screen.getByTestId('add-memo-block').click()
+    })
+    const el = memoTextarea()
+    const id = el.getAttribute('data-testid')!.replace('memo-text-', '')
+    await resolveOne(pending)
+    fireEvent.change(el, { target: { value: '自動救済されるメモ' } })
+    await act(async () => {
+      fireEvent.blur(el)
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+
+    // 保存完了前にBへ移動してAに戻る（復帰時の再保存が直列化で後続に乗る）
+    await selectSession(OTHER_ID)
+    await selectSession()
+
+    // 最初の保存を失敗させると、後続の自動再保存が発行される
+    await act(async () => {
+      pending.shift()!.reject(new Error('write failed'))
+    })
+    await waitFor(() => {
+      expect(pending.length).toBe(1)
+    })
+
+    // 自動再保存を成功させる。失敗表示は残らず成功表示になる
+    await resolveOne(pending)
+    await waitFor(() => {
+      expect(screen.getByTestId(`memo-savestate-${id}`).textContent).toContain('保存しました')
+    })
+    expect(screen.getByTestId(`memo-savestate-${id}`).textContent).not.toContain('保存できませんでした')
+    const packs = current[SESSION_ID].meta?.contextPacks ?? []
+    const blocks = packs[0]?.blocks ?? []
+    expect(blocks.some((b) => b.type === 'memo' && b.text === '自動救済されるメモ')).toBe(true)
+  })
 })

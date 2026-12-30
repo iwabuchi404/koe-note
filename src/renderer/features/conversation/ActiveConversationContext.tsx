@@ -244,13 +244,16 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     )
   }, [])
 
-  // セッション単位の編集状態。最新の mutation 内容と版・失敗したブロックを保持し、
-  // 最新の保存が成功したときだけ手放す。会話の切り替えで破棄しない（A1）:
+  // セッション単位の編集状態。最新の mutation 内容と版・未保存の編集に関わる
+  // ブロックを保持し、最新の保存が成功したときだけ手放す。会話の切り替えで破棄しない（A1）:
   // 保存失敗の確定が切り替えより遅れても、戻ったときに正しい内容へ復帰できる
   interface SessionEditState {
     packs: ContextPack[]
     revision: number
-    failedBlockIds: Set<string>
+    // 未保存の編集に関わったブロックの累積。失敗の確定を待たずに mutation 時点で
+    // 記録する: 復帰時の再保存がこれらの表示を引き継ぐため、完了待ちの保存が
+    // 遅れて失敗しても再保存の成否で表示が更新される
+    blockIds: Set<string>
   }
   const sessionEditsRef = useRef(new Map<string, SessionEditState>())
   const editRevisionRef = useRef(0)
@@ -270,8 +273,9 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
       const next = mutator(base)
       editRevisionRef.current += 1
       const revision = editRevisionRef.current
-      const carried = sessionEditsRef.current.get(sid)?.failedBlockIds ?? new Set<string>()
-      sessionEditsRef.current.set(sid, { packs: next, revision, failedBlockIds: carried })
+      const blockIds = new Set(sessionEditsRef.current.get(sid)?.blockIds ?? [])
+      for (const id of affectedBlockIds) blockIds.add(id)
+      sessionEditsRef.current.set(sid, { packs: next, revision, blockIds })
       const save = post.updateSessionMeta({ contextPacks: next, marks: deriveMarksFromPacks(next) })
       // 成否の管理はビューの状態（会話切り替え）に関係なく行う。
       // 保存はセッション単位で直列化されているため、成功すればそれより前の内容は
@@ -283,12 +287,9 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
           const entry = sessionEditsRef.current.get(sid)
           if (entry?.revision === revision) sessionEditsRef.current.delete(sid)
         },
-        () => {
-          const entry = sessionEditsRef.current.get(sid)
-          if (entry) {
-            for (const id of affectedBlockIds) entry.failedBlockIds.add(id)
-          }
-        }
+        // 失敗時に記録するものはない: 編集に関わるブロックは mutation 時点で
+        // 記録済みで、エントリは成功するまで残る。表示の更新は trackBlockSave が行う
+        () => {}
       )
       for (const id of affectedBlockIds) trackBlockSave(id, save, sid)
       return save
@@ -299,13 +300,15 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
   // 編集状態の残る会話へ戻ってきたとき、内容を復帰して保存を確定させる。
   // 完了待ち・失敗のどちらでも発行する: 完了待ちなら直列化で後続に乗り、
   // 失敗していればそのまま再試行になる（成功済みなら重複判定で省かれる）。
+  // 関わったブロックすべてを追跡対象にするため、先行する保存の遅延失敗は
+  // 世代照合で表示に出ず、この再保存の成否が表示を決める。
   // 発火は会話を開いたときだけに制限する（再試行の失敗でループさせない）
   useEffect(() => {
     const sid = data?.session?.id
     if (!sid || live || data?.readOnly) return
     const entry = sessionEditsRef.current.get(sid)
     if (!entry) return
-    mutatePostPacks((packs) => packs, [...entry.failedBlockIds])
+    mutatePostPacks((packs) => packs, [...entry.blockIds])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.session?.id])
 
