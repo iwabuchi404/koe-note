@@ -28,6 +28,7 @@ const StatusBar: React.FC = () => {
     isRecording,
     isStarting,
     saveHealth,
+    transcriptSaveFailures,
     pendingSaveCount,
     pendingSaveBytes,
     saveRecoveredAtMs,
@@ -140,6 +141,23 @@ const StatusBar: React.FC = () => {
           音声の保存が回復しました
         </span>
       )}
+      {/* 修正5: transcript 保存の失敗は音声保存とは独立して表示する。
+          録音停止後も残り、対象セッションと音源を識別できる。
+          音声原本が保存済みであることを明示し、回復操作を案内する。
+          再文字起こしの完了で該当音源から順に解除される */}
+      {transcriptSaveFailures.map((failure) => (
+        <span
+          key={failure.sessionId}
+          className="statusbar__savehealth"
+          data-testid={`statusbar-transcript-failure-${failure.sessionId}`}
+          data-health="transcript-failed"
+          role="status"
+        >
+          音声は保存されています。文字起こし結果の一部を保存できませんでした
+          （{failure.sessionId}: {failure.sourceIds.join(', ')}）。
+          会話メニューから再文字起こしできます
+        </span>
+      ))}
       {queue && (
         <span className="statusbar__queue" data-testid="transcription-queue">
           文字起こし中 {queue.current}/{queue.total}

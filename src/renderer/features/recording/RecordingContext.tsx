@@ -104,6 +104,14 @@ export interface AdvancedRecordingConfig {
   }
 }
 
+/** transcript 保存の失敗エントリ（修正5）。対象セッションと音源を識別する */
+export interface TranscriptSaveFailure {
+  sessionId: string
+  /** 保存に失敗した音源。回復が確認された音源から順に外れる */
+  sourceIds: string[]
+  sinceMs: number
+}
+
 interface RecordingContextType {
   // 状態
   recordingData: RecordingState
@@ -112,6 +120,9 @@ interface RecordingContextType {
   isStarting: boolean
   /** 音声保存の健全性（A8。状態の意味は saveRetryPolicy を参照） */
   saveHealth: 'ok' | 'retrying' | 'manualRetrying' | 'actionRequired'
+  /** transcript 保存の失敗（修正5）。音声保存とは独立して管理し、
+   * 録音停止後も消えない。再文字起こしの完了で該当音源が解除される */
+  transcriptSaveFailures: TranscriptSaveFailure[]
   /** 未保存チャンク・transcript の件数（利用者が残量を判断できるように） */
   pendingSaveCount: number
   /** 未保存チャンクの保持バイト数 */
@@ -245,6 +256,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // 音声チャンクのみの未保存件数（終了保護の判定用。transcript は含まない —
   // 文字起こしの保存失敗だけでは終了を妨げない）
   const [pendingAudioCount, setPendingAudioCount] = useState(0)
+  // transcript 保存の失敗（修正5）。音声の確定とは独立に管理し、
+  // 録音停止後も失敗を把握できるようにする
+  const [transcriptSaveFailures, setTranscriptSaveFailures] = useState<TranscriptSaveFailure[]>([])
   // 保存が回復したときの確認表示用（ok に戻った時刻。短時間だけ表示する）
   const [saveRecoveredAtMs, setSaveRecoveredAtMs] = useState<number | null>(null)
   // 自動再試行の上限に達して停止しているか（利用者の回復操作を待つ）
@@ -296,6 +310,33 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 同期できない場合は保護が効かないだけなので静かに無視する
     })
   }, [recordingData.isRecording, pendingAudioCount])
+
+  // transcript 保存失敗からの回復検知（修正5）:
+  // 対象セッションの再文字起こし・fill 補完ジョブが完了したら、
+  // そのジョブがカバーする音源を失敗エントリから外す。
+  // 別セッションのジョブ完了では消えない（無関係な失敗を消さない: A8）
+  useEffect(() => {
+    const unsubscribe = window.electronAPI.onTranscriptionJobUpdate?.((job) => {
+      if (job.status !== 'completed') return
+      const target = job.target
+      if (target.type !== 'session' && target.type !== 'session-fill') return
+      setTranscriptSaveFailures((prev) =>
+        prev
+          .map((entry) => {
+            if (entry.sessionId !== target.sessionId) return entry
+            // sourceId 指定のないジョブは全音源をカバーする
+            const covered =
+              !target.sourceId ? entry.sourceIds : entry.sourceIds.filter((id) => id === target.sourceId)
+            if (covered.length === 0) return entry
+            return { ...entry, sourceIds: entry.sourceIds.filter((id) => !covered.includes(id)) }
+          })
+          .filter((entry) => entry.sourceIds.length > 0)
+      )
+    })
+    return () => {
+      unsubscribe?.()
+    }
+  }, [])
 
   // 未保存の件数・容量を ref から React state へ同期する
   // （キューの push/shift/破棄のたびに呼ぶ）
@@ -967,6 +1008,22 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           `文字起こし結果の保存に失敗しました（音声は保存されています）: ${result.transcriptFailedSourceIds.join(', ')}。` +
             '会話を開き直すか、文字起こしを再実行してください'
         )
+        // 修正5: 録音停止後も失敗を把握できるよう永続エントリに登録する。
+        // ライブ画面が閉じても StatusBar に残り、再文字起こしの完了で解除される
+        const failedSources = result.transcriptFailedSourceIds
+        setTranscriptSaveFailures((prev) => {
+          const existing = prev.find((entry) => entry.sessionId === finishedSessionId)
+          if (existing) {
+            const merged = Array.from(new Set([...existing.sourceIds, ...failedSources]))
+            return prev.map((entry) =>
+              entry.sessionId === finishedSessionId ? { ...entry, sourceIds: merged } : entry
+            )
+          }
+          return [
+            ...prev,
+            { sessionId: finishedSessionId, sourceIds: [...failedSources], sinceMs: Date.now() }
+          ]
+        })
       }
 
       // 末尾欠落の自動補完（失敗はログのみ）
@@ -1324,6 +1381,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     isRecording: recordingData.isRecording,
     isStarting,
     saveHealth,
+    transcriptSaveFailures,
     pendingSaveCount,
     pendingSaveBytes,
     saveRecoveredAtMs,

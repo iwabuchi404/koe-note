@@ -339,6 +339,54 @@ describe('StatusBar（S8: 状態表示）', () => {
     })
     expect(screen.queryByTestId('statusbar-error-detail')).toBeNull()
   })
+  it('transcript 保存失敗は音声保存と独立して表示され、音声が保存済みであることを明示する（修正5）', async () => {
+    const origSaveTranscript = api.sessionSaveTranscript
+    api.sessionSaveTranscript = async () => {
+      throw new Error('disk full')
+    }
+    renderStatusBar()
+    await waitFor(() => expect(probe.ctx).not.toBeNull())
+    expect(screen.queryByTestId(/statusbar-transcript-failure/)).toBeNull()
+
+    await act(async () => {
+      await probe.ctx!.startRecording({
+        ...makeConfig(),
+        transcriptionSettings: {
+          enabled: true,
+          serverUrl: 'ws://localhost:8770',
+          language: 'ja',
+          model: 'small'
+        }
+      })
+    })
+    await act(async () => {
+      await mockAudioWorklet.instances[0].onChunkReady({
+        chunk: new Blob([new Uint8Array(100)]),
+        chunkNumber: 1,
+        timestamp: Date.now(),
+        size: 100
+      })
+    })
+    await act(async () => {
+      void probe.ctx!.stopRecording()
+    })
+
+    // 録音停止後も失敗表示が残り、対象セッションと音声保存済みを明示する
+    await waitFor(
+      () => {
+        const el = screen.queryByTestId(/statusbar-transcript-failure/)
+        expect(el).not.toBeNull()
+        expect(el!.textContent).toContain('音声は保存されています')
+        expect(el!.textContent).toContain('再文字起こしできます')
+      },
+      { timeout: 5000 }
+    )
+    // 音声保存自体は健全（actionRequired や retrying ではない）
+    expect(screen.queryByTestId('statusbar-savehealth')).toBeNull()
+
+    api.sessionSaveTranscript = origSaveTranscript
+  }, 15000)
+
   it('音声保存が再試行中はステータスバーに表示され、回復すると消える（1a-2/1a-3）', async () => {
     let failing = true
     const origAppend = api.sessionAppendChunk
