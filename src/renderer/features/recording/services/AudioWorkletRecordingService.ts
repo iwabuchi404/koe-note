@@ -805,10 +805,19 @@ export class AudioWorkletRecordingService {
         bufferChunks: this.mp3Buffer.length
       });
       
+      // バッファはコールバック呼び出しの前に切り離す。
+      // コールバック内で停止処理（保持上限による自動停止など）が同期的に
+      // 始まると stop() が残余フラッシュを行うが、その時点でバッファが
+      // 残っていると同じ音声が重複チャンクとして再生成される。
+      // Blob は構築時にバイト列を確定しているため、ここで切り離しても
+      // 生成済みチャンクの内容は変わらない
+      this.mp3Buffer = [];
+      this.pendingChunkFrames = 0;
+
       // 最終結合用に参照を保持してからコールバック呼び出し
       this.emittedChunks.push(chunkBlob);
       this.onChunkReady(chunkEvent);
-      
+
       // 文字起こしサーバーにチャンクを送信（非同期で実行）
       // 録音中のみ送信
       if (this.isRecording) {
@@ -818,10 +827,6 @@ export class AudioWorkletRecordingService {
       } else {
         logger.debug('🎵 録音停止中のためチャンク送信をスキップ:', chunkEvent.chunkNumber);
       }
-      
-      // バッファクリア
-      this.mp3Buffer = [];
-      this.pendingChunkFrames = 0;
 
     } catch (error) {
       logger.error('🎵 チャンクフラッシュエラー:', error);

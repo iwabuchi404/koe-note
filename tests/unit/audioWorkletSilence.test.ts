@@ -169,3 +169,42 @@ describe('AudioWorkletRecordingService（SD-2: 無音切り統合）', () => {
     expect(chunks).toHaveLength(0)
   })
 })
+
+// @vitest-environment jsdom はファイル先頭で宣言済み
+describe('チャンク生成時のバッファ切り離し（保持上限の自動停止での末尾重複の修正）', () => {
+  const setup = (format: 'mp3' | 'wav') => {
+    const chunks: ChunkReadyEvent[] = []
+    let reentered = 0
+    const svc = new AudioWorkletRecordingService((e) => {
+      chunks.push(e)
+      // コールバック内での再入フラッシュ（保持上限の自動停止で stop() が
+      // 残余フラッシュを行うのと同じ構造）。バッファが切り離されていれば
+      // 何も生成されないはず
+      const before = chunks.length
+      asInternals(svc).flushChunk()
+      if (chunks.length > before) {
+        reentered++
+      }
+    })
+    const internals = asInternals(svc)
+    internals.initializeMp3Encoder()
+    svc.setOutputFormat(format, RATE)
+    // 小さい閾値で確実にチャンクが切れるようにする
+    svc.setChunkingConfig({ mode: 'bytes', thresholdBytes: 4096 })
+    internals.isRecording = true
+    return { chunks, internals, count: () => reentered }
+  }
+
+  for (const format of ['mp3', 'wav'] as const) {
+    it(`${format}: コールバック内の再入フラッシュで重複チャンクが発生しない`, () => {
+      const { chunks, internals, count } = setup(format)
+      const state = { offset: 0 }
+      // 6秒分を流してチャンクを1件以上生成させる
+      // （バイト閾値は最小64KBに丸められるため短いと切れない）
+      feedSeconds(internals, state, 6.0, 0.5)
+      expect(chunks.length).toBeGreaterThan(0)
+      // 再入フラッシュでは1件も追加されていない
+      expect(count()).toBe(0)
+    })
+  }
+})
