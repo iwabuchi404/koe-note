@@ -9,6 +9,7 @@ import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import PortalMenu from '@renderer/shared/PortalMenu'
 import { IconEllipsis } from '@renderer/shared/icons'
 import { useConversationList } from './useConversationList'
+import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useAudioImportContext } from './AudioImportContext'
 
 const STATUS_LABEL: Record<ConversationStatus, { text: string; className: string }> = {
@@ -33,6 +34,9 @@ const ConversationList: React.FC = () => {
   const { groups, query, setQuery, hitsFor } = useConversationList()
   // 外部音声ファイルの D&D 取り込み（MT-4）
   const { status: importStatus, importFiles } = useAudioImportContext()
+  // 使用中セッションの削除は main 側でも拒否されるが、利用者が事前に
+  // 分かるようボタン自体を無効化する（1b-2）
+  const { protectedSessionId } = useRecordingContext()
   const [dragging, setDragging] = useState(false)
   // リネーム中のセッション（kind:key）。旧形式は meta.title を持たないため対象外
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
@@ -105,6 +109,10 @@ const ConversationList: React.FC = () => {
   // 削除: 選択中の行を消した場合は選択も解除する
   const deleteItem = async (item: ConversationListItem): Promise<void> => {
     closeMenu()
+    // 処理入口でも保護する（表示の無効化だけに依存しない: A2）
+    if (item.kind === 'session' && item.key === protectedSessionId) {
+      return
+    }
     try {
       if (item.kind === 'session') {
         await window.electronAPI.sessionDelete(item.key)
@@ -314,6 +322,12 @@ const ConversationList: React.FC = () => {
                         type="button"
                         className="itemmenu-item danger"
                         data-testid="item-delete"
+                        disabled={item.kind === 'session' && item.key === protectedSessionId}
+                        title={
+                          item.kind === 'session' && item.key === protectedSessionId
+                            ? '録音または保存の処理中のため削除できません'
+                            : undefined
+                        }
                         onClick={() => setConfirmingDelete(true)}
                       >
                         削除

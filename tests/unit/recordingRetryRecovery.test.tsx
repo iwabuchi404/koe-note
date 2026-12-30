@@ -303,6 +303,11 @@ describe('修正4: 保存再試行の上限と手動回復', () => {
     expect(probe.ctx!.saveHealth).toBe('ok')
     expect(probe.ctx!.pendingSaveCount).toBe(0)
     expect(probe.ctx!.isRecording).toBe(false)
+    // 破棄セッションは interrupted として記録され、main の削除保護が解除される（1b-2）
+    expect(sessionStore.updateSession).toHaveBeenCalledWith(
+      '20261115_134200_x4f2',
+      expect.objectContaining({ state: 'interrupted' })
+    )
 
     // 新規録音を開始できる
     sessionStore.appendChunk.mockResolvedValue({ file: 'x' })

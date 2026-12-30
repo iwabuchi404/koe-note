@@ -297,6 +297,20 @@ export class RecordingSession {
    * - 音声の確定（session.json の更新）が失敗した場合は例外を投げる。
    *   全体書き換えの冪等操作だけで構成されているため再実行しても既存データを壊さない
    */
+  /**
+   * 未保存データの明示的な破棄にともない、これ以上保存されないことを
+   * セッションに記録する（1b-2）。interrupted に確定させることで
+   * main 側の削除保護も解除される。失敗しても破棄自体は成立している
+   * （保護が残るだけなので安全側）ため、例外は呼び出し側に伝えるだけにする
+   */
+  async markInterrupted(): Promise<void> {
+    const sessionId = this.sessionId
+    if (!sessionId) {
+      return
+    }
+    await this.store.updateSession(sessionId, { state: 'interrupted' })
+  }
+
   async finalize(
     endedAt: string,
     durationSeconds: number

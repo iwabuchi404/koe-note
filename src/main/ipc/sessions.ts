@@ -26,6 +26,12 @@ import {
   updateSession
 } from '../services/sessionStore'
 import { handle } from './handle'
+import {
+  isRecordingSessionSources,
+  isSessionProtected,
+  protectSession,
+  releaseSession
+} from '../services/activeSessions'
 import { searchWorkspace } from '../services/sessionSearch'
 import type { ConversationSearchResult } from '@shared/conversationSearch'
 
@@ -39,6 +45,11 @@ export function registerSessionsIpc(): void {
   handle('sessions:create', async (event, meta: CreateSessionParams): Promise<{ id: string }> => {
     try {
       const session = createSessionOnDisk(sessionsRoot(), meta)
+      // 録音系音源のセッションは確定が完了するまで削除から保護する（1b-2）。
+      // インポート（imported のみ）は即時確定済みの扱いなので対象外
+      if (isRecordingSessionSources(session.sources)) {
+        protectSession(session.id)
+      }
       writeLog(`セッション作成: ${session.id}`)
       return { id: session.id }
     } catch (error) {
@@ -68,6 +79,11 @@ export function registerSessionsIpc(): void {
     async (event, sessionId: string, patch: SessionUpdateRequest): Promise<void> => {
       try {
         updateSession(sessionsRoot(), sessionId, patch)
+        // 確定（completed）または中断（interrupted）として書き込まれたら
+        // そのセッションの使用は終わっているため保護を解除する（1b-2）
+        if (patch.state === 'completed' || patch.state === 'interrupted') {
+          releaseSession(sessionId)
+        }
       } catch (error) {
         throw toAppError(error, 'セッションの更新に失敗しました')
       }
@@ -142,6 +158,13 @@ export function registerSessionsIpc(): void {
   // セッション削除（sessions/<id>/ ごと）
   handle('sessions:delete', async (event, sessionId: string): Promise<void> => {
     try {
+      // 使用中のセッションは UI の無効化だけでなく IPC でも拒否する（1b-2: A2）。
+      // 無関係な過去セッションの削除は妨げない
+      if (isSessionProtected(sessionId)) {
+        throw new Error(
+          'このセッションは録音または保存の処理中です。保存が完了してから削除してください'
+        )
+      }
       deleteSession(sessionsRoot(), sessionId)
       writeLog(`セッション削除: ${sessionId}`)
     } catch (error) {

@@ -17,6 +17,7 @@ import { useWorkspace } from '@renderer/features/workspace/WorkspaceContext'
 import PortalMenu from '@renderer/shared/PortalMenu'
 import { IconEllipsis } from '@renderer/shared/icons'
 import { useActiveConversation } from './ActiveConversationContext'
+import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import type { ConversationData } from './useConversationData'
 
 type Panel = 'menu' | 'retranscribe' | 'export' | 'confirm-delete' | 'diarize-download'
@@ -33,6 +34,10 @@ const TERMINAL: ReadonlySet<TranscriptionJob['status']> = new Set([
  */
 const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const { selection, select, refreshConversations } = useWorkspace()
+  // 使用中セッションは削除できない（1b-2。main 側でも拒否される）
+  const { protectedSessionId } = useRecordingContext()
+  const isProtectedSession =
+    selection?.kind === 'session' && selection.sessionId === protectedSessionId
   const { showToast, selectTranscript } = useActiveConversation()
   const { settings } = useSettings()
   const [open, setOpen] = useState(false)
@@ -343,6 +348,11 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   }
 
   const handleDelete = async (): Promise<void> => {
+    if (isProtectedSession) {
+      setPanel('menu')
+      showToast('録音または保存の処理中のため削除できません')
+      return
+    }
     setOpen(false)
     setPanel('menu')
     try {
@@ -485,6 +495,8 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
               <button
                 className="cmenu-item danger"
                 data-testid="menu-delete"
+                disabled={isProtectedSession}
+                title={isProtectedSession ? '録音または保存の処理中のため削除できません' : undefined}
                 onClick={() => setPanel('confirm-delete')}
               >
                 削除

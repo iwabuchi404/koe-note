@@ -119,6 +119,8 @@ interface RecordingContextType {
   isRecording: boolean
   /** 録音ライフサイクルの状態（1b-1。isRecording/isStarting はここから導かれる） */
   phase: RecordingPhase
+  /** 削除保護されている使用中セッションの ID（1b-2。idle では null） */
+  protectedSessionId: string | null
   /** 開始処理中（デバイス取得・エンジン接続待ち）。録音開始まで数秒かかる */
   isStarting: boolean
   /** 音声保存の健全性（A8。状態の意味は saveRetryPolicy を参照） */
@@ -220,6 +222,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // state と ref の分裂を防ぐため、更新は必ず setPhase を通す（A3/A5）
   const [phase, setPhaseState] = useState<RecordingPhase>('idle')
   const phaseRef = useRef<RecordingPhase>('idle')
+  // main 側で削除保護されているセッションの ID（1b-2）。
+  // ライフサイクルが idle に戻るときに保護も解除されるため連動してクリアする
+  const [protectedSessionId, setProtectedSessionId] = useState<string | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
   const [startErrorKind, setStartErrorKind] = useState<StartErrorKind | null>(null)
   // phase の唯一の更新経路。ref を先に更新してから state に反映し、
@@ -238,6 +243,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setPhaseState(next)
     setIsStarting(next === 'starting')
     setRecordingData((prevData) => ({ ...prevData, isRecording: next === 'recording' }))
+    if (next === 'idle') {
+      setProtectedSessionId(null)
+    }
   }, [])
 
   const clearStartError = useCallback(() => {
@@ -1000,6 +1008,9 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // セッションが作れている場合はセッション ID を表示名にする
       // （停止後にライブラリへ現れる項目と一致させるため）
       const sessionId = recordingSessionRef.current?.id
+      if (sessionId) {
+        setProtectedSessionId(sessionId)
+      }
       const recordingFileInfo = {
         id: sessionId ?? baseFileNameRef.current,
         filename: sessionId ?? `${baseFileNameRef.current}.${config.recordingSettings.format}`,
@@ -1030,6 +1041,17 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
       addError('recording', `録音開始失敗: ${errorMessage}`)
+      // セッション作成後の開始失敗では、これ以上保存されないセッションを
+      // interrupted として記録し削除保護を解放する（1b-2。最善 effort）
+      const failedSession = recordingSessionRef.current
+      if (failedSession) {
+        try {
+          await failedSession.markInterrupted()
+        } catch (markError) {
+          logger.warn('開始失敗セッションの interrupted 記録に失敗:', markError)
+        }
+      }
+      recordingSessionRef.current = null
       // 開始失敗時は保持キューを破棄する（ゴミのセッションを残さない
       // 動作と同様、保存されないチャンクを溜め続けない）
       pendingSessionChunksRef.current = []
@@ -1367,6 +1389,17 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           clearTimeout(finalizeRetryTimerRef.current)
           finalizeRetryTimerRef.current = null
         }
+        // 破棄するセッションはこれ以上保存されないため interrupted として
+        // 記録し、main 側の削除保護を解除できるようにする（1b-2）。
+        // 失敗しても破棄は成立しているため最善 effort でよい
+        const discardedSession = recordingSessionRef.current
+        if (discardedSession) {
+          try {
+            await discardedSession.markInterrupted()
+          } catch (error) {
+            logger.warn('破棄セッションの interrupted 記録に失敗:', error)
+          }
+        }
         recordingSessionRef.current = null
         stopEndedAtRef.current = null
         pendingSessionChunksRef.current = []
@@ -1549,6 +1582,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     recordingData,
     isRecording: recordingData.isRecording,
     phase,
+    protectedSessionId,
     isStarting,
     saveHealth,
     transcriptSaveFailures,
