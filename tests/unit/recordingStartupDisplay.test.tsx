@@ -549,5 +549,154 @@ describe('ケース4: 開始失敗と再録音', () => {
   })
 })
 
+describe('統合レビュー再現: 開始中の停止と保持上限', () => {
+  it('指摘1: セッション作成待ちの間に停止しても取り込みが直ちに止まり、録音時間に待ち時間を含めない', async () => {
+    const resolveCreate = deferCreateSession()
+    await renderProvider()
+
+    // キャプチャは 1 秒前に始まっている（0秒: 取り込み開始）。
+    // キャプチャ開始時刻は開始ループの中で読まれるため、開始前に設定する
+    const captureStart = Date.now() - 1000
+    mockAudioWorklet.captureStartTime = captureStart
+    let startPromise: Promise<string | null> | null = null
+    await act(async () => {
+      startPromise = probe.ctx!.startRecording(makeConfig('microphone'))
+    })
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+    await emitChunk(0, 1)
+
+    // 1秒: 停止要求。セッション作成はまだ完了していない
+    const stopRequestedAt = Date.now()
+    let stopPromise: Promise<Blob | null> | null = null
+    await act(async () => {
+      stopPromise = probe.ctx!.stopRecording()
+    })
+
+    // セッション作成の完了を待たずに、稼働中の音源は直ちに停止される
+    expect(mockAudioWorklet.instances[0].stop).toHaveBeenCalled()
+    expect(probe.ctx!.phase).not.toBe('recording')
+
+    // 5秒相当: セッション作成が遅れて完了する（実時間で待ちを挟み、
+    // 停止要求から作成完了までの待ち時間が録音時間に混入しないことを区別する）
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1200))
+    })
+    await act(async () => {
+      resolveCreate()
+    })
+    await act(async () => {
+      await stopPromise
+    })
+    await act(async () => {
+      await startPromise
+    })
+
+    // 停止要求までに取得した音声は保存される
+    await waitFor(() => expect(sessionStore.appendChunk).toHaveBeenCalled())
+
+    // 録音時間は停止要求時刻まで（≒1秒）。作成待ちの 1.2 秒を含めない
+    await waitFor(() => expect(sessionStore.updateSession).toHaveBeenCalled())
+    const finalizeArgs = sessionStore.updateSession.mock.calls
+      .map((c) => c[1] as { durationSeconds?: number })
+      .find((a) => a.durationSeconds !== undefined)
+    expect(finalizeArgs).toBeTruthy()
+    const duration = finalizeArgs!.durationSeconds!
+    const expected = (stopRequestedAt - captureStart) / 1000
+    expect(duration).toBeGreaterThan(expected - 0.5)
+    expect(duration).toBeLessThan(expected + 0.7)
+
+    // 停止処理は最後まで進行して idle に戻る
+    await waitFor(() => expect(probe.ctx!.phase).toBe('idle'))
+  })
+
+  it('指摘1補足: 「両方」で停止後に起動完了した音源も即座に停止され、未起動の音源は起動しない', async () => {
+    mockAudioWorklet.mode = 'pending'
+    const resolveCreate = deferCreateSession()
+    await renderProvider()
+
+    let startPromise: Promise<string | null> | null = null
+    await act(async () => {
+      startPromise = probe.ctx!.startRecording(makeConfig('separate'))
+    })
+    // desktop の起動が pending（マイクはまだ生成すらされていない）
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+
+    // desktop の起動完了前に停止要求
+    let stopPromise: Promise<Blob | null> | null = null
+    await act(async () => {
+      stopPromise = probe.ctx!.stopRecording()
+    })
+
+    // desktop の起動が完了 → 即座に停止され、マイクは起動されない
+    await act(async () => {
+      resolveNextPendingStart()
+    })
+    await waitFor(() => expect(mockAudioWorklet.instances[0].stop).toHaveBeenCalled())
+    expect(mockAudioWorklet.instances).toHaveLength(1)
+
+    await act(async () => {
+      resolveCreate()
+    })
+    await act(async () => {
+      await stopPromise
+    })
+    await act(async () => {
+      await startPromise
+    })
+
+    // セッションは実際に起動した desktop のみの正直な構成になる
+    await waitFor(() => expect(sessionStore.createSession).toHaveBeenCalled())
+    const params = sessionStore.createSession.mock.calls[0][0] as {
+      sources: Array<{ id: string }>
+    }
+    expect(params.sources.map((src) => src.id)).toEqual(['desktop'])
+
+    // 「サービスが初期化されていません」等のエラーは出ず idle に戻る
+    await waitFor(() => expect(probe.ctx!.phase).toBe('idle'))
+    expect(
+      probe.ctx!.recordingData.errors.some((e) => e.message.includes('初期化されていません'))
+    ).toBe(false)
+  })
+
+  it('指摘2: セッション作成待ちの間も保持上限が機能し、安全停止する', async () => {
+    const resolveCreate = deferCreateSession()
+    await renderProvider()
+
+    await act(async () => {
+      void probe.ctx!.startRecording(makeConfig('microphone'))
+    })
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+    mockAudioWorklet.instances[0].getCaptureStartTime.mockReturnValue(Date.now())
+
+    // セッション作成が完了しない間に保持上限（300件）までチャンクが到着する
+    await act(async () => {
+      for (let n = 1; n <= 300; n++) {
+        await mockAudioWorklet.instances[0].onChunkReady({
+          chunk: new Blob([new Uint8Array(100)]),
+          chunkNumber: n,
+          timestamp: Date.now(),
+          size: 100,
+          durationSeconds: 1.0
+        })
+      }
+    })
+
+    // セッションが無くても保持上限で自動停止し、取り込みが止まる
+    await waitFor(() => expect(mockAudioWorklet.instances[0].stop).toHaveBeenCalled())
+    expect(probe.ctx!.saveHealth).toBe('actionRequired')
+    expect(
+      probe.ctx!.recordingData.errors.some((e) => e.message.includes('保存が追いつかない'))
+    ).toBe(true)
+
+    // 301件目は取り込みが止まっているので到着しない。
+    // セッション作成を完了させると、保持していたチャンクが保存される
+    await act(async () => {
+      resolveCreate()
+    })
+    await waitFor(() => expect(probe.ctx!.phase).toBe('idle'), { timeout: 10000 })
+    expect(sessionStore.appendChunk).toHaveBeenCalled()
+  }, 15000)
+})
+
 // resolvePendingStarts は import しないと tree-shaking で落ちる場合があるため参照を保持
 void resolvePendingStarts

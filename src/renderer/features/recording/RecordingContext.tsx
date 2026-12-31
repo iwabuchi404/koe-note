@@ -255,6 +255,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setStartError(null)
     setStartErrorKind(null)
   }, [])
+
+  // 停止が要求されているか（stopping/finalizing へ進んでいるか）。
+  // 関数経由の読み出しにすることで、await をまたぐ TS の型 narrowing に
+  // 左右されず最新の位相を参照できる
+  const isStopRequestedPhase = (): boolean =>
+    phaseRef.current === 'stopping' || phaseRef.current === 'finalizing'
   // v2 セッション永続化
   const recordingSessionRef = useRef<RecordingSession | null>(null)
   // セッション作成前に到着したチャンク・文字起こし結果の保持キュー。
@@ -311,6 +317,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // 停止要求で確定した終了時刻・録音時間（drain 後の finalize で使う）
   const stopEndedAtRef = useRef<string | null>(null)
   const stopDurationRef = useRef(0)
+  // 開始処理（音源起動・セッション作成）の完了シグナル。
+  // 開始中の停止要求は取り込みを直ちに止めたうえで、キャンセルできない
+  // セッション作成の完了だけをこれで待つ（取得済みの音声を保存するため）
+  const startCompletionRef = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null)
   // drain 後の finalize 多重実行防止
   const finalizeRunningRef = useRef(false)
   // finalize 失敗時の再試行タイマー（確定失敗を放置しない）
@@ -591,7 +601,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 作成後にポンプが流す（開始失敗時はキューごと破棄される）。
     // 開始完了後にセッションが無い場合は作成に失敗しているため、
     // 無制限に溜めないよう従来どおり破棄する
-    if (recordingSessionRef.current || phaseRef.current === 'starting') {
+    // セッション作成前（開始処理中）に到着した分も保持する。
+    // 開始中の停止では phase は既に stopping へ進んでいるため、位相ではなく
+    // 開始完了シグナルの有無で作成待ちを判定する（停止時の flush チャンクを落とさない）
+    if (recordingSessionRef.current || startCompletionRef.current) {
       pendingSessionChunksRef.current.push({
         sourceId,
         chunkNumber: event.chunkNumber,
@@ -607,11 +620,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // データを保持したまま取り込みを安全停止して再試行を継続する（A1/A2）。
       // mp3(約48KB/3s)では件数上限が先に効き約15分・14MB、
       // wav(約265KB/3s)ではバイト上限が先に効き約12分以内に収まる
+      // セッション作成を待たずに適用する: 保存先の応答停止や起動遅延で
+      // starting が長引いても、保持量は上限で止める（A2）
       if (
         !autoStopTriggeredRef.current &&
         (pendingChunkBytesRef.current >= RETENTION_BYTES_LIMIT ||
-          pendingSessionChunksRef.current.length >= RETENTION_COUNT_LIMIT) &&
-        recordingSessionRef.current
+          pendingSessionChunksRef.current.length >= RETENTION_COUNT_LIMIT)
       ) {
         autoStopTriggeredRef.current = true
         setSaveHealth('actionRequired')
@@ -692,7 +706,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // チャンクと同じく保持キュー経由にし、セッション作成前に
     // 到着した結果も作成後に順番どおり保存する（失敗しても録音は継続する）
     if (result.text && result.text.trim()) {
-      if (recordingSessionRef.current || phaseRef.current === 'starting') {
+      if (recordingSessionRef.current || startCompletionRef.current) {
         pendingSessionTranscriptionsRef.current.push({
           sourceId,
           chunkNumber: result.chunkNumber,
@@ -783,6 +797,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setPhase('starting')
     setStartError(null)
     setStartErrorKind(null)
+    // 開始完了シグナル（開始中の停止がセッション作成を待つために使う。
+    // 成功・失敗どちらでも finally で解決する）
+    let resolveStartCompletion: () => void = () => undefined
+    const startCompletion: { promise: Promise<void>; resolve: () => void } = {
+      promise: new Promise<void>((resolve) => {
+        resolveStartCompletion = resolve
+      }),
+      resolve: () => resolveStartCompletion()
+    }
+    startCompletionRef.current = startCompletion
     // 表示用データは開始要求の受付時点で一度だけ初期化する（A3/A6）。
     // 最初の音声イベントより前に行う必要がある: セッション作成完了時に
     // 初期化すると、開始処理中に受信済みのチャンクがライブ表示から消える。
@@ -934,7 +958,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // サービス生成時の世代を捕捉し、コールバックが古い世代からの
       // 遅延イベントを新しい録音に混入させないようにする（A6）
       const serviceGeneration = recordingGenerationRef.current
+      // 実際に起動した音源。停止要求で後続の音源起動を省略した場合に
+      // セッションへ正直なソース構成を登録するために使う
+      const startedSourceIds = new Set<string>()
       for (const pipeline of startOrder) {
+        // 停止要求済みならこれ以上音源を増やさない（A3: 停止要求時点で
+        // 取り込みを終わらせる。起動途中の音源は下で即座に停止する）
+        if (phaseRef.current === 'stopping') {
+          break
+        }
         const service = new AudioWorkletRecordingService(
           handleChunkReady(pipeline.sourceId, serviceGeneration),
           handleError(pipeline.sourceId, serviceGeneration),
@@ -977,6 +1009,19 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           await service.startWithConfig(pipeline.audioConfig)
           audioWorkletServicesRef.current.set(pipeline.sourceId, service)
           startedServices.push(service)
+          startedSourceIds.add(pipeline.sourceId)
+          // 起動の完了が停止要求と前後した場合: 停止処理のスナップショットに
+          // 間に合わなかったこの音源はここで直ちに止め、取り込みを終わらせる
+          // （セッション作成の完了を待って録音が続かないようにする）
+          // （await をまたいでも TS はプロパティの型 narrowing をリセット
+          //  しないため、関数経由で読み直す）
+          if (isStopRequestedPhase()) {
+            try {
+              await service.stop()
+            } catch (stopError) {
+              logger.warn('停止要求済み音源の即時停止に失敗:', stopError)
+            }
+          }
 
           // 実キャプチャ開始時刻を記録し、最も早いソースを 0 とする
           // 共有タイムライン上のずれをこのソースの初期オフセットにする。
@@ -1001,17 +1046,28 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
+      // 停止要求が最初の音源起動より前に来た場合: 取得した音声はなく
+      // 保存すべきものがないため、セッションは作らず静かに終える。
+      // 利用者自身の停止操作なのでエラーにはしない。停止処理は開始完了
+      // シグナルで進行し、セッションが無いため確定せずクリーンアップだけ行う
+      if (startedSourceIds.size === 0) {
+        logger.info('停止要求により音源起動前に開始処理を終了します')
+        return null
+      }
+
       // 録音開始時刻は実際に音声取り込みを始めた時刻に合わせる。
       // エンジン起動を待たずに capture を始めるため、ここまでの
       // セットアップ時間も録音に含まれる（最も早いソースの開始時刻）
       const earliestCaptureStart = Math.min(...captureStartTimes.values())
       recordingStartTimeRef.current = earliestCaptureStart
 
-      // v2 セッション開始（失敗しても録音は継続する）
+      // v2 セッション開始（失敗しても録音は継続する）。
+      // 停止要求で起動を省略した音源は含めない（正直なソース構成にする）
+      const startedPipelines = pipelines.filter((pipeline) => startedSourceIds.has(pipeline.sourceId))
       try {
         const session = new RecordingSession(new IpcSessionStore())
         await session.start({
-          sources: pipelines.map((pipeline) => ({
+          sources: startedPipelines.map((pipeline) => ({
             id: pipeline.sourceId,
             kind: pipeline.kind,
             device: pipeline.audioConfig.deviceId,
@@ -1095,9 +1151,12 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       // 左ペインは setRecordingFile の変更で自動更新される
 
-      // 録音成立。停止要求が開始中に来ていた場合は、ここで recording に
-      // なったあと停止処理側が進行する（開始だけが残ることを防ぐ）
-      setPhase('recording')
+      // 録音成立。停止要求が開始中に来ていた場合は停止処理側が既に
+      // stopping へ進めているため、ここで recording に戻さない
+      // （停止処理は開始完了シグナルを待って保存・確定に進む）
+      if (phaseRef.current === 'starting') {
+        setPhase('recording')
+      }
 
       logger.info('グローバル録音システム開始完了', { baseName: baseFileNameRef.current })
 
@@ -1127,6 +1186,13 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 開始失敗: 音源・セッションは内側で解放済み。idle に戻して再開を許す
       setPhase('idle')
       throw error
+    } finally {
+      // 成功・失敗どちらでも開始処理はここで終わる。開始中に停止が
+      // 要求されていた場合、停止処理はこの完了を待ってから保存・確定に進む
+      startCompletion.resolve()
+      if (startCompletionRef.current === startCompletion) {
+        startCompletionRef.current = null
+      }
     }
   }, [recordingData.isRecording, handleChunkReady, handleError, handleStatsUpdate, handleTranscriptionResult, handleTranscriptionProgress, addError, setRecordingFile, pumpSessionQueues])
 
@@ -1267,24 +1333,26 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // 自分が登録したプロミスと一致するときだけ外す（A3/A6）
     const work = (async (): Promise<Blob | null> => {
     try {
-      // 開始中の停止要求（1b-1）: getUserMedia やセッション作成は
-      // キャンセルできないため、開始処理の完了を待ってから停止する。
-      // これで開始だけが後から成功してサービスが残ることを防ぐ
-      while (phaseRef.current === 'starting') {
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      if (phaseRef.current === 'recording') {
-        setPhase('stopping')
-      }
-      if (audioWorkletServicesRef.current.size === 0) {
+      // 停止要求を受け付けた時点を固定する（A7: 終了時刻に保存・解析の
+      // 待ち時間を加えない）。開始中の停止でもこの時刻が終了時刻になる
+      const stoppedAt = Date.now()
+      const wasStarting = phaseRef.current === 'starting'
+      // starting/recording どちらからでも stopping へ進める
+      // （stopping/finalizing からの停止は冒頭のプロミス共有で合流済み。
+      // 開始中の停止でも取り込みは直ちに止める: 開始処理の完了を待つ間に
+      // 録音が伸びると、停止を押した利用者の意図に反するため — A3）
+      setPhase('stopping')
+
+      logger.info('グローバル録音システム停止開始')
+
+      // 録音中なのにサービスが無いのは異常。開始中は音源の起動前でありうる
+      // （起動途中の音源は開始ループ側が起動完了時に即座に停止する）
+      if (audioWorkletServicesRef.current.size === 0 && !wasStarting) {
         addError('recording', '録音サービスが初期化されていません')
         return null
       }
 
-      logger.info('グローバル録音システム停止開始')
-
-      // 後処理を待つ前に全トラックの取り込みを止め、終了時刻を固定する。
-      const stoppedAt = Date.now()
+      // 後処理を待つ前に全トラックの取り込みを止める
       const blobs = await Promise.all(Array.from(audioWorkletServicesRef.current, async ([sourceId, service]) => {
         try {
           return await service.stop()
@@ -1299,6 +1367,18 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 処理に委ねられている。この古い処理は参照を操作せず終える
       if (generation !== recordingGenerationRef.current) {
         return finalBlob
+      }
+
+      // 開始中の停止では、キャンセルできないセッション作成の完了をここで待つ。
+      // 取り込みは既に止まっているため待っている間に録音は伸びない。
+      // 作成が成功すれば停止要求までに取得した音声を保持キューから保存し、
+      // 失敗していれば開始失敗の後始末（キュー破棄）が済んでいるため
+      // 後続の確定処理はセッションの有無で自然に枝分かれする
+      if (wasStarting) {
+        await startCompletionRef.current?.promise
+        if (generation !== recordingGenerationRef.current) {
+          return finalBlob
+        }
       }
 
       // 未処理チャンクをキャンセル処理
@@ -1321,8 +1401,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // 停止要求の確定情報を記録する（drain 後の確定処理で使う。
       // stopEndedAtRef の存在が「停止済み・確定待ち」の印になる）
       stopEndedAtRef.current = new Date(stoppedAt).toISOString()
+      // 停止要求がキャプチャの物理的な開始より前だった場合は負になりうる
+      // ため 0 に丸める（停止要求時刻が終了時刻。A7）
       stopDurationRef.current = recordingStartTimeRef.current
-        ? (stoppedAt - recordingStartTimeRef.current) / 1000
+        ? Math.max(0, (stoppedAt - recordingStartTimeRef.current) / 1000)
         : 0
 
       // 音声取り込みは止まった。ここからは未保存データの保存と確定処理

@@ -225,7 +225,11 @@ describe('録音ライフサイクルの一元管理（1b-1）', () => {
     expect(completedCalls.length).toBe(1)
   })
 
-  it('開始中の停止要求: 開始完了後に停止され、サービスが取り残されない', async () => {
+  // 期待値変更（A3）: 従来は「開始完了まで停止を待機」だったが、
+  // 開始処理中も音声は取り込まれているため、停止要求時点で取り込みを止める
+  // 仕様に変わった。音源起動前の停止では音源は起動せず、セッションも
+  // 作られず（保存すべき音声が無い）、クリーンに idle へ戻る
+  it('開始中の停止要求: 音源起動前なら起動自体を行わず idle に戻る', async () => {
     await renderProvider()
     // マイク許可の応答を遅延させ、開始処理を制御可能な中間状態にする
     let resolveAccess!: (v: string) => void
@@ -243,8 +247,10 @@ describe('録音ライフサイクルの一元管理（1b-1）', () => {
     await act(async () => {
       void probe.ctx!.stopRecording()
     })
+    // 停止要求は即座に受け付けられ、stopping へ進む
+    expect(probe.ctx!.phase).toBe('stopping')
 
-    // 開始を完了させる: 開始だけが残らず、停止処理へ引き継がれる
+    // 開始を完了させる: 音源起動前の停止なので音源は起動しない
     await act(async () => {
       resolveAccess('granted')
     })
@@ -252,8 +258,14 @@ describe('録音ライフサイクルの一元管理（1b-1）', () => {
 
     expect(probe.ctx!.isRecording).toBe(false)
     expect(probe.ctx!.phase).toBe('idle')
-    const service = lastService()
-    expect(service.stop).toHaveBeenCalledTimes(1)
+    // 取り残されたサービスはなく（そもそも起動していない）、
+    // 保存すべき音声が無いためセッションも作られない
+    expect(serviceState.instances.length).toBe(0)
+    expect(sessionStore.createSession).not.toHaveBeenCalled()
+    // 利用者自身の停止操作なのでエラーは記録されない
+    expect(
+      probe.ctx!.recordingData.errors.some((e) => e.message.includes('初期化されていません'))
+    ).toBe(false)
   })
 
   it('古い録音世代からの遅延イベントは新しい録音に混入しない（A6）', async () => {
