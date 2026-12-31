@@ -1400,7 +1400,15 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       // 停止要求の確定情報を記録する（drain 後の確定処理で使う。
       // stopEndedAtRef の存在が「停止済み・確定待ち」の印になる）
-      stopEndedAtRef.current = new Date(stoppedAt).toISOString()
+      // 停止要求が音源取得の遅延でキャプチャの物理的な開始より前だった
+      // 場合、終了時刻が開始時刻を下回って逆転する。録音は物理開始前には
+      // 終われないため、終了時刻は開始時刻までしか遡らない
+      // （この場合の録音時間は 0 で開始=終了の一貫した表現になる）
+      stopEndedAtRef.current = new Date(
+        recordingStartTimeRef.current
+          ? Math.max(stoppedAt, recordingStartTimeRef.current)
+          : stoppedAt
+      ).toISOString()
       // 停止要求がキャプチャの物理的な開始より前だった場合は負になりうる
       // ため 0 に丸める（停止要求時刻が終了時刻。A7）
       stopDurationRef.current = recordingStartTimeRef.current

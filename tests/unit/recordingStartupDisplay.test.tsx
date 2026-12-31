@@ -698,5 +698,57 @@ describe('統合レビュー再現: 開始中の停止と保持上限', () => {
   }, 15000)
 })
 
+describe('音源取得前の停止: 開始終了時刻の一貫性', () => {
+  it('マイク取得の遅延中に停止しても startedAt <= endedAt が保たれ録音時間は 0 になる', async () => {
+    // getUserMedia 相当の遅延を startWithConfig の pending で再現する
+    mockAudioWorklet.mode = 'pending'
+    const resolveCreate = deferCreateSession()
+    await renderProvider()
+
+    let startPromise: Promise<string | null> | null = null
+    await act(async () => {
+      startPromise = probe.ctx!.startRecording(makeConfig('microphone'))
+    })
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+
+    // 音源取得が完了する前に停止要求
+    let stopPromise: Promise<Blob | null> | null = null
+    await act(async () => {
+      stopPromise = probe.ctx!.stopRecording()
+    })
+
+    // 音源取得が完了する: キャプチャの物理的な開始は停止要求より後になる。
+    // getCaptureStartTime は開始ループ内で読まれるため、解決前に設定する
+    mockAudioWorklet.instances[0].getCaptureStartTime.mockReturnValue(Date.now())
+    await act(async () => {
+      resolveNextPendingStart()
+    })
+    await act(async () => {
+      resolveCreate()
+    })
+    await act(async () => {
+      await stopPromise
+    })
+    await act(async () => {
+      await startPromise
+    })
+    await waitFor(() => expect(probe.ctx!.phase).toBe('idle'))
+
+    // セッションの開始時刻と終了時刻が逆転しない
+    const createParams = sessionStore.createSession.mock.calls[0][0] as { createdAt?: string }
+    const finalizeArgs = sessionStore.updateSession.mock.calls
+      .map((c) => c[1] as { endedAt?: string; durationSeconds?: number })
+      .find((a) => a.endedAt !== undefined)
+    expect(finalizeArgs).toBeTruthy()
+    // createSession の startedAt（実装では startedAt を createdAt 系で渡す）と
+    // finalize の endedAt を直接比較する
+    expect(new Date(finalizeArgs!.endedAt!).getTime()).toBeGreaterThanOrEqual(
+      new Date(createParams.createdAt!).getTime()
+    )
+    // 録音時間は 0（停止要求がキャプチャ開始より前のため負にならない）
+    expect(finalizeArgs!.durationSeconds).toBe(0)
+  })
+})
+
 // resolvePendingStarts は import しないと tree-shaking で落ちる場合があるため参照を保持
 void resolvePendingStarts
