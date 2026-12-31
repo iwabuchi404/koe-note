@@ -317,6 +317,9 @@ beforeEach(() => {
   window.electronAPI = api
 })
 
+// セッション作成の遅延・保存内容の捕捉用（1c 冒頭表示テストなど）
+export { sessionStore }
+
 export const renderPane = async () => {
   await act(async () => {
     render(

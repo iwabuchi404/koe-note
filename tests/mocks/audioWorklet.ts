@@ -15,7 +15,7 @@ import type { ChunkTranscriptionResult } from '@shared/types'
 
 export const mockAudioWorklet = {
   mode: 'resolve' as 'resolve' | 'reject' | 'pending',
-  pending: [] as Array<() => void>,
+  pending: [] as Array<{ resolve: () => void; reject: (error: Error) => void }>,
   instances: [] as MockAudioWorkletRecordingService[],
   /** 全インスタンス共通のキャプチャ開始時刻。0 は未設定（呼び出し側がフォールバックする） */
   captureStartTime: 0
@@ -23,7 +23,15 @@ export const mockAudioWorklet = {
 
 /** pending 中の startWithConfig を全て解決する */
 export const resolvePendingStarts = (): void => {
-  mockAudioWorklet.pending.splice(0).forEach((r) => r())
+  mockAudioWorklet.pending.splice(0).forEach((p) => p.resolve())
+}
+
+/** pending 中の startWithConfig を1件だけ解決/拒否する（順序制御用） */
+export const resolveNextPendingStart = (): void => {
+  mockAudioWorklet.pending.shift()?.resolve()
+}
+export const rejectNextPendingStart = (error: Error): void => {
+  mockAudioWorklet.pending.shift()?.reject(error)
 }
 
 export class MockAudioWorkletRecordingService {
@@ -39,7 +47,7 @@ export class MockAudioWorkletRecordingService {
   startWithConfig = vi.fn().mockImplementation(() => {
     if (mockAudioWorklet.mode === 'reject') return Promise.reject(new Error('start failed'))
     if (mockAudioWorklet.mode === 'pending') {
-      return new Promise<void>((resolve) => mockAudioWorklet.pending.push(resolve))
+      return new Promise<void>((resolve, reject) => mockAudioWorklet.pending.push({ resolve, reject }))
     }
     return Promise.resolve(undefined)
   })

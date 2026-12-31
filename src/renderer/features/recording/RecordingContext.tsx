@@ -783,6 +783,31 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setPhase('starting')
     setStartError(null)
     setStartErrorKind(null)
+    // 表示用データは開始要求の受付時点で一度だけ初期化する（A3/A6）。
+    // 最初の音声イベントより前に行う必要がある: セッション作成完了時に
+    // 初期化すると、開始処理中に受信済みのチャンクがライブ表示から消える。
+    // ここより前に拒否された開始（二重開始・未保存滞留）はこの初期化に
+    // 到達しないため、既存の表示データやエラー状態は消えない。
+    // この後の開始処理で記録されるエラーは初期化済みの配列に追加されるため、
+    // 開始失敗のエラー表示が消えることもない。
+    // React の state 更新は適用順が呼び出し順に保たれ、チャンク追加は
+    // 関数型更新（prev.chunks に追加）なので、バッチ処理で順序が逆転しない
+    setRecordingData(prev => ({
+      ...prev,
+      startTime: new Date(),
+      duration: 0,
+      audioLevel: 0,
+      recordingSettings: config.recordingSettings,
+      transcriptionSettings: config.transcriptionSettings,
+      chunks: [],
+      stats: {
+        totalChunks: 0,
+        totalDataSize: 0,
+        currentBitrate: 0,
+        processedSamples: 0
+      },
+      errors: []
+    }))
     try {
       logger.info('グローバル録音システム開始', { config })
 
@@ -797,10 +822,6 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       // 設定を更新
       currentConfigRef.current = config
-
-      // 前回セッションのエラーをクリア（この後の開始処理で記録される
-      // エラーは末尾の状態初期化で消えないよう prev.errors を引き継ぐ）
-      setRecordingData(prev => ({ ...prev, errors: [] }))
 
       // ベースファイル名生成（design-doc準拠）
       const timestamp = new Date().toISOString()
@@ -1038,15 +1059,14 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         throw new Error(`保存先にセッションを作成できません: ${detail}`)
       }
 
+      // 表示用データは開始受付時に初期化済みで、開始処理中に受信した
+      // チャンクと認識結果が残っている。ここで chunks をリセットすると
+      // 冒頭の発言がライブ表示から消えるため、開始時刻の確定だけ行う
+      // （isRecording は直後の setPhase('recording') が設定する）
       const now = new Date(earliestCaptureStart)
       setRecordingData(prev => ({
         ...prev,
-        isRecording: true,
-        audioLevel: 0,
-        startTime: now,
-        recordingSettings: config.recordingSettings,
-        transcriptionSettings: config.transcriptionSettings,
-        chunks: []
+        startTime: now
       }))
 
       // 左ペインとの連携: 録音中ファイル情報を設定
