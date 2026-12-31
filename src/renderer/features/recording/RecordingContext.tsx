@@ -1055,6 +1055,16 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return null
       }
 
+      // 停止要求済みで1件もチャンクを取得できていない場合もセッションを
+      // 作らない。音源は起動したものの停止要求前に音声を取り込めなかった
+      // ケースで、0秒の空の completed セッションがライブラリに残るのを防ぐ。
+      // 起動した音源は既に停止済み（開始ループで即時停止）なので、
+      // ここまでにフラッシュを含む全チャンクが保持キューに届いている
+      if (isStopRequestedPhase() && pendingSessionChunksRef.current.length === 0) {
+        logger.info('停止要求までに音声を取得できなかったためセッションを作成しません')
+        return null
+      }
+
       // 録音開始時刻は実際に音声取り込みを始めた時刻に合わせる。
       // エンジン起動を待たずに capture を始めるため、ここまでの
       // セットアップ時間も録音に含まれる（最も早いソースの開始時刻）

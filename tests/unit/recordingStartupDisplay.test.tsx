@@ -627,7 +627,9 @@ describe('統合レビュー再現: 開始中の停止と保持上限', () => {
       stopPromise = probe.ctx!.stopRecording()
     })
 
-    // desktop の起動が完了 → 即座に停止され、マイクは起動されない
+    // desktop の起動保留中に音声が1件届いている（起動完了時の即時停止で
+    // フラッシュされる分。音声があればセッションは作成される）
+    await emitChunk(0, 1)
     await act(async () => {
       resolveNextPendingStart()
     })
@@ -720,6 +722,9 @@ describe('音源取得前の停止: 開始終了時刻の一貫性', () => {
     // 音源取得が完了する: キャプチャの物理的な開始は停止要求より後になる。
     // getCaptureStartTime は開始ループ内で読まれるため、解決前に設定する
     mockAudioWorklet.instances[0].getCaptureStartTime.mockReturnValue(Date.now())
+    // 起動保留中（接続待ちでキャプチャは進行している状態）にチャンクが届く。
+    // 音声が1件でもあればセッションは作成される
+    await emitChunk(0, 1, 0.2)
     await act(async () => {
       resolveNextPendingStart()
     })
@@ -747,6 +752,43 @@ describe('音源取得前の停止: 開始終了時刻の一貫性', () => {
     )
     // 録音時間は 0（停止要求がキャプチャ開始より前のため負にならない）
     expect(finalizeArgs!.durationSeconds).toBe(0)
+  })
+})
+
+describe('音声を取得できなかった開始中の停止', () => {
+  it('1件もチャンクを取得できない場合は0秒の空セッションを作成せず idle に戻る', async () => {
+    mockAudioWorklet.mode = 'pending'
+    await renderProvider()
+
+    let startPromise: Promise<string | null> | null = null
+    await act(async () => {
+      startPromise = probe.ctx!.startRecording(makeConfig('microphone'))
+    })
+    await waitFor(() => expect(mockAudioWorklet.instances).toHaveLength(1))
+
+    // 音源取得の完了前に停止要求
+    let stopPromise: Promise<Blob | null> | null = null
+    await act(async () => {
+      stopPromise = probe.ctx!.stopRecording()
+    })
+
+    // 音源取得が完了するが、チャンクは1件も発生しない（音声なし）
+    mockAudioWorklet.instances[0].getCaptureStartTime.mockReturnValue(Date.now())
+    await act(async () => {
+      resolveNextPendingStart()
+    })
+    await act(async () => {
+      await stopPromise
+    })
+    await act(async () => {
+      await startPromise
+    })
+
+    // 0秒の空の completed セッションは作られない
+    expect(sessionStore.createSession).not.toHaveBeenCalled()
+    await waitFor(() => expect(probe.ctx!.phase).toBe('idle'))
+    // 利用者自身の停止操作なのでエラーは記録されない
+    expect(probe.ctx!.recordingData.errors).toHaveLength(0)
   })
 })
 
