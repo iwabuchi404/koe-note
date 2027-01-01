@@ -23,9 +23,10 @@ const formatElapsed = (seconds: number): string => {
  */
 const LiveConversationView: React.FC = () => {
   const { recordingData, stopRecording, recordingFile } = useRecordingContext()
-  const { select, refreshConversations } = useWorkspace()
+  const { selection, select, refreshConversations } = useWorkspace()
   const sessionId = recordingFile?.sessionId ?? null
   const {
+    loadingMessage,
     lines,
     marks,
     title,
@@ -67,11 +68,9 @@ const LiveConversationView: React.FC = () => {
   })
 
   const handleStop = async (): Promise<void> => {
+    if (!selection && sessionId) select({ kind: 'session', sessionId })
     await stopRecording()
     refreshConversations()
-    if (sessionId) {
-      select({ kind: 'session', sessionId })
-    }
   }
 
   const elapsed = (now - recordingData.startTime.getTime()) / 1000
@@ -93,10 +92,10 @@ const LiveConversationView: React.FC = () => {
             <span className="volmeter" data-testid="volume-meter" aria-label="音量">
               <i style={{ width: `${level * 100}%` }} />
             </span>
-            <span className="recbadge" data-testid="rec-badge">
+            <span style={{ visibility: loadingMessage ? 'hidden' : undefined }} className="recbadge" data-testid="rec-badge">
               ● {formatElapsed(elapsed)}
             </span>
-            <button className="stopbtn" data-testid="stop-recording" onClick={() => { void handleStop() }}>
+            <button disabled={!!loadingMessage} className="stopbtn" data-testid="stop-recording" onClick={() => { void handleStop() }}>
               <IconStop size={11} />
               停止
             </button>

@@ -46,7 +46,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
     playFrom,
     cycleRate
   } = useAudioPlayback(data.audioPath, data.audioSourceIds)
-  const { showToast, selectTranscript, updateTranscript, removeMarks, addQuoteBlock } =
+  const { loadingMessage, showToast, selectTranscript, updateTranscript, removeMarks, addQuoteBlock } =
     useActiveConversation()
   // 発言のインライン修正（MT-5）: 編集中の行 index
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
@@ -96,7 +96,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
   const { selection, pendingFocus, clearFocus } = useWorkspace()
   const focusTranscriptId = pendingFocus?.transcriptId ?? null
   useEffect(() => {
-    if (!pendingFocus) return
+    if (loadingMessage || !pendingFocus) return
     const matches =
       (pendingFocus.kind === 'session' &&
         selection?.kind === 'session' &&
@@ -131,7 +131,7 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
       ;(el as HTMLElement).focus({ preventScroll: true })
     }
     clearFocus()
-  }, [pendingFocus, selection, data, lines, focusTranscriptId, selectTranscript, clearFocus])
+  }, [loadingMessage, pendingFocus, selection, data, lines, focusTranscriptId, selectTranscript, clearFocus])
 
   // 発言クリック: 未選択・印なし → その位置から再生
   const handleLineClick = (index: number, event: React.MouseEvent): void => {
@@ -192,7 +192,11 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
   const posRatio = totalSec > 0 ? Math.min(1, position / totalSec) : 0
 
   // 再生のキーボード操作（Space=再生/一時停止、←/→=±5秒）
-  usePlaybackShortcuts({ ready, position, totalSec, toggle, seek })
+  useEffect(() => {
+    if (loadingMessage && playing) toggle()
+  }, [loadingMessage, playing, toggle])
+
+  usePlaybackShortcuts({ ready: ready && !loadingMessage, position, totalSec, toggle, seek })
 
   // 現在再生中の行（停止済みかつ先頭なら出さない。重なる場合は最後の行）
   const activeLineIndex = useMemo(() => {
@@ -241,34 +245,36 @@ const PostConversationView: React.FC<PostConversationViewProps> = ({ data, updat
             {totalSec > 0 && ` · ${formatDurationClock(totalSec)}`}
           </span>
           <span className="sp" />
-          {loading && (
-            <span className="meta" data-testid="audio-loading">
-              読込中…
-            </span>
-          )}
-          {ready && (
-            <div className="play">
-              <button
-                className="playbtn"
-                data-testid="play-toggle"
-                aria-label={playing ? '一時停止' : '再生'}
-                onClick={toggle}
-              >
-                {playing ? <IconPause size={14} /> : <IconPlay size={15} />}
-              </button>
-              <span data-testid="play-position">
-                {formatDurationClock(position)} / {formatDurationClock(totalSec)}
+          <div className="play-slot">
+            {loading && (
+              <span className="meta" data-testid="audio-loading">
+                読込中…
               </span>
-              <button
-                className="ratebtn"
-                data-testid="play-rate"
-                aria-label="再生速度"
-                onClick={cycleRate}
-              >
-                {rate}x
-              </button>
-            </div>
-          )}
+            )}
+            {ready && (
+              <div className="play">
+                <button
+                  className="playbtn"
+                  data-testid="play-toggle"
+                  aria-label={playing ? '一時停止' : '再生'}
+                  onClick={toggle}
+                >
+                  {playing ? <IconPause size={14} /> : <IconPlay size={15} />}
+                </button>
+                <span data-testid="play-position">
+                  {formatDurationClock(position)} / {formatDurationClock(totalSec)}
+                </span>
+                <button
+                  className="ratebtn"
+                  data-testid="play-rate"
+                  aria-label="再生速度"
+                  onClick={cycleRate}
+                >
+                  {rate}x
+                </button>
+              </div>
+            )}
+          </div>
           <ConversationMenu data={data} />
         </div>
       </div>

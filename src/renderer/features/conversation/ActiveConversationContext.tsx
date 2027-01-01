@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useLayoutEffect, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionMark } from '@shared/session'
 import type { TranscriptResult } from '@shared/transcript'
 import type { ConversationLine } from '@shared/conversation'
@@ -54,6 +54,7 @@ export type BlockSaveState = 'saving' | 'saved' | 'failed'
 
 export interface ActiveConversationValue {
   /** 会話中（ライブ表示中）か */
+  loadingMessage: string | null
   live: boolean
   /** 選択中の会話データ（会話中・未選択・読込中は null） */
   data: ConversationData | null
@@ -130,8 +131,12 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
   children
 }) => {
   const { selection, refreshConversations } = useWorkspace()
-  const { isRecording, recordingData, recordingFile } = useRecordingContext()
-  const post = useConversationData(selection)
+  const { isRecording, recordingData, recordingFile, phase, protectedSessionId, saveHealth } = useRecordingContext()
+  const live = isLiveSelection(isRecording, selection, recordingFile?.sessionId ?? null)
+  const saving = (phase === 'stopping' || phase === 'finalizing') &&
+    selection?.kind === 'session' && selection.sessionId === protectedSessionId
+  // 録音の確定後にだけ保存済み会話を取得する。別の会話は録音中も閲覧できる。
+  const post = useConversationData(live || saving ? null : selection)
   const sessionId = isRecording ? recordingFile?.sessionId ?? null : null
   const livePacks = useSessionContextPacks(sessionId)
   const liveMeta = useSessionMeta(sessionId)
@@ -161,30 +166,9 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
 
   // 録音はバックグラウンド進行。ライブ表示にするのは「録音中セッションを選択中」のときだけで、
   // 過去の会話を選んでいる間は会話後ビューを開ける（録音は継続する）
-  const live = isLiveSelection(isRecording, selection, isRecording ? recordingFile?.sessionId ?? null : null)
   const data = live ? null : post.data
   const lines = live ? liveLines : data?.lines ?? []
   const readOnly = live ? sessionId === null : (data?.readOnly ?? true)
-
-  // ライブ→会話後の遷移（停止）で、表示中セッションを読み直す。
-  // 選択が録音開始時のままだと select() が変化せず useConversationData の再読込が
-  // 走らないため、停止直後の表示が録音開始時点の空 transcript のまま残ってしまう。
-  // 録音中に別の会話を開いている場合は対象外なのでリロードしない
-  const liveSessionIdRef = useRef<string | null>(null)
-  if (live) liveSessionIdRef.current = sessionId
-  const prevLiveRef = useRef(live)
-  useEffect(() => {
-    const wasLive = prevLiveRef.current
-    prevLiveRef.current = live
-    if (!wasLive || live) return
-    if (
-      selection?.kind === "session" &&
-      liveSessionIdRef.current !== null &&
-      selection.sessionId === liveSessionIdRef.current
-    ) {
-      void post.reload()
-    }
-  }, [live, selection, post])
 
   // コンテキストノートのパック列（Step 1 は先頭のみ操作）
   const packs = useMemo<ContextPack[]>(() => {
@@ -514,6 +498,7 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
   }
 
   const value: ActiveConversationValue = {
+    loadingMessage: null,
     live,
     data,
     error: live ? null : post.error,
@@ -547,8 +532,23 @@ export const ActiveConversationProvider: React.FC<{ children: React.ReactNode }>
     updateTranscript: post.updateTranscript
   }
 
+  // 確定済みの表示を中央・右ペインで一緒に保持する。保存先を決める
+  // データには使わず、読み込み中は両ペインの入力を止める。
+  const lastView = useRef<ActiveConversationValue | null>(null)
+  let loadingMessage: string | null = null
+  if (phase === 'starting') loadingMessage = '会話を開始しています…'
+  else if (saving) {
+    loadingMessage = saveHealth === 'actionRequired' ? '保存先を確認してください' : '録音を保存しています…'
+  } else if (post.loading) loadingMessage = '会話を読み込んでいます…'
+  useLayoutEffect(() => {
+    if (!loadingMessage) lastView.current = live || data ? value : null
+  })
+  const displayed = loadingMessage
+    ? { ...(lastView.current ?? value), loadingMessage, error: null }
+    : value
+
   return (
-    <ActiveConversationContext.Provider value={value}>
+    <ActiveConversationContext.Provider value={displayed}>
       {children}
     </ActiveConversationContext.Provider>
   )

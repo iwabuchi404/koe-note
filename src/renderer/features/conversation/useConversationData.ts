@@ -57,6 +57,7 @@ interface LoadedSession {
  * legacy:  transcription:load → legacyToConversationLines（閲覧専用）
  */
 export function useConversationData(selection: ConversationSelection | null): {
+  loading: boolean
   data: ConversationData | null
   error: string | null
   /** meta（title/memo/contextPacks）更新後に session を再反映する */
@@ -75,6 +76,9 @@ export function useConversationData(selection: ConversationSelection | null): {
   // reload() で読み直すためのキー
   const [reloadKey, setReloadKey] = useState(0)
 
+  const [resolved, setResolved] = useState<{ selection: ConversationSelection | null; reloadKey: number } | null>(null)
+  const loading = !!selection && (resolved?.selection !== selection || resolved.reloadKey !== reloadKey)
+
   // transcript 選択は別の会話を選んだときだけリセットする。
   // reloadKey（ジョブ完了・手動リロード）では保持し、
   // 再文字起こし完了後の新 transcript 切替を巻き込まないようにする
@@ -86,12 +90,16 @@ export function useConversationData(selection: ConversationSelection | null): {
     if (!selection) {
       setLoadedSession(null)
       setLegacyLines(null)
+      setResolved(null)
       setError(null)
       return
     }
     let cancelled = false
-    setLoadedSession(null)
-    setLegacyLines(null)
+    // 同じ会話の再読込では表示・編集状態を維持する。
+    if (resolved?.selection !== selection) {
+      setLoadedSession(null)
+      setLegacyLines(null)
+    }
     setError(null)
 
     const load = async (): Promise<void> => {
@@ -151,6 +159,8 @@ export function useConversationData(selection: ConversationSelection | null): {
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+      } finally {
+        if (!cancelled) setResolved({ selection, reloadKey })
       }
     }
     void load()
@@ -279,7 +289,7 @@ export function useConversationData(selection: ConversationSelection | null): {
       if (!selection || selection.kind !== 'session') return
       await window.electronAPI.sessionSaveTranscript(selection.sessionId, transcript)
       setLoadedSession((prev) =>
-        prev
+        prev && prev.session.id === selection.sessionId
           ? {
               ...prev,
               transcripts: prev.transcripts.map((t) => (t.id === transcript.id ? transcript : t))
@@ -290,5 +300,5 @@ export function useConversationData(selection: ConversationSelection | null): {
     [selection]
   )
 
-  return { data, error, updateSessionMeta, reload, selectTranscript: setActiveTranscriptId, updateTranscript }
+  return { loading, data, error, updateSessionMeta, reload, selectTranscript: setActiveTranscriptId, updateTranscript }
 }

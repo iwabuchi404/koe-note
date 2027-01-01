@@ -8,7 +8,7 @@ import { useStartConversation } from '@renderer/features/workspace/useStartConve
 import { useRecordingContext } from '@renderer/features/recording/RecordingContext'
 import { useActiveConversation } from './ActiveConversationContext'
 import PostConversationView from './PostConversationView'
-import { isLiveSelection } from './liveSelection'
+import LoadingOverlay from '@renderer/shared/LoadingOverlay'
 import LiveConversationView from './LiveConversationView'
 
 /**
@@ -19,29 +19,15 @@ import LiveConversationView from './LiveConversationView'
 const ConversationPane: React.FC = () => {
   const { selection, sourceChoice } = useWorkspace()
   const startConversation = useStartConversation()
-  const { isRecording, isStarting, phase, startError, startErrorKind, clearStartError, recordingFile } = useRecordingContext()
-  const { data, error, updateSessionMeta, toast } = useActiveConversation()
-
-  // 録音はバックグラウンド進行: ライブビューを出すのは録音中セッションの選択中だけ。
-  // 過去の会話を選んでいる間はそちらを開ける（録音は継続する）
-  const live = isLiveSelection(isRecording, selection, recordingFile?.sessionId ?? null)
+  const { isRecording, isStarting, phase, startError, startErrorKind, clearStartError } = useRecordingContext()
+  const { loadingMessage, live, data, error, updateSessionMeta, toast } = useActiveConversation()
 
   let content: React.ReactNode
 
-  // 開始処理中: デバイス取得・エンジン接続に数秒かかるのでローダーを出す
-  if (isStarting && !isRecording) {
-    content = (
-      <div className="main-empty">
-        <div className="loader" data-testid="start-loader">
-          <span className="spin spin-lg" />
-          会話を開始しています…
-        </div>
-      </div>
-    )
-  } else if (live) {
+  if (live) {
     // 会話中: ライブ本文・音量（S5）
     content = <LiveConversationView />
-  } else if (!selection) {
+  } else if (!selection || (loadingMessage && !data)) {
     content = (
       <div className="main-empty">
         <EmptyStartArea
@@ -52,7 +38,7 @@ const ConversationPane: React.FC = () => {
         />
       </div>
     )
-  } else if (error) {
+  } else if (error && !data) {
     // 会話後: 読み込み失敗
     content = (
       <div className="main-empty">
@@ -64,7 +50,7 @@ const ConversationPane: React.FC = () => {
   } else if (!data) {
     content = <div className="main-empty" />
   } else {
-    content = <PostConversationView data={data} updateSessionMeta={updateSessionMeta} />
+    content = <PostConversationView key={data.session?.id ?? data.audioPath} data={data} updateSessionMeta={updateSessionMeta} />
   }
 
   return (
@@ -87,7 +73,10 @@ const ConversationPane: React.FC = () => {
           </button>
         </div>
       )}
-      {content}
+      {error && data && <div className="start-error" role="alert">{error}</div>}
+      <LoadingOverlay loading={!!loadingMessage} message={loadingMessage ?? undefined}>
+        {content}
+      </LoadingOverlay>
       {toast && (
         <div className="toast" data-testid="toast">
           {toast}

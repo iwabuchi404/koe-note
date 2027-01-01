@@ -38,7 +38,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
   const { protectedSessionId } = useRecordingContext()
   const isProtectedSession =
     selection?.kind === 'session' && selection.sessionId === protectedSessionId
-  const { showToast, selectTranscript } = useActiveConversation()
+  const { loadingMessage, showToast, selectTranscript } = useActiveConversation()
   const { settings } = useSettings()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('menu')
@@ -397,7 +397,7 @@ const ConversationMenu: React.FC<{ data: ConversationData }> = ({ data }) => {
       >
         <IconEllipsis size={16} />
       </button>
-      {open && (
+      {open && !loadingMessage && (
         <PortalMenu
           anchor={btnRef.current}
           onClose={closeMenu}

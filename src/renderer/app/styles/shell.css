@@ -1305,3 +1305,33 @@ body.col-resizing .col-resize::after { background: var(--accent); }
   transition: background .12s ease, inset .12s ease;
 }
 .col-resize:hover::after { inset: 0 1.5px; background: var(--accent); }
+
+/* 本文のスクロール領域を変えずに読み込み状態を重ねる */
+.loading-content { display: contents; }
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--surface-main) 38%, transparent);
+  display: grid;
+  place-items: center;
+}
+.loading-message {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: var(--surface-main);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  font-size: var(--font-size-sm);
+}
+.play-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 198px;
+  min-height: 32px;
+}

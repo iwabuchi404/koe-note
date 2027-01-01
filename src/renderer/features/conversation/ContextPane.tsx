@@ -1,3 +1,4 @@
+import LoadingOverlay from '@renderer/shared/LoadingOverlay'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BASE_PROMPT_PRESET_LABEL,
@@ -30,6 +31,8 @@ const nextInCycle = <T,>(cycle: T[], current: T): T =>
  */
 const ContextPane: React.FC = () => {
   const {
+    data,
+    loadingMessage,
     lines,
     marks,
     title,
@@ -135,7 +138,7 @@ const ContextPane: React.FC = () => {
   }, [])
 
   return (
-    <>
+    <LoadingOverlay loading={!!loadingMessage} silent>
       {pack && (
         <div className="rhead">
           <h3 className="rhead-title">ノート</h3>
@@ -206,6 +209,7 @@ const ContextPane: React.FC = () => {
 
       {pack && (
         <NoteCopyBar
+          key={data?.session?.id ?? data?.audioPath ?? 'live'}
           preset={preset}
           includeFull={includeFull}
           forceFullTranscript={blocks.length === 0}
@@ -225,7 +229,7 @@ const ContextPane: React.FC = () => {
           onCopy={handleCopy}
         />
       )}
-    </>
+    </LoadingOverlay>
   )
 }
 
