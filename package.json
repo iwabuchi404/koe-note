@@ -1,6 +1,6 @@
 {
   "name": "koenote",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "音声録音・再生アプリケーション（TypeScript + Electron + React）",
   "main": "dist/main.js",
   "homepage": "./",
